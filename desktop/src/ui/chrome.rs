@@ -1107,11 +1107,17 @@ impl Takt {
                         div()
                             .px_2()
                             .py_1()
+                            .min_w_0()
                             .rounded(px(6.))
                             .border_1()
                             .border_color(t.accent)
                             .bg(t.background)
-                            .child(field_text(&shown, ask.placeholder(), t, self.input_hook())),
+                            .child(wrapped_field(
+                                &shown,
+                                ask.placeholder(),
+                                t,
+                                self.input_hook(),
+                            )),
                     )
                     .when(!hint.is_empty(), |d| {
                         d.child(
@@ -1139,12 +1145,16 @@ impl Takt {
                                 .child(message),
                         )
                     })
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(t.placeholder)
-                            .child("↩ continue · esc back to settings"),
-                    ),
+                    .child(div().text_size(px(11.)).text_color(t.placeholder).child(
+                        if matches!(
+                            ask,
+                            crate::state::ask::Ask::Agent | crate::state::ask::Ask::JoinList
+                        ) {
+                            "↩ continue · esc close"
+                        } else {
+                            "↩ continue · esc back to settings"
+                        },
+                    )),
             )
     }
 
