@@ -453,6 +453,19 @@ impl Tools {
                         .get("estimate_minutes")
                         .map(|value| as_optional_int(Some(value)))
                         .transpose()?,
+                    times: match arguments
+                        .get("times")
+                        .map(|value| as_optional_int(Some(value)))
+                        .transpose()?
+                    {
+                        Some(Some(n)) if !(0..=takt_core::times::MAXIMUM_TIMES).contains(&n) => {
+                            return Err(ToolError::new(format!(
+                                "times must be 2 to {}, or 0, 1 or null for once, not {n}.",
+                                takt_core::times::MAXIMUM_TIMES
+                            )));
+                        }
+                        other => other,
+                    },
                     // Present-but-null (or empty) assigns it to nobody.
                     assignee: arguments
                         .get("assignee")

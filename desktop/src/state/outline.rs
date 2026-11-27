@@ -440,6 +440,18 @@ impl App {
                     .map(|_| ())
             })
         };
+        // A tick short of a daily's times a day counts it and leaves the
+        // day open: no ticked row, no lingering.
+        let short = !daily.done
+            && self
+                .meta(task_id)
+                .and_then(|meta| meta.times_target)
+                .is_some_and(|target| daily.times_done + 1 < target);
+        if done.is_some() && short {
+            self.patch_details(task_id);
+            self.reload_today();
+            return true;
+        }
         if done.is_some() {
             if !daily.done {
                 self.start_celebration(task_id);
@@ -491,6 +503,8 @@ impl App {
         }
         if status == "completed" {
             self.start_celebration(id);
+            // A task done several times over may only have been counted.
+            self.patch_details(id);
         }
         // A recurring task makes its next occurrence on completion, which is
         // a new row: then, and only then, the list is read again.

@@ -70,6 +70,12 @@ pub enum PaletteCommand {
     },
     PriorityBack,
     ClearPriority,
+    /// Done this many times before it is done (`times 3`, `×3`, `x3`).
+    SetTimes {
+        times: i64,
+    },
+    /// Done once again (`times clear`, `clear times`, `once`).
+    ClearTimes,
     SyncGoogleCalendar,
     RefreshMcpPath,
     CopyMcpClientConfig,
@@ -132,6 +138,30 @@ pub fn parse(input: &str) -> PaletteCommand {
     if let Some(query) = rest("list ") {
         return C::List { query };
     }
+    if let Some(raw) = rest("times ") {
+        match raw.as_str() {
+            "clear" | "once" | "1" => return C::ClearTimes,
+            _ => {
+                if let Ok(times) = raw.parse::<i64>()
+                    && times >= 2
+                {
+                    return C::SetTimes { times };
+                }
+            }
+        }
+    }
+    if let Some(times) = cmd
+        .strip_prefix('\u{d7}')
+        .or_else(|| cmd.strip_prefix('x'))
+        .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|digits| digits.parse::<i64>().ok())
+    {
+        return if times >= 2 {
+            C::SetTimes { times }
+        } else {
+            C::ClearTimes
+        };
+    }
     if let Some(raw) = rest("priority ") {
         match raw.as_str() {
             "back" | "end" => return C::PriorityBack,
@@ -178,6 +208,7 @@ pub fn parse(input: &str) -> PaletteCommand {
         "expand all" => C::ExpandAll,
         "collapse all" => C::CollapseAll,
         "clear priority" | "unpriority" => C::ClearPriority,
+        "clear times" | "once" => C::ClearTimes,
         "sync google calendar"
         | "google calendar"
         | "gcal"

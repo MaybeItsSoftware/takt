@@ -90,6 +90,8 @@ public enum Command: Equatable, Sendable {
   case priority(Int)
   case priorityBack
   case clearPriority
+  case setTimes(Int)
+  case clearTimes
   case syncGoogleCalendar
   case refreshMCPPath
   case copyMCPClientConfig
@@ -392,6 +394,8 @@ extension Command {
     case .priority(let rank): self = .priority(Int(rank))
     case .priorityBack: self = .priorityBack
     case .clearPriority: self = .clearPriority
+    case .setTimes(let times): self = .setTimes(Int(times))
+    case .clearTimes: self = .clearTimes
     case .syncGoogleCalendar: self = .syncGoogleCalendar
     case .refreshMcpPath: self = .refreshMCPPath
     case .copyMcpClientConfig: self = .copyMCPClientConfig

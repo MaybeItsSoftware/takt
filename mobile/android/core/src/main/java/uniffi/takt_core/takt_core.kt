@@ -1579,6 +1579,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_task_requirements(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_set_times_target(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_waiting(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_shareable_list_name(
@@ -2139,6 +2141,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_task_requirements(`ptr`: Long,`taskId`: RustBuffer.ByValue,`groups`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_takt_core_fn_method_coreworkspace_set_times_target(`ptr`: Long,`taskId`: RustBuffer.ByValue,`times`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_waiting(`ptr`: Long,`taskId`: RustBuffer.ByValue,`waitingOn`: RustBuffer.ByValue,`followUpAtMs`: RustBuffer.ByValue,`followUpEveryDays`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_shareable_list_name(`ptr`: Long,`listId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4128,6 +4132,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_task_requirements() and 0xFFFF) != 10531) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_times_target() and 0xFFFF) != 45183) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_waiting() and 0xFFFF) != 62353) {
@@ -6383,6 +6390,12 @@ public interface CoreWorkspaceInterface {
      * it already required exactly that.
      */
     fun `setTaskRequirements`(`taskId`: kotlin.String, `groups`: List<List<kotlin.String>>, `nowMs`: kotlin.Long): kotlin.Boolean
+    
+    /**
+     * Sets how many times a task is done before it is done, as one "Set
+     * Times" step; none, or 1, is once (`times.rs`).
+     */
+    fun `setTimesTarget`(`taskId`: kotlin.String, `times`: kotlin.Long?, `nowMs`: kotlin.Long)
     
     /**
      * Sets what a task waits on, when to chase it and every how many days
@@ -10825,6 +10838,26 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Sets how many times a task is done before it is done, as one "Set
+     * Times" step; none, or 1, is once (`times.rs`).
+     */
+    @Throws(CoreException::class)override fun `setTimesTarget`(`taskId`: kotlin.String, `times`: kotlin.Long?, `nowMs`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_set_times_target(
+        it,
+        
+        FfiConverterString.lower(`taskId`),
+        FfiConverterOptionalLong.lower(`times`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Sets what a task waits on, when to chase it and every how many days
      * to chase again (`None` for once), as one "Waiting On" step.
      */
@@ -13912,6 +13945,11 @@ data class ContributionRow (
      * owed (`v29_daily_contribution_skips`).
      */
     var `skippedAtMs`: kotlin.Long?
+    , 
+    /**
+     * The day's ticks toward its task's `times_target` (v42).
+     */
+    var `timesDone`: kotlin.Long
     
 ){
     
@@ -13936,6 +13974,7 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterOptionalLong.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -13947,7 +13986,8 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterLong.allocationSize(value.`secondsLogged`) +
             FfiConverterOptionalLong.allocationSize(value.`completedAtMs`) +
             FfiConverterLong.allocationSize(value.`createdAtMs`) +
-            FfiConverterOptionalLong.allocationSize(value.`skippedAtMs`)
+            FfiConverterOptionalLong.allocationSize(value.`skippedAtMs`) +
+            FfiConverterLong.allocationSize(value.`timesDone`)
     )
 
     override fun write(value: ContributionRow, buf: ByteBuffer) {
@@ -13959,6 +13999,7 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterOptionalLong.write(value.`completedAtMs`, buf)
             FfiConverterLong.write(value.`createdAtMs`, buf)
             FfiConverterOptionalLong.write(value.`skippedAtMs`, buf)
+            FfiConverterLong.write(value.`timesDone`, buf)
     }
 }
 
@@ -19973,6 +20014,17 @@ data class MetadataRow (
      * How many follow-ups this spell of waiting has made.
      */
     var `waitingFollowUpCount`: kotlin.UInt
+    , 
+    /**
+     * How many times the task is done before it is done; none is once (v42).
+     */
+    var `timesTarget`: kotlin.Long?
+    , 
+    /**
+     * Completions toward `times_target` so far (a daily counts per day, in
+     * its contribution, instead).
+     */
+    var `timesDone`: kotlin.Long
     
 ){
     
@@ -20008,6 +20060,8 @@ public object FfiConverterTypeMetadataRow: FfiConverterRustBuffer<MetadataRow> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterLong.read(buf),
         )
     }
 
@@ -20030,7 +20084,9 @@ public object FfiConverterTypeMetadataRow: FfiConverterRustBuffer<MetadataRow> {
             FfiConverterOptionalString.allocationSize(value.`waitingFollowUpTaskId`) +
             FfiConverterOptionalString.allocationSize(value.`followUpOfTaskId`) +
             FfiConverterOptionalUInt.allocationSize(value.`waitingFollowUpEveryDays`) +
-            FfiConverterUInt.allocationSize(value.`waitingFollowUpCount`)
+            FfiConverterUInt.allocationSize(value.`waitingFollowUpCount`) +
+            FfiConverterOptionalLong.allocationSize(value.`timesTarget`) +
+            FfiConverterLong.allocationSize(value.`timesDone`)
     )
 
     override fun write(value: MetadataRow, buf: ByteBuffer) {
@@ -20053,6 +20109,8 @@ public object FfiConverterTypeMetadataRow: FfiConverterRustBuffer<MetadataRow> {
             FfiConverterOptionalString.write(value.`followUpOfTaskId`, buf)
             FfiConverterOptionalUInt.write(value.`waitingFollowUpEveryDays`, buf)
             FfiConverterUInt.write(value.`waitingFollowUpCount`, buf)
+            FfiConverterOptionalLong.write(value.`timesTarget`, buf)
+            FfiConverterLong.write(value.`timesDone`, buf)
     }
 }
 
@@ -27368,6 +27426,24 @@ sealed class PaletteCommand {
     object ClearPriority : PaletteCommand()
     
     
+    /**
+     * Done this many times before it is done (`times 3`, `×3`, `x3`).
+     */
+    data class SetTimes(
+        val `times`: kotlin.Long) : PaletteCommand()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Done once again (`times clear`, `clear times`, `once`).
+     */
+    object ClearTimes : PaletteCommand()
+    
+    
     object SyncGoogleCalendar : PaletteCommand()
     
     
@@ -27475,16 +27551,20 @@ public object FfiConverterTypePaletteCommand : FfiConverterRustBuffer<PaletteCom
                 )
             37 -> PaletteCommand.PriorityBack
             38 -> PaletteCommand.ClearPriority
-            39 -> PaletteCommand.SyncGoogleCalendar
-            40 -> PaletteCommand.RefreshMcpPath
-            41 -> PaletteCommand.CopyMcpClientConfig
-            42 -> PaletteCommand.OpenMcpGuide
-            43 -> PaletteCommand.QuickAdd
-            44 -> PaletteCommand.ToggleContext
-            45 -> PaletteCommand.ToggleChildrenInMenus
-            46 -> PaletteCommand.EditAtStart
-            47 -> PaletteCommand.OpenCommandPalette
-            48 -> PaletteCommand.Unknown(
+            39 -> PaletteCommand.SetTimes(
+                FfiConverterLong.read(buf),
+                )
+            40 -> PaletteCommand.ClearTimes
+            41 -> PaletteCommand.SyncGoogleCalendar
+            42 -> PaletteCommand.RefreshMcpPath
+            43 -> PaletteCommand.CopyMcpClientConfig
+            44 -> PaletteCommand.OpenMcpGuide
+            45 -> PaletteCommand.QuickAdd
+            46 -> PaletteCommand.ToggleContext
+            47 -> PaletteCommand.ToggleChildrenInMenus
+            48 -> PaletteCommand.EditAtStart
+            49 -> PaletteCommand.OpenCommandPalette
+            50 -> PaletteCommand.Unknown(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -27727,6 +27807,19 @@ public object FfiConverterTypePaletteCommand : FfiConverterRustBuffer<PaletteCom
                 4UL
             )
         }
+        is PaletteCommand.SetTimes -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`times`)
+            )
+        }
+        is PaletteCommand.ClearTimes -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
         is PaletteCommand.SyncGoogleCalendar -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -27951,44 +28044,53 @@ public object FfiConverterTypePaletteCommand : FfiConverterRustBuffer<PaletteCom
                 buf.putInt(38)
                 Unit
             }
-            is PaletteCommand.SyncGoogleCalendar -> {
+            is PaletteCommand.SetTimes -> {
                 buf.putInt(39)
+                FfiConverterLong.write(value.`times`, buf)
                 Unit
             }
-            is PaletteCommand.RefreshMcpPath -> {
+            is PaletteCommand.ClearTimes -> {
                 buf.putInt(40)
                 Unit
             }
-            is PaletteCommand.CopyMcpClientConfig -> {
+            is PaletteCommand.SyncGoogleCalendar -> {
                 buf.putInt(41)
                 Unit
             }
-            is PaletteCommand.OpenMcpGuide -> {
+            is PaletteCommand.RefreshMcpPath -> {
                 buf.putInt(42)
                 Unit
             }
-            is PaletteCommand.QuickAdd -> {
+            is PaletteCommand.CopyMcpClientConfig -> {
                 buf.putInt(43)
                 Unit
             }
-            is PaletteCommand.ToggleContext -> {
+            is PaletteCommand.OpenMcpGuide -> {
                 buf.putInt(44)
                 Unit
             }
-            is PaletteCommand.ToggleChildrenInMenus -> {
+            is PaletteCommand.QuickAdd -> {
                 buf.putInt(45)
                 Unit
             }
-            is PaletteCommand.EditAtStart -> {
+            is PaletteCommand.ToggleContext -> {
                 buf.putInt(46)
                 Unit
             }
-            is PaletteCommand.OpenCommandPalette -> {
+            is PaletteCommand.ToggleChildrenInMenus -> {
                 buf.putInt(47)
                 Unit
             }
-            is PaletteCommand.Unknown -> {
+            is PaletteCommand.EditAtStart -> {
                 buf.putInt(48)
+                Unit
+            }
+            is PaletteCommand.OpenCommandPalette -> {
+                buf.putInt(49)
+                Unit
+            }
+            is PaletteCommand.Unknown -> {
+                buf.putInt(50)
                 FfiConverterString.write(value.`input`, buf)
                 Unit
             }

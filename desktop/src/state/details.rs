@@ -27,6 +27,9 @@ pub struct Meta {
     pub linked: bool,
     pub start_at_ms: Option<i64>,
     pub recurrence: Option<String>,
+    /// Done this many times before it is done, when more than once.
+    pub times_target: Option<i64>,
+    pub times_done: i64,
 }
 
 impl Meta {
@@ -39,6 +42,8 @@ impl Meta {
             linked: !matches!(row.external_links_json.trim(), "" | "[]"),
             start_at_ms: row.start_at_ms,
             recurrence: row.recurrence_rule.clone().filter(|r| !r.is_empty()),
+            times_target: row.times_target.filter(|n| *n > 1),
+            times_done: row.times_done,
         }
     }
 }

@@ -51,6 +51,7 @@ final class WorkspaceMigrationTests: XCTestCase {
     "v39_open_ended_focus",
     "v40_list_priority",
     "v41_device_and_list_conditions",
+    "v42_task_times",
   ]
 
   private var directoryURL: URL!

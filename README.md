@@ -803,6 +803,7 @@ repeat`, `remove repeat` and `clear repeat` all do the same thing.
 | **Repeat** | `repeat <rule>`, `repeat daily`, `repeat every <n> <unit>`, `clear repeat` |
 | **Tags** | `tag <name>`, `untag <name>` |
 | **Priority** | `priority <1-9>`, `priority back`, `clear priority` |
+| **Times** | `times <n>` (or `×<n>`, `x<n>`), `once` / `clear times` — a task done *n* times before it is done: each tick short of *n* counts (the row shows `2/3`) and the *n*th completes it; on a daily the count is per day |
 | **Outline** | `expand`, `collapse`, `expand all`, `collapse all`, `enter children`, `exit parent`, `move up`, `move down`, `add sibling`, `add child`, `open link`, `edit` |
 | **View** | `list <name>`, `toggle children` / `toggle subtree`, `toggle context`, `toggle hide future`, `command palette` |
 | **Timer** | `toggle timer`, `pause timer` |

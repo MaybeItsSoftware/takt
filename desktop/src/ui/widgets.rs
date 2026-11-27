@@ -280,6 +280,19 @@ pub(super) fn detail_chips_showing(
         chips.push(small("later".into(), t.placeholder));
     }
     if let Some(meta) = app.meta(&task.id) {
+        // "2/3" once begun, "×3" before; a daily counts today's ticks.
+        if let Some(target) = meta.times_target {
+            let done = app
+                .today
+                .daily_by_task
+                .get(&task.id)
+                .map_or(meta.times_done, |daily| daily.times_done);
+            chips.push(if done > 0 {
+                small(format!("{done}/{target}"), t.accent)
+            } else {
+                small(format!("\u{d7}{target}"), t.muted)
+            });
+        }
         if let Some(who) = &meta.waiting_on {
             chips.push(small(format!("⌛ {who}"), t.muted));
         }

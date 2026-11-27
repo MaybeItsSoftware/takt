@@ -407,6 +407,9 @@ pub enum WsCommand {
         /// How long it takes, in minutes; 0 clears.
         #[arg(long, short = 'e', value_name = "MINUTES")]
         estimate: Option<i64>,
+        /// How many times it is done before it is done; 1 or 0 is once.
+        #[arg(long, value_name = "N")]
+        times: Option<i64>,
         /// Who in its shared list does it: an email, account id or "me";
         /// "" assigns it to nobody.
         #[arg(long, value_name = "WHO")]
@@ -1154,6 +1157,7 @@ fn resolve_workspace(
             start,
             priority,
             estimate,
+            times,
             assign,
         } => {
             arguments.insert("task_id".into(), json!(task_id));
@@ -1180,6 +1184,9 @@ fn resolve_workspace(
             }
             if let Some(minutes) = estimate {
                 arguments.insert("estimate_minutes".into(), json!(minutes));
+            }
+            if let Some(times) = times {
+                arguments.insert("times".into(), json!(times));
             }
             if let Some(who) = assign {
                 arguments.insert("assignee".into(), json!(who));

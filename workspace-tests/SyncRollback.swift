@@ -2,7 +2,7 @@ import TestSQLite
 
 extension Database {
   /// Takes `v17_sync` back off a database, and `v18_themes_and_preferences`
-  /// and `v19_habit_options`, `v20_waiting_follow_ups`, `v21_task_dependencies`, `v22_matrix_order`, `v23_filter_lists`, `v24_condition_categories`, `v25_agent_instructions`, `v26_commitment_missed_stack`, `v27_condition_order_and_context`, `v28_synced_focus_context`, `v29_daily_contribution_skips`, `v30_google_calendar`, `v31_link_details`, `v32_follow_up_repeat`, `v33_recurrence_series`, `v34_condition_provides`, `v35_series_title`, `v36_task_agent_context` and the rest up to `v41_device_and_list_conditions` with it since they come later, so a test can rewind to an older schema. Its triggers name every column of the synced tables, so like the
+  /// and `v19_habit_options`, `v20_waiting_follow_ups`, `v21_task_dependencies`, `v22_matrix_order`, `v23_filter_lists`, `v24_condition_categories`, `v25_agent_instructions`, `v26_commitment_missed_stack`, `v27_condition_order_and_context`, `v28_synced_focus_context`, `v29_daily_contribution_skips`, `v30_google_calendar`, `v31_link_details`, `v32_follow_up_repeat`, `v33_recurrence_series`, `v34_condition_provides`, `v35_series_title`, `v36_task_agent_context` and the rest up to `v42_task_times` with it since they come later, so a test can rewind to an older schema. Its triggers name every column of the synced tables, so like the
   /// undo journal's they have to come off before a column can be taken away.
   /// Reopening the store runs the migration again.
   func rollBackSyncMigration() throws {
@@ -21,18 +21,22 @@ extension Database {
     for operation in ["insert", "update", "delete"] {
       try execute(sql: "DROP TRIGGER IF EXISTS change_log_daily_contributions_\(operation)")
     }
-    try execute(sql: "ALTER TABLE daily_contributions DROP COLUMN skippedAt")
+    // `v42_task_times` adds one more.
+    for column in ["skippedAt", "timesDone"] {
+      try execute(sql: "ALTER TABLE daily_contributions DROP COLUMN \(column)")
+    }
     // `v20_waiting_follow_ups`: likewise for `task_metadata`.
     for operation in ["insert", "update", "delete"] {
       try execute(sql: "DROP TRIGGER IF EXISTS change_log_task_metadata_\(operation)")
     }
     // `v22_matrix_order` and `v31_link_details` add one more column each
     // there, `v32_follow_up_repeat` two and `v33_recurrence_series` and
-    // `v35_series_title` one each, and `v36_task_agent_context` one more.
+    // `v35_series_title` one each, `v36_task_agent_context` one more, and
+    // `v42_task_times` two.
     for column in [
       "waitingOn", "waitingFollowUpAt", "waitingFollowUpTaskId", "followUpOfTaskId", "matrixRank", "linkDetailsJSON",
       "waitingFollowUpEveryDays", "waitingFollowUpCount", "seriesTaskId", "seriesTitle", "agentContext",
-      "assigneeAccountId",
+      "assigneeAccountId", "timesTarget", "timesDone",
     ] {
       try execute(sql: "ALTER TABLE task_metadata DROP COLUMN \(column)")
     }
@@ -80,6 +84,7 @@ extension Database {
         + "'v29_daily_contribution_skips', 'v30_google_calendar', 'v31_link_details', 'v32_follow_up_repeat', "
         + "'v33_recurrence_series', 'v34_condition_provides', 'v35_series_title', "
         + "'v36_task_agent_context', 'v37_shared_lists', 'v38_task_authorship', "
-        + "'v39_open_ended_focus', 'v40_list_priority', 'v41_device_and_list_conditions')")
+        + "'v39_open_ended_focus', 'v40_list_priority', 'v41_device_and_list_conditions', "
+        + "'v42_task_times')")
   }
 }

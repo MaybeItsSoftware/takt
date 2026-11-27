@@ -2712,3 +2712,45 @@ fn dailies_live_in_the_workspace_database_the_app_reads() {
         "{labels:?}"
     );
 }
+
+#[test]
+fn a_task_done_three_times_completes_on_the_third_and_shows_its_count() {
+    let fixture = Fixture::new();
+    let id = fixture.add(PROJECTS, "Push-ups", None);
+    let set = fixture.call(
+        "workspace_task_update",
+        json!({ "task_id": id, "times": 3 }),
+    );
+    assert_eq!(set["times"], json!(3));
+    assert_eq!(set["times_done"], json!(0));
+    assert_eq!(fixture.journal().last().unwrap().0, "MCP: Set Times");
+
+    let first = fixture.call(
+        "workspace_task_update",
+        json!({ "task_id": id, "status": "completed" }),
+    );
+    assert_eq!(first["status"], json!("open"), "{first}");
+    assert_eq!(first["times_done"], json!(1));
+    fixture.call(
+        "workspace_task_update",
+        json!({ "task_id": id, "status": "completed" }),
+    );
+    let third = fixture.call(
+        "workspace_task_update",
+        json!({ "task_id": id, "status": "completed" }),
+    );
+    assert_eq!(third["status"], json!("completed"), "{third}");
+
+    let cleared = fixture.call(
+        "workspace_task_update",
+        json!({ "task_id": id, "times": null }),
+    );
+    assert_eq!(cleared.get("times"), None);
+    let error = fixture
+        .try_call(
+            "workspace_task_update",
+            json!({ "task_id": id, "times": 500 }),
+        )
+        .unwrap_err();
+    assert!(error.contains("times must be"), "{error}");
+}

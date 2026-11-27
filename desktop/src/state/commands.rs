@@ -582,6 +582,23 @@ impl App {
         }
     }
 
+    /// `times 3`: the selection is done three times before it is done;
+    /// `once` puts it back. Patched in place.
+    pub fn set_times_selected(&mut self, times: Option<i64>) {
+        let Some(id) = self.selected_task.clone() else {
+            return;
+        };
+        let saved = self.write(|store| store.core.set_times_target(id.clone(), times, now_ms()));
+        if saved.is_some() {
+            self.patch_details(&id);
+            self.reload_today();
+            self.message = Some(match times.filter(|n| *n > 1) {
+                Some(n) => format!("Done {n} times before it is done."),
+                None => "Done once.".into(),
+            });
+        }
+    }
+
     fn set_due_in_days(&mut self, days: Option<i64>) {
         let due = days.map(start_of_local_day);
         self.edit_selected(|edit| edit.due_at_ms = due);

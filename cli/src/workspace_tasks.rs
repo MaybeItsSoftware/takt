@@ -96,6 +96,12 @@ const REPEAT_COLUMNS: &str = "m.waitingFollowUpEveryDays, COALESCE(m.waitingFoll
 const NO_REPEAT_COLUMNS: &str = "NULL, 0";
 const REPEAT_MIGRATION: &str = "v32_follow_up_repeat";
 
+/// What `v42_task_times` adds: how many times a task is done before it is
+/// done, and the count so far.
+const TIMES_COLUMNS: &str = "m.timesTarget, COALESCE(m.timesDone, 0)";
+const NO_TIMES_COLUMNS: &str = "NULL, 0";
+const TIMES_MIGRATION: &str = "v42_task_times";
+
 /// What adds who added, finished and holds a task in a shared list.
 const AUTHORSHIP_MIGRATION: &str = "v38_task_authorship";
 
@@ -128,6 +134,8 @@ struct TaskRow {
     follow_up_of: Option<String>,
     follow_up_every_days: Option<u32>,
     follow_up_count: u32,
+    times_target: Option<i64>,
+    times_done: i64,
     planning_json: Option<String>,
     priority: Option<i64>,
     start_at: Option<String>,
@@ -166,6 +174,8 @@ impl TaskRow {
             start_at: row.get(22)?,
             follow_up_every_days: row.get(23)?,
             follow_up_count: row.get(24)?,
+            times_target: row.get(25)?,
+            times_done: row.get(26)?,
             requires: Vec::new(),
             requires_from_list: Vec::new(),
         })
@@ -241,6 +251,10 @@ impl TaskRow {
         }
         if let Some(days) = self.follow_up_every_days {
             object.insert("follow_up_every_days".into(), json!(days));
+        }
+        if let Some(target) = self.times_target.filter(|n| *n > 1) {
+            object.insert("times".into(), json!(target));
+            object.insert("times_done".into(), json!(self.times_done));
         }
         if self.follow_up_count > 0 {
             object.insert("follow_up_count".into(), json!(self.follow_up_count));
@@ -342,6 +356,9 @@ pub struct TaskEdit {
     pub priority: Option<Option<i64>>,
     /// How long it takes, in minutes. `Some(None)` clears it.
     pub estimate_minutes: Option<Option<i64>>,
+    /// How many times it is done before it is done. `Some(None)`, 0 or 1 is
+    /// once.
+    pub times: Option<Option<i64>>,
     /// Who in its shared list does it: an email, an account id or "me".
     /// `Some(None)` assigns it to nobody.
     pub assignee: Option<Option<String>>,
@@ -372,6 +389,7 @@ impl TaskEdit {
             self.start.is_some(),
             self.priority.is_some(),
             self.estimate_minutes.is_some(),
+            self.times.is_some(),
             self.assignee.is_some(),
         ]
         .iter()
@@ -405,6 +423,9 @@ impl TaskEdit {
         }
         if self.assignee.is_some() {
             return "Assign Task";
+        }
+        if self.times.is_some() {
+            return "Set Times";
         }
         match (self.kind.as_deref(), self.pinned) {
             (Some("list"), _) => "Convert to List",
@@ -687,7 +708,7 @@ impl Workspace {
             return Err(ToolError::new(
                 "No updates provided. Pass title, notes, external_links, status, kanban_column, \
                  kind, pinned, waiting_on, follow_up_at, follow_up_every_days, due, start, priority, \
-                 estimate_minutes and/or assignee.",
+                 estimate_minutes, times and/or assignee.",
             ));
         }
         let title = edit
@@ -841,6 +862,17 @@ impl Workspace {
                     metadata.priority = priority;
                 }
                 takt_core::editor::update_editor_metadata(tx, &task.id, &metadata, now_ms)
+                    .map_err(map_core_error)?;
+            }
+
+            if let Some(times) = edit.times {
+                if !has_migration(tx, TIMES_MIGRATION)? {
+                    return Err(ToolError::new(format!(
+                        "This workspace predates a task done several times ({TIMES_MIGRATION}). \
+                         Open an up-to-date Takt once, then try again."
+                    )));
+                }
+                takt_core::times::set_times_target(tx, &task.id, times, now_ms)
                     .map_err(map_core_error)?;
             }
 
@@ -1414,9 +1446,14 @@ fn task_rows<P: rusqlite::Params>(
     } else {
         NO_REPEAT_COLUMNS
     };
+    let times = if has_migration(connection, TIMES_MIGRATION)? {
+        TIMES_COLUMNS
+    } else {
+        NO_TIMES_COLUMNS
+    };
     let mut statement = connection
         .prepare(&format!(
-            "SELECT {TASK_COLUMNS}, {waiting}, m.planningJSON, m.priority, m.startAt, {repeat} FROM tasks t \
+            "SELECT {TASK_COLUMNS}, {waiting}, m.planningJSON, m.priority, m.startAt, {repeat}, {times} FROM tasks t \
              LEFT JOIN task_metadata m ON m.taskId = t.id \
              WHERE {filter} ORDER BY t.sortOrder, t.createdAt, t.id"
         ))

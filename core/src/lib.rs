@@ -67,6 +67,7 @@ pub mod task_work;
 pub mod tasks;
 pub mod theme;
 pub mod time;
+pub mod times;
 pub mod today;
 pub mod waiting;
 pub mod workspace;

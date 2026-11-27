@@ -51,6 +51,8 @@ pub struct Today {
 pub struct DailyToday {
     pub daily_id: String,
     pub done: bool,
+    /// Today's ticks toward a daily done several times a day.
+    pub times_done: i64,
 }
 
 impl Today {
@@ -152,6 +154,7 @@ pub fn compute(
                         .contribution
                         .as_ref()
                         .is_some_and(|c| c.completed_at_ms.is_some()),
+                    times_done: daily.contribution.as_ref().map_or(0, |c| c.times_done),
                 },
             )
         })

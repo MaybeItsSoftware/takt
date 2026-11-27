@@ -2114,6 +2114,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func setTaskRequirements(taskId: String, groups: [[String]], nowMs: Int64) throws  -> Bool
     
     /**
+     * Sets how many times a task is done before it is done, as one "Set
+     * Times" step; none, or 1, is once (`times.rs`).
+     */
+    func setTimesTarget(taskId: String, times: Int64?, nowMs: Int64) throws 
+    
+    /**
      * Sets what a task waits on, when to chase it and every how many days
      * to chase again (`None` for once), as one "Waiting On" step.
      */
@@ -5448,6 +5454,21 @@ open func setTaskRequirements(taskId: String, groups: [[String]], nowMs: Int64)t
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Sets how many times a task is done before it is done, as one "Set
+     * Times" step; none, or 1, is once (`times.rs`).
+     */
+open func setTimesTarget(taskId: String, times: Int64?, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_set_times_target(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(taskId),
+        FfiConverterOptionInt64.lower(times),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -8894,6 +8915,10 @@ public struct ContributionRow: Equatable, Hashable {
      * owed (`v29_daily_contribution_skips`).
      */
     public var skippedAtMs: Int64?
+    /**
+     * The day's ticks toward its task's `times_target` (v42).
+     */
+    public var timesDone: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8901,7 +8926,10 @@ public struct ContributionRow: Equatable, Hashable {
         /**
          * When the day was set aside without being done; a skipped day is not
          * owed (`v29_daily_contribution_skips`).
-         */skippedAtMs: Int64?) {
+         */skippedAtMs: Int64?, 
+        /**
+         * The day's ticks toward its task's `times_target` (v42).
+         */timesDone: Int64) {
         self.id = id
         self.dailyId = dailyId
         self.taskId = taskId
@@ -8910,6 +8938,7 @@ public struct ContributionRow: Equatable, Hashable {
         self.completedAtMs = completedAtMs
         self.createdAtMs = createdAtMs
         self.skippedAtMs = skippedAtMs
+        self.timesDone = timesDone
     }
 
     
@@ -8935,7 +8964,8 @@ public struct FfiConverterTypeContributionRow: FfiConverterRustBuffer {
                 secondsLogged: FfiConverterInt64.read(from: &buf), 
                 completedAtMs: FfiConverterOptionInt64.read(from: &buf), 
                 createdAtMs: FfiConverterInt64.read(from: &buf), 
-                skippedAtMs: FfiConverterOptionInt64.read(from: &buf)
+                skippedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                timesDone: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -8948,6 +8978,7 @@ public struct FfiConverterTypeContributionRow: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.completedAtMs, into: &buf)
         FfiConverterInt64.write(value.createdAtMs, into: &buf)
         FfiConverterOptionInt64.write(value.skippedAtMs, into: &buf)
+        FfiConverterInt64.write(value.timesDone, into: &buf)
     }
 }
 
@@ -16742,6 +16773,15 @@ public struct MetadataRow: Equatable, Hashable {
      * How many follow-ups this spell of waiting has made.
      */
     public var waitingFollowUpCount: UInt32
+    /**
+     * How many times the task is done before it is done; none is once (v42).
+     */
+    public var timesTarget: Int64?
+    /**
+     * Completions toward `times_target` so far (a daily counts per day, in
+     * its contribution, instead).
+     */
+    public var timesDone: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -16755,7 +16795,14 @@ public struct MetadataRow: Equatable, Hashable {
          */waitingFollowUpEveryDays: UInt32?, 
         /**
          * How many follow-ups this spell of waiting has made.
-         */waitingFollowUpCount: UInt32) {
+         */waitingFollowUpCount: UInt32, 
+        /**
+         * How many times the task is done before it is done; none is once (v42).
+         */timesTarget: Int64?, 
+        /**
+         * Completions toward `times_target` so far (a daily counts per day, in
+         * its contribution, instead).
+         */timesDone: Int64) {
         self.taskId = taskId
         self.priority = priority
         self.startAtMs = startAtMs
@@ -16775,6 +16822,8 @@ public struct MetadataRow: Equatable, Hashable {
         self.followUpOfTaskId = followUpOfTaskId
         self.waitingFollowUpEveryDays = waitingFollowUpEveryDays
         self.waitingFollowUpCount = waitingFollowUpCount
+        self.timesTarget = timesTarget
+        self.timesDone = timesDone
     }
 
     
@@ -16811,7 +16860,9 @@ public struct FfiConverterTypeMetadataRow: FfiConverterRustBuffer {
                 waitingFollowUpTaskId: FfiConverterOptionString.read(from: &buf), 
                 followUpOfTaskId: FfiConverterOptionString.read(from: &buf), 
                 waitingFollowUpEveryDays: FfiConverterOptionUInt32.read(from: &buf), 
-                waitingFollowUpCount: FfiConverterUInt32.read(from: &buf)
+                waitingFollowUpCount: FfiConverterUInt32.read(from: &buf), 
+                timesTarget: FfiConverterOptionInt64.read(from: &buf), 
+                timesDone: FfiConverterInt64.read(from: &buf)
         )
     }
 
@@ -16835,6 +16886,8 @@ public struct FfiConverterTypeMetadataRow: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.followUpOfTaskId, into: &buf)
         FfiConverterOptionUInt32.write(value.waitingFollowUpEveryDays, into: &buf)
         FfiConverterUInt32.write(value.waitingFollowUpCount, into: &buf)
+        FfiConverterOptionInt64.write(value.timesTarget, into: &buf)
+        FfiConverterInt64.write(value.timesDone, into: &buf)
     }
 }
 
@@ -24951,6 +25004,15 @@ public enum PaletteCommand: Equatable, Hashable {
     )
     case priorityBack
     case clearPriority
+    /**
+     * Done this many times before it is done (`times 3`, `×3`, `x3`).
+     */
+    case setTimes(times: Int64
+    )
+    /**
+     * Done once again (`times clear`, `clear times`, `once`).
+     */
+    case clearTimes
     case syncGoogleCalendar
     case refreshMcpPath
     case copyMcpClientConfig
@@ -25069,25 +25131,30 @@ public struct FfiConverterTypePaletteCommand: FfiConverterRustBuffer {
         
         case 38: return .clearPriority
         
-        case 39: return .syncGoogleCalendar
+        case 39: return .setTimes(times: try FfiConverterInt64.read(from: &buf)
+        )
         
-        case 40: return .refreshMcpPath
+        case 40: return .clearTimes
         
-        case 41: return .copyMcpClientConfig
+        case 41: return .syncGoogleCalendar
         
-        case 42: return .openMcpGuide
+        case 42: return .refreshMcpPath
         
-        case 43: return .quickAdd
+        case 43: return .copyMcpClientConfig
         
-        case 44: return .toggleContext
+        case 44: return .openMcpGuide
         
-        case 45: return .toggleChildrenInMenus
+        case 45: return .quickAdd
         
-        case 46: return .editAtStart
+        case 46: return .toggleContext
         
-        case 47: return .openCommandPalette
+        case 47: return .toggleChildrenInMenus
         
-        case 48: return .unknown(input: try FfiConverterString.read(from: &buf)
+        case 48: return .editAtStart
+        
+        case 49: return .openCommandPalette
+        
+        case 50: return .unknown(input: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -25257,44 +25324,53 @@ public struct FfiConverterTypePaletteCommand: FfiConverterRustBuffer {
             writeInt(&buf, Int32(38))
         
         
-        case .syncGoogleCalendar:
+        case let .setTimes(times):
             writeInt(&buf, Int32(39))
+            FfiConverterInt64.write(times, into: &buf)
+            
         
-        
-        case .refreshMcpPath:
+        case .clearTimes:
             writeInt(&buf, Int32(40))
         
         
-        case .copyMcpClientConfig:
+        case .syncGoogleCalendar:
             writeInt(&buf, Int32(41))
         
         
-        case .openMcpGuide:
+        case .refreshMcpPath:
             writeInt(&buf, Int32(42))
         
         
-        case .quickAdd:
+        case .copyMcpClientConfig:
             writeInt(&buf, Int32(43))
         
         
-        case .toggleContext:
+        case .openMcpGuide:
             writeInt(&buf, Int32(44))
         
         
-        case .toggleChildrenInMenus:
+        case .quickAdd:
             writeInt(&buf, Int32(45))
         
         
-        case .editAtStart:
+        case .toggleContext:
             writeInt(&buf, Int32(46))
         
         
-        case .openCommandPalette:
+        case .toggleChildrenInMenus:
             writeInt(&buf, Int32(47))
         
         
-        case let .unknown(input):
+        case .editAtStart:
             writeInt(&buf, Int32(48))
+        
+        
+        case .openCommandPalette:
+            writeInt(&buf, Int32(49))
+        
+        
+        case let .unknown(input):
+            writeInt(&buf, Int32(50))
             FfiConverterString.write(input, into: &buf)
             
         }
@@ -34848,6 +34924,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_set_task_requirements() != 10531) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_set_times_target() != 45183) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_set_waiting() != 62353) {

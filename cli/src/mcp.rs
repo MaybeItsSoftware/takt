@@ -964,6 +964,10 @@ fn workspace_tool_definitions() -> Vec<Value> {
                         "type": ["integer", "null"], "minimum": 0,
                         "description": "How long it will take, in minutes. Null or 0 clears it.",
                     },
+                    "times": {
+                        "type": ["integer", "null"], "minimum": 0, "maximum": 99,
+                        "description": "How many times it is done before it is done (3 for three sets): each completion short of it is counted, and the last completes it. On a daily it is per day. Null, 0 or 1 is once.",
+                    },
                 },
                 "required": ["task_id"],
                 "additionalProperties": false,

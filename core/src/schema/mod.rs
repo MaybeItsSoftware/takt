@@ -186,6 +186,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "v41_device_and_list_conditions",
         include_str!("migrations/v41_device_and_list_conditions.sql"),
     ),
+    (
+        "v42_task_times",
+        include_str!("migrations/v42_task_times.sql"),
+    ),
 ];
 
 /// Brings the database at `path` up to date, creating it if it does not

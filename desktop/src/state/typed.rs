@@ -156,6 +156,8 @@ impl App {
             PaletteCommand::ClearPriority => {
                 self.edit_selected(|edit| edit.metadata.priority = None)
             }
+            PaletteCommand::SetTimes { times } => self.set_times_selected(Some(times)),
+            PaletteCommand::ClearTimes => self.set_times_selected(None),
             PaletteCommand::Delete => self.run("taskDelete", None),
             PaletteCommand::MoveUp => self.run("taskMoveUp", None),
             PaletteCommand::MoveDown => self.run("taskMoveDown", None),

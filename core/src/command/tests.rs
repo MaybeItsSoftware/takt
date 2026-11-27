@@ -131,6 +131,31 @@ fn priority_ranks() {
 }
 
 #[test]
+fn times_counts() {
+    assert_eq!(p("times 3"), C::SetTimes { times: 3 });
+    assert_eq!(p("Times 12"), C::SetTimes { times: 12 });
+    assert_eq!(p("x3"), C::SetTimes { times: 3 });
+    assert_eq!(p("\u{d7}4"), C::SetTimes { times: 4 });
+    assert_eq!(p("x1"), C::ClearTimes);
+    assert_eq!(p("times 1"), C::ClearTimes);
+    assert_eq!(p("times clear"), C::ClearTimes);
+    assert_eq!(p("clear times"), C::ClearTimes);
+    assert_eq!(p("once"), C::ClearTimes);
+    assert_eq!(
+        p("xylophone"),
+        C::Unknown {
+            input: "xylophone".into()
+        }
+    );
+    assert_eq!(
+        p("times many"),
+        C::Unknown {
+            input: "times many".into()
+        }
+    );
+}
+
+#[test]
 fn integration_aliases() {
     for alias in [
         "sync google calendar",

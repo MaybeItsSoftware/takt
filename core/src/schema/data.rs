@@ -47,7 +47,8 @@ pub(super) fn finish(transaction: &Transaction, identifier: &str) -> Result<(), 
         | "v38_task_authorship"
         | "v39_open_ended_focus"
         | "v40_list_priority"
-        | "v41_device_and_list_conditions" => Ok(super::triggers::reinstall(transaction)?),
+        | "v41_device_and_list_conditions"
+        | "v42_task_times" => Ok(super::triggers::reinstall(transaction)?),
         "v24_condition_categories" => {
             super::triggers::reinstall(transaction)?;
             file_places_under_location(transaction)

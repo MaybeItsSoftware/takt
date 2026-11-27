@@ -46,6 +46,8 @@ pub struct ContributionRow {
     /// When the day was set aside without being done; a skipped day is not
     /// owed (`v29_daily_contribution_skips`).
     pub skipped_at_ms: Option<i64>,
+    /// The day's ticks toward its task's `times_target` (v42).
+    pub times_done: i64,
 }
 
 /// A daily shown on a day, with its task and that day's contribution.
@@ -112,6 +114,11 @@ pub struct MetadataRow {
     pub waiting_follow_up_every_days: Option<u32>,
     /// How many follow-ups this spell of waiting has made.
     pub waiting_follow_up_count: u32,
+    /// How many times the task is done before it is done; none is once (v42).
+    pub times_target: Option<i64>,
+    /// Completions toward `times_target` so far (a daily counts per day, in
+    /// its contribution, instead).
+    pub times_done: i64,
 }
 
 /// A row of `focus_sessions`. `FocusSession`.
@@ -251,6 +258,8 @@ impl ContributionRow {
             completed_at_ms: optional_ms(row, "completedAt")?,
             created_at_ms: required_ms(row, "createdAt")?,
             skipped_at_ms: optional_ms(row, "skippedAt")?,
+            // Absent before v42.
+            times_done: row.get("timesDone").unwrap_or(0),
         })
     }
 }
@@ -302,6 +311,9 @@ impl MetadataRow {
             follow_up_of_task_id: row.get("followUpOfTaskId")?,
             waiting_follow_up_every_days: row.get("waitingFollowUpEveryDays")?,
             waiting_follow_up_count: row.get("waitingFollowUpCount")?,
+            // Absent before v42.
+            times_target: row.get("timesTarget").unwrap_or(None),
+            times_done: row.get("timesDone").unwrap_or(0),
         })
     }
 }

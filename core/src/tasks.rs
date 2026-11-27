@@ -868,6 +868,14 @@ pub fn set_status(
     if handled {
         return Ok(());
     }
+    // A task done several times over counts each completion short of its
+    // target instead of completing (`times.rs`).
+    if status == "completed"
+        && completed_at.is_none()
+        && crate::times::count_instead_of_completing(transaction, task_id, now_ms)?
+    {
+        return Ok(());
+    }
     let was_open = completed_at.is_none();
     let closed_at = completed_at.clone();
     let now = stored(now_ms);

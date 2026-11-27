@@ -251,6 +251,9 @@ pub fn log_contribution(
     let key = owed.filter(|day| *day < today).unwrap_or(today);
     let now = stored(now_ms);
     let seconds = seconds.max(0);
+    // A daily done several times a day counts its ticks, and only the one
+    // that reaches the target completes the day (`times.rs`).
+    let target = crate::times::times_target(transaction, &task_id)?.unwrap_or(1);
     let existing: Option<String> = transaction
         .query_row(
             "SELECT id FROM daily_contributions WHERE dailyId = ?1 AND dayKey = ?2",
@@ -262,17 +265,20 @@ pub fn log_contribution(
         transaction.execute(
             "UPDATE daily_contributions
              SET secondsLogged = secondsLogged + ?1,
-                 completedAt = CASE WHEN ?2 THEN COALESCE(completedAt, ?3) ELSE completedAt END
+                 timesDone = CASE WHEN ?2 AND completedAt IS NULL THEN timesDone + 1 ELSE timesDone END,
+                 completedAt = CASE WHEN ?2 AND timesDone + 1 >= ?5 THEN COALESCE(completedAt, ?3)
+                                    ELSE completedAt END
              WHERE id = ?4",
-            params![seconds, complete, now, id],
+            params![seconds, complete, now, id, target],
         )?;
         return Ok(id);
     }
     let id = new_id();
+    let completed_at = (complete && target <= 1).then(|| now.clone());
     transaction.execute(
-        "INSERT INTO daily_contributions (id, dailyId, taskId, dayKey, secondsLogged, completedAt, createdAt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![id, daily_id, task_id, key, seconds, complete.then(|| now.clone()), now],
+        "INSERT INTO daily_contributions (id, dailyId, taskId, dayKey, secondsLogged, completedAt, createdAt, timesDone)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, daily_id, task_id, key, seconds, completed_at, now, i64::from(complete)],
     )?;
     Ok(id)
 }
@@ -323,7 +329,8 @@ pub fn clear_contribution(
     zone: &str,
 ) -> Result<(), CoreError> {
     transaction.execute(
-        "UPDATE daily_contributions SET completedAt = NULL, skippedAt = NULL WHERE dailyId = ?1 AND dayKey = ?2",
+        "UPDATE daily_contributions SET completedAt = NULL, skippedAt = NULL, timesDone = 0
+         WHERE dailyId = ?1 AND dayKey = ?2",
         params![daily_id, day_key(day_ms, zone)],
     )?;
     Ok(())

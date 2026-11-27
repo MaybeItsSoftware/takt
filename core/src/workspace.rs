@@ -988,6 +988,19 @@ impl CoreWorkspace {
         })
     }
 
+    /// Sets how many times a task is done before it is done, as one "Set
+    /// Times" step; none, or 1, is once (`times.rs`).
+    pub fn set_times_target(
+        &self,
+        task_id: String,
+        times: Option<i64>,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        journal::journalled(&mut self.lock(), "Set Times", |tx| {
+            crate::times::set_times_target(tx, &task_id, times, now_ms)
+        })
+    }
+
     /// Archives a task's daily as one "Archive Daily" step.
     pub fn archive_daily(&self, task_id: String, now_ms: i64) -> Result<(), CoreError> {
         journal::journalled(&mut self.lock(), "Archive Daily", |tx| {
