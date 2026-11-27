@@ -240,6 +240,17 @@ pub(super) fn title_greyed(task: &TaskRow, greyed: bool, t: Tokens) -> impl Into
 /// What the details say about a task: priority, waiting on, tags, a link,
 /// blocked or buried.
 pub(super) fn detail_chips(app: &crate::state::App, task: &TaskRow, t: Tokens) -> Vec<AnyElement> {
+    detail_chips_showing(app, task, true, t)
+}
+
+/// [`detail_chips`], leaving out "later" where the row already says when
+/// it starts.
+pub(super) fn detail_chips_showing(
+    app: &crate::state::App,
+    task: &TaskRow,
+    later_chip: bool,
+    t: Tokens,
+) -> Vec<AnyElement> {
     let mut chips: Vec<AnyElement> = Vec::new();
     let small = |text: String, colour: Hsla| {
         div()
@@ -251,7 +262,7 @@ pub(super) fn detail_chips(app: &crate::state::App, task: &TaskRow, t: Tokens) -
     };
     if app.details.blocked.contains(&task.id) && task.status == "open" {
         chips.push(small("blocked".into(), t.warning));
-    } else if app.details.buried.contains(&task.id) && task.status == "open" {
+    } else if later_chip && app.details.buried.contains(&task.id) && task.status == "open" {
         chips.push(small("later".into(), t.placeholder));
     }
     if let Some(meta) = app.meta(&task.id) {

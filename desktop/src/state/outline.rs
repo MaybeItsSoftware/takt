@@ -450,6 +450,7 @@ impl App {
                     .day
                     .iter_mut()
                     .chain(self.today.dailies.iter_mut())
+                    .chain(self.today.later.iter_mut())
                     .chain(self.today.ladder.iter_mut())
                     .filter(|row| row.task.id == task_id)
                 {
@@ -516,6 +517,7 @@ impl App {
             .day
             .iter_mut()
             .chain(self.today.dailies.iter_mut())
+            .chain(self.today.later.iter_mut())
             .chain(self.today.ladder.iter_mut())
         {
             if row.task.id == id {
@@ -746,6 +748,7 @@ impl App {
             // the subtasks that went with it.
             self.today.day.retain(|row| row.task.id != task.id);
             self.today.dailies.retain(|row| row.task.id != task.id);
+            self.today.later.retain(|row| row.task.id != task.id);
             self.today.ladder.retain(|row| row.task.id != task.id);
             self.reload_today();
             self.reload_done();

@@ -31,6 +31,10 @@ pub struct Today {
     /// Every daily still owed today, planned or not, unless it is the one
     /// being timed.
     pub dailies: Vec<DayRow>,
+    /// What is on the day or owed as a daily but starts later: its start
+    /// time has not come, so it waits here, soonest first, rather than
+    /// sitting greyed among what can be done now.
+    pub later: Vec<DayRow>,
     pub ladder: Vec<DayRow>,
     /// Each daily due today, by its task: ticking that task logs the day
     /// rather than finishing it.
@@ -60,6 +64,7 @@ impl Today {
         for (section, before) in [
             (&mut self.day, &old.day),
             (&mut self.dailies, &old.dailies),
+            (&mut self.later, &old.later),
             (&mut self.ladder, &old.ladder),
         ] {
             for (at, row) in before.iter().enumerate() {
@@ -73,7 +78,12 @@ impl Today {
     /// Drops the finished rows among `ids`, whose lingering is over.
     pub fn let_go(&mut self, ids: &[String]) -> bool {
         let before = self.rows().count();
-        for section in [&mut self.day, &mut self.dailies, &mut self.ladder] {
+        for section in [
+            &mut self.day,
+            &mut self.dailies,
+            &mut self.later,
+            &mut self.ladder,
+        ] {
             section.retain(|row| row.task.status == "open" || !ids.contains(&row.task.id));
         }
         self.rows().count() != before
@@ -83,6 +93,7 @@ impl Today {
         self.day
             .iter()
             .chain(self.dailies.iter())
+            .chain(self.later.iter())
             .chain(self.ladder.iter())
     }
 }
@@ -153,8 +164,7 @@ pub fn compute(
         .into_iter()
         .filter(|row| row.reason == "running" || !daily_by_task.contains_key(&row.task.id))
         .collect();
-    let in_day: std::collections::HashSet<String> =
-        day.iter().map(|row| row.task.id.clone()).collect();
+    let in_day: HashSet<String> = day.iter().map(|row| row.task.id.clone()).collect();
     let dailies: Vec<DayRow> = owed
         .into_iter()
         .filter(|daily| !done_today(&daily.task.id) && !in_day.contains(&daily.task.id))
@@ -164,10 +174,12 @@ pub fn compute(
             explanation: None,
         })
         .collect();
-    let shown: std::collections::HashSet<String> = in_day
+    let (day, dailies, later) = split_later(&core, day, dailies, now)?;
+    let shown: HashSet<String> = day
         .iter()
-        .cloned()
-        .chain(dailies.iter().map(|row| row.task.id.clone()))
+        .chain(dailies.iter())
+        .chain(later.iter())
+        .map(|row| row.task.id.clone())
         .collect();
     let ladder = next
         .ranked
@@ -185,12 +197,83 @@ pub fn compute(
     Ok(Today {
         day,
         dailies,
+        later,
         ladder,
         daily_by_task,
         ranked_minute: now / 60_000,
         ladder_count: next.ranked_count,
         blocked_count: next.blocked.len(),
     })
+}
+
+/// The day, the dailies and Later.
+type Sections = (Vec<DayRow>, Vec<DayRow>, Vec<DayRow>);
+
+/// Takes the rows whose start is still to come out of the day and the
+/// dailies, into Later, soonest first, each saying when it starts. The one
+/// being timed stays where it is.
+fn split_later(
+    core: &CoreWorkspace,
+    day: Vec<DayRow>,
+    dailies: Vec<DayRow>,
+    now: i64,
+) -> Result<Sections, String> {
+    let ids: Vec<String> = day
+        .iter()
+        .chain(dailies.iter())
+        .map(|row| row.task.id.clone())
+        .collect();
+    let starts: HashMap<String, i64> = core
+        .metadata_for_tasks(ids)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter_map(|meta| Some((meta.task_id, meta.start_at_ms.filter(|at| *at > now)?)))
+        .collect();
+    let mut later: Vec<(i64, DayRow)> = Vec::new();
+    let mut keep = |rows: Vec<DayRow>| -> Vec<DayRow> {
+        rows.into_iter()
+            .filter_map(|mut row| match starts.get(&row.task.id) {
+                Some(&at) if row.reason != "running" => {
+                    let when = starts_label(at, now);
+                    row.explanation = Some(if row.reason == "daily" {
+                        format!("daily · {when}")
+                    } else {
+                        when
+                    });
+                    later.push((at, row));
+                    None
+                }
+                _ => Some(row),
+            })
+            .collect()
+    };
+    let day = keep(day);
+    let dailies = keep(dailies);
+    later.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then_with(|| a.1.task.title.cmp(&b.1.task.title))
+    });
+    Ok((
+        day,
+        dailies,
+        later.into_iter().map(|(_, row)| row).collect(),
+    ))
+}
+
+/// "from 21:00" today, "from Fri 21:00" on a later day.
+fn starts_label(at: i64, now: i64) -> String {
+    use chrono::{Local, TimeZone};
+    let (Some(start), Some(today)) = (
+        Local.timestamp_millis_opt(at).single(),
+        Local.timestamp_millis_opt(now).single(),
+    ) else {
+        return "later".into();
+    };
+    if start.date_naive() == today.date_naive() {
+        format!("from {}", start.format("%H:%M"))
+    } else {
+        format!("from {}", start.format("%a %H:%M"))
+    }
 }
 
 impl App {

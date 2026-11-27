@@ -860,6 +860,7 @@ impl Takt {
         let draft_at_foot = draft.is_some() && !parent_drawn;
         if today.day.is_empty()
             && today.dailies.is_empty()
+            && today.later.is_empty()
             && today.ladder.is_empty()
             && draft.is_none()
         {
@@ -895,6 +896,13 @@ impl Takt {
                 section(format!("Dailies · {} left", today.dailies.len())).into_any_element(),
             );
             for row in &today.dailies {
+                rows.push(self.day_row(index, row, t, cx));
+                index += 1;
+            }
+        }
+        if !today.later.is_empty() {
+            rows.push(section(format!("Later today · {}", today.later.len())).into_any_element());
+            for row in &today.later {
                 rows.push(self.day_row(index, row, t, cx));
                 index += 1;
             }
@@ -995,7 +1003,17 @@ impl Takt {
                 cx.notify();
             }))
             .child(title_greyed(&row.task, self.app.is_greyed(&row.task.id), t))
-            .children(detail_chips(&self.app, &row.task, t))
+            .children(detail_chips_showing(
+                &self.app,
+                &row.task,
+                !self
+                    .app
+                    .today
+                    .later
+                    .iter()
+                    .any(|later| later.task.id == row.task.id),
+                t,
+            ))
             .child(
                 div()
                     .text_size(px(11.))
