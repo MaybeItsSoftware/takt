@@ -280,13 +280,14 @@ impl Takt {
                     .m_2()
                     .px_2()
                     .py_1()
+                    .min_w_0()
                     .min_h(px(54.))
                     .rounded(px(4.))
                     .border_1()
                     .border_color(if typing { t.accent } else { t.border })
                     .bg(t.background)
                     .child(if typing {
-                        field_text(&self.field, "Message…", t, self.input_hook()).into_any_element()
+                        wrapped_field(&self.field, "Message…", t, self.input_hook())
                     } else {
                         div()
                             .text_color(t.placeholder)
