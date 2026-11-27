@@ -90,7 +90,7 @@ So none of it is reachable only by something you already have to know.
 | `Cmd+B` | The left dock (Zed's), on its tab — the sidebar or the agent — with the keyboard in it; up already, it takes the keyboard; from inside it, it goes away. Its tabs' own keys (`Cmd+Shift+A` for the agent) go to one tab. Both tabs are the same width |
 | `j` / `k` / `↑` / `↓` | Move the selection |
 | `Cmd+↑` / `Cmd+↓` | First / last task |
-| `Alt+↑` / `Alt+↓` | Move the task up / down (Zed's move line) — on Today, earlier or later in the day |
+| `Alt+↑` / `Alt+↓` | Move the task up / down (Zed's move line) — on Today, earlier or later in the day; on a daily, up or down the dailies, the order every device draws them in |
 | `h` `j` `k` `l` / arrows, `v`, `Tab` | On the matrix, move to the nearest task that way; `v` is move mode, where they nudge the selected task across its axes (`Shift` for a fine nudge); `Tab` / `Shift+Tab` step between tasks — see [The matrix](#the-matrix) |
 | `Alt+←` / `Alt+→` | Outdent / indent the task — out of, or under, the task above |
 | `Cmd+←` / `Cmd+→`, or `Shift+Alt+←` / `Shift+Alt+→` | Move the card, or the subtask row you are on, a board column left / right — a subtask moved past its parent's column becomes a card of its own there (in the outline `Cmd+←` / `Cmd+→` still fold and unfold everything) |
@@ -1320,6 +1320,8 @@ Recurring things you intend to do — habits, not tasks — sitting at the top o
 - **Ticks land in the same log as task completions**, so they appear in the Obsidian note alongside them. The chart plots the ticks alone: a day's task count is whatever happened to be on the list, and summing the two in let it swamp the routine the chart sits under.
 - **Two kinds of schedule.** Fixed weekdays (`Mon Wed Fri`, weekdays, weekends, every day) or a rotating cycle — every other day, every three days — counted from the day you set it. A cycle walks through the week, so it's the one for "water the plants", not "standup".
 - **Set the schedule as you type** from the menu in the add field, or edit any daily in full — day-by-day toggles, cycle length — in `Settings → Daily Log`.
+- **Order them with `Alt+↑` / `Alt+↓`** on Today (or `takt daily update <id> --position 1`, or an agent's `position` on `daily_update`). The order syncs, so a daily put first is first on every device.
+- **A daily waits in Later today while its conditions don't hold.** One that needs Home, while you're at Uni, sits under *Later today* saying "needs Home" rather than among what can be done now, after anything waiting for a start time, and comes back up when you get there.
 - **Rename in place with `a`, delete with `Delete`**, without leaving the checklist. Deleting *archives*: the row goes from today's list and from the editor, but every past day that ticked it still renders with its title rather than a raw id, and it can be restored from the Deleted list in `Settings → Daily Log`. That is why deleting needs no confirmation — nothing has been lost.
 
 ### Habits

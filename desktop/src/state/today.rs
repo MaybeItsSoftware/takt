@@ -33,7 +33,9 @@ pub struct Today {
     pub dailies: Vec<DayRow>,
     /// What is on the day or owed as a daily but starts later: its start
     /// time has not come, so it waits here, soonest first, rather than
-    /// sitting greyed among what can be done now.
+    /// sitting greyed among what can be done now. A daily whose conditions
+    /// do not hold where you are ("needs Home") waits here too, after the
+    /// timed ones.
     pub later: Vec<DayRow>,
     pub ladder: Vec<DayRow>,
     /// Each daily due today, by its task: ticking that task logs the day
@@ -109,7 +111,7 @@ pub fn compute(
 ) -> Result<Today, String> {
     let now = now_ms();
     let stored = core
-        .focus_context(workspace_id)
+        .focus_context(workspace_id.clone())
         .map_err(|e| e.to_string())?
         .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now))
         .unwrap_or_default();
@@ -177,7 +179,8 @@ pub fn compute(
             explanation: None,
         })
         .collect();
-    let (day, dailies, later) = split_later(&core, day, dailies, now)?;
+    let waiting = waiting_on_conditions(&core, &workspace_id, &next.blocked, &daily_by_task)?;
+    let (day, dailies, later) = split_later(&core, day, dailies, &waiting, now)?;
     let shown: HashSet<String> = day
         .iter()
         .chain(dailies.iter())
@@ -212,13 +215,75 @@ pub fn compute(
 /// The day, the dailies and Later.
 type Sections = (Vec<DayRow>, Vec<DayRow>, Vec<DayRow>);
 
+/// Each daily due today that a condition rules out where you are, by its
+/// task, with what it needs: "needs Home", "needs Gym or Home", "away from
+/// Uni". Read from the ranking's blocked list, so it agrees with the ladder.
+fn waiting_on_conditions(
+    core: &CoreWorkspace,
+    workspace_id: &str,
+    blocked: &[takt_core::ranking::Blocked],
+    dailies: &HashMap<String, DailyToday>,
+) -> Result<HashMap<String, String>, String> {
+    let groups: Vec<(&str, &Vec<Vec<String>>)> = blocked
+        .iter()
+        .filter(|entry| dailies.contains_key(&entry.candidate.id))
+        .filter_map(|entry| {
+            entry.reasons.iter().find_map(|reason| match reason {
+                takt_core::focus::Unavailable::MissingConditions { groups } => {
+                    Some((entry.candidate.id.as_str(), groups))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    if groups.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let names: HashMap<String, String> = core
+        .conditions(workspace_id.to_string())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|condition| (condition.id, condition.name))
+        .collect();
+    Ok(groups
+        .into_iter()
+        .map(|(task, groups)| (task.to_string(), needs_label(groups, &names)))
+        .collect())
+}
+
+/// "needs Home", "needs Gym or Home · away from Uni": each group a task
+/// needs met, its members named.
+fn needs_label(groups: &[Vec<String>], names: &HashMap<String, String>) -> String {
+    groups
+        .iter()
+        .map(|group| {
+            let negated = group.iter().all(|member| member.starts_with('!'));
+            let members: Vec<&str> = group
+                .iter()
+                .map(|member| {
+                    let id = member.trim_start_matches('!');
+                    names.get(id).map_or(id, String::as_str)
+                })
+                .collect();
+            if negated {
+                format!("away from {}", members.join(" or "))
+            } else {
+                format!("needs {}", members.join(" or "))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// Takes the rows whose start is still to come out of the day and the
-/// dailies, into Later, soonest first, each saying when it starts. The one
-/// being timed stays where it is.
+/// dailies, into Later, soonest first, each saying when it starts, and
+/// after them the dailies `waiting` on a condition, saying what they need.
+/// The one being timed stays where it is.
 fn split_later(
     core: &CoreWorkspace,
     day: Vec<DayRow>,
     dailies: Vec<DayRow>,
+    waiting: &HashMap<String, String>,
     now: i64,
 ) -> Result<Sections, String> {
     let ids: Vec<String> = day
@@ -252,15 +317,29 @@ fn split_later(
     };
     let day = keep(day);
     let dailies = keep(dailies);
+    let (dailies, mut needing): (Vec<DayRow>, Vec<DayRow>) = dailies
+        .into_iter()
+        .partition(|row| row.reason == "running" || !waiting.contains_key(&row.task.id));
+    for row in &mut needing {
+        row.explanation = Some(format!("daily · {}", waiting[&row.task.id]));
+    }
+    // A timed daily that also needs a condition says both.
+    for (_, row) in &mut later {
+        if let Some(needs) = waiting.get(&row.task.id) {
+            let when = row.explanation.take().unwrap_or_default();
+            row.explanation = Some(format!("{when} · {needs}"));
+        }
+    }
     later.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then_with(|| a.1.task.title.cmp(&b.1.task.title))
     });
-    Ok((
-        day,
-        dailies,
-        later.into_iter().map(|(_, row)| row).collect(),
-    ))
+    let later = later
+        .into_iter()
+        .map(|(_, row)| row)
+        .chain(needing)
+        .collect();
+    Ok((day, dailies, later))
 }
 
 /// "from 21:00" today, "from Fri 21:00" on a later day.
@@ -363,6 +442,21 @@ mod tests {
 
     fn ids(rows: &[DayRow]) -> Vec<&str> {
         rows.iter().map(|row| row.task.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_daily_waiting_on_a_condition_says_what_it_needs() {
+        let names: HashMap<String, String> = [("home", "Home"), ("gym", "Gym"), ("uni", "Uni")]
+            .into_iter()
+            .map(|(id, name)| (id.to_string(), name.to_string()))
+            .collect();
+        let group = |members: &[&str]| members.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        assert_eq!(needs_label(&[group(&["home"])], &names), "needs Home");
+        assert_eq!(
+            needs_label(&[group(&["gym", "home"]), group(&["!uni"])], &names),
+            "needs Gym or Home · away from Uni"
+        );
+        assert_eq!(needs_label(&[group(&["gone"])], &names), "needs gone");
     }
 
     #[test]
