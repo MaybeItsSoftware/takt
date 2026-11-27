@@ -117,8 +117,11 @@ impl Ask {
 }
 
 impl App {
+    /// Opens a sheet. A message left from before (an earlier copy, say) is
+    /// cleared, so the sheet shows only what happens while it is open.
     pub fn ask(&mut self, ask: Ask) {
         self.overlay = None;
+        self.message = None;
         self.editing = Some(Editing::Ask(ask));
     }
 
@@ -156,8 +159,9 @@ impl App {
         match ask {
             Ask::SyncEmail { create } => {
                 if text.is_empty() {
+                    self.ask(Ask::SyncEmail { create });
                     self.message = Some("Enter your email address.".into());
-                    return self.ask(Ask::SyncEmail { create });
+                    return;
                 }
                 self.ask(Ask::SyncPassword {
                     email: text.into(),
@@ -206,8 +210,9 @@ impl App {
                 self.open_overlay(Overlay::Settings);
             }
             Ask::Agent => {
-                self.send_quick_ask(text);
+                // Reopened first, so what sending reports stays on the sheet.
                 self.ask(Ask::Agent);
+                self.send_quick_ask(text);
             }
             Ask::GoogleClientId => {
                 self.set_google_client_id(text);
