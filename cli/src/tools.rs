@@ -296,10 +296,21 @@ impl Tools {
                     None | Some(Value::Null) => None,
                     value => Some(as_bool(value, false)?),
                 };
-                if title.is_none() && weekdays.is_none() && interval.is_none() && archived.is_none()
+                let position = match arguments.get("position") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => match value.as_i64() {
+                        Some(position) if position >= 1 => Some(position),
+                        _ => return Err(ToolError::new("position must be a whole number from 1.")),
+                    },
+                };
+                if title.is_none()
+                    && weekdays.is_none()
+                    && interval.is_none()
+                    && archived.is_none()
+                    && position.is_none()
                 {
                     return Err(ToolError::new(
-                        "No updates provided. Pass title, active_weekdays, interval_days and/or archived.",
+                        "No updates provided. Pass title, active_weekdays, interval_days, position and/or archived.",
                     ));
                 }
                 let payload = self.workspace.update_daily(
@@ -308,6 +319,7 @@ impl Tools {
                     weekdays,
                     archived,
                     interval,
+                    position,
                 )?;
                 Ok(outcome("Daily updated", payload))
             }

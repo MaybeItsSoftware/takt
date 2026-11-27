@@ -1449,6 +1449,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_move_condition_category(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_move_daily(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_move_daily_onto(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_move_folder(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_move_folder_within_siblings(
@@ -2010,6 +2014,10 @@ internal object UniffiLib {
     external fun uniffi_takt_core_fn_method_coreworkspace_move_condition(`ptr`: Long,`id`: RustBuffer.ByValue,`offset`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_move_condition_category(`ptr`: Long,`workspaceId`: RustBuffer.ByValue,`category`: RustBuffer.ByValue,`offset`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_takt_core_fn_method_coreworkspace_move_daily(`ptr`: Long,`id`: RustBuffer.ByValue,`position`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_takt_core_fn_method_coreworkspace_move_daily_onto(`ptr`: Long,`id`: RustBuffer.ByValue,`onto`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_move_folder(`ptr`: Long,`id`: RustBuffer.ByValue,`parentFolderId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -3937,6 +3945,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_move_condition_category() and 0xFFFF) != 13245) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_move_daily() and 0xFFFF) != 40078) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_move_daily_onto() and 0xFFFF) != 33635) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_move_folder() and 0xFFFF) != 35092) {
@@ -6035,6 +6049,18 @@ public interface CoreWorkspaceInterface {
      * down, as one "Move Category" step. False at either end.
      */
     fun `moveConditionCategory`(`workspaceId`: kotlin.String, `category`: kotlin.String?, `offset`: kotlin.Long, `nowMs`: kotlin.Long): kotlin.Boolean
+    
+    /**
+     * Moves a daily to `position` (0 is first) among the active dailies, as
+     * one "Move Daily" step. False when it is gone or already there.
+     */
+    fun `moveDaily`(`id`: kotlin.String, `position`: kotlin.UInt, `nowMs`: kotlin.Long): kotlin.Boolean
+    
+    /**
+     * Moves a daily into the place another holds, as one "Move Daily" step:
+     * past its neighbour on screen. False when either is gone.
+     */
+    fun `moveDailyOnto`(`id`: kotlin.String, `onto`: kotlin.String, `nowMs`: kotlin.Long): kotlin.Boolean
     
     /**
      * Moves a folder into another (or to the top) as one "Move Folder" step.
@@ -9538,6 +9564,48 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
         FfiConverterString.lower(`workspaceId`),
         FfiConverterOptionalString.lower(`category`),
         FfiConverterLong.lower(`offset`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Moves a daily to `position` (0 is first) among the active dailies, as
+     * one "Move Daily" step. False when it is gone or already there.
+     */
+    @Throws(CoreException::class)override fun `moveDaily`(`id`: kotlin.String, `position`: kotlin.UInt, `nowMs`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_move_daily(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterUInt.lower(`position`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Moves a daily into the place another holds, as one "Move Daily" step:
+     * past its neighbour on screen. False when either is gone.
+     */
+    @Throws(CoreException::class)override fun `moveDailyOnto`(`id`: kotlin.String, `onto`: kotlin.String, `nowMs`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_move_daily_onto(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`onto`),
         FfiConverterLong.lower(`nowMs`),_status)
 }
     }

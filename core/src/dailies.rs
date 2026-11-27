@@ -156,6 +156,75 @@ pub fn archive_daily(
     Ok(())
 }
 
+/// Moves the daily `id` to `position` (0 is first) among the active dailies,
+/// the order every client draws them in, renumbering the rest so the order
+/// is dense again. A position past the end puts it last. Returns false when
+/// the daily is gone or already there.
+pub fn move_daily(
+    transaction: &Transaction,
+    id: &str,
+    position: usize,
+    now_ms: i64,
+) -> Result<bool, CoreError> {
+    let mut order: Vec<(String, i64)> = transaction
+        .prepare(
+            "SELECT id, sortOrder FROM dailies WHERE archivedAt IS NULL ORDER BY sortOrder, createdAt",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let Some(from) = order.iter().position(|(daily, _)| daily == id) else {
+        return Ok(false);
+    };
+    let to = position.min(order.len() - 1);
+    if from == to {
+        return Ok(false);
+    }
+    let moved = order.remove(from);
+    order.insert(to, moved);
+    let now = stored(now_ms);
+    for (index, (daily, sort_order)) in order.iter().enumerate() {
+        let index = index as i64;
+        if *sort_order != index {
+            transaction.execute(
+                "UPDATE dailies SET sortOrder = ?1, updatedAt = ?2 WHERE id = ?3",
+                params![index, now, daily],
+            )?;
+        }
+    }
+    Ok(true)
+}
+
+/// Moves the daily `id` into the place `onto` holds, so it lands just
+/// before `onto` when it came from below and just after when it came from
+/// above: the step a client takes moving a daily past its neighbour on
+/// screen, where the dailies already ticked or not due are hidden between.
+pub fn move_daily_onto(
+    transaction: &Transaction,
+    id: &str,
+    onto: &str,
+    now_ms: i64,
+) -> Result<bool, CoreError> {
+    let position: Option<i64> = transaction
+        .query_row(
+            "SELECT COUNT(*) FROM dailies d, dailies o
+             WHERE o.id = ?1 AND o.archivedAt IS NULL AND d.archivedAt IS NULL
+               AND (d.sortOrder < o.sortOrder
+                    OR (d.sortOrder = o.sortOrder AND d.createdAt < o.createdAt))",
+            [onto],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let exists: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM dailies WHERE id = ?1 AND archivedAt IS NULL)",
+        [onto],
+        |row| row.get(0),
+    )?;
+    match position.filter(|_| exists) {
+        Some(position) => move_daily(transaction, id, position as usize, now_ms),
+        None => Ok(false),
+    }
+}
+
 /// What [`update_daily`] changes. Each field left `None` keeps what is there;
 /// the `set_` flags let a caller clear the interval or the target.
 #[derive(Debug, Clone, Default, uniffi::Record)]

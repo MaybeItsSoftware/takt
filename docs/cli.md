@@ -240,6 +240,7 @@ takt daily tick 5F385C47-E2A6-488E-B3E1-84B0511FFAD4
 takt daily update <id> --every-days 4
 takt daily update <id> --weekdays weekdays   # back off the cycle
 takt daily update <id> --archive
+takt daily update <id> --position 1          # first in the dailies
 
 takt --json dailies | jq '.dailies[] | select(.done | not)'
 ```

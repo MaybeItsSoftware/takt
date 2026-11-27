@@ -798,6 +798,9 @@ impl App {
         let Some(id) = self.selected_task.clone() else {
             return;
         };
+        if self.scope == super::Scope::Today && self.move_daily_in_today(&id, by) {
+            return;
+        }
         let done = self.write(|store| {
             store
                 .core
@@ -806,6 +809,39 @@ impl App {
         if done.is_some() {
             self.reload_rows();
         }
+    }
+
+    /// In Today, moving a daily moves it past its neighbour among the
+    /// dailies drawn, in the order every client draws them in; a daily at
+    /// either end stays put. False when `id` is not a daily drawn there, so
+    /// the move falls to its list.
+    fn move_daily_in_today(&mut self, id: &str, by: i64) -> bool {
+        let rows = &self.today.dailies;
+        let Some(at) = rows.iter().position(|row| row.task.id == id) else {
+            return false;
+        };
+        let daily_of = |task: &str| {
+            self.today
+                .daily_by_task
+                .get(task)
+                .map(|d| d.daily_id.clone())
+        };
+        let neighbour = at
+            .checked_add_signed(by as isize)
+            .and_then(|to| rows.get(to))
+            .and_then(|row| daily_of(&row.task.id));
+        let (Some(daily), Some(onto)) = (daily_of(id), neighbour) else {
+            return true;
+        };
+        let moved = self.write(|store| store.core.move_daily_onto(daily, onto, now_ms()));
+        if moved == Some(true) {
+            let rows = &mut self.today.dailies;
+            let row = rows.remove(at);
+            rows.insert(at.saturating_add_signed(by as isize), row);
+            self.reload_today();
+            self.reload_rows();
+        }
+        true
     }
 
     /// Moves the selection to the end of another list.

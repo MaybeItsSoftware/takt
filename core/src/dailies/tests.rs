@@ -202,3 +202,68 @@ fn logging_accumulates_on_the_local_day_and_clearing_keeps_the_time() {
         Err(CoreError::MissingDaily { .. })
     ));
 }
+
+#[test]
+fn moving_a_daily_first_renumbers_the_rest_and_undoes_in_one_step() {
+    let mut connection = workspace();
+    connection
+        .execute_batch(&format!(
+            "INSERT INTO tasks (id, listId, title, sortOrder, createdAt, updatedAt)
+               VALUES ('plan', 'l', 'Plan', 2, '{T}', '{T}');"
+        ))
+        .unwrap();
+    let mut ids = Vec::new();
+    for task in ["read", "walk", "plan"] {
+        ids.push(
+            journalled(&mut connection, "Make Daily", |tx| {
+                make_daily(tx, task, &[], None, None, LATE)
+            })
+            .unwrap(),
+        );
+    }
+    let order = |connection: &Connection| -> Vec<String> {
+        connection
+            .prepare(
+                "SELECT taskId FROM dailies WHERE archivedAt IS NULL ORDER BY sortOrder, createdAt",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let moved = journalled(&mut connection, "Move Daily", |tx| {
+        move_daily(tx, &ids[2], 0, LATE)
+    })
+    .unwrap();
+    assert!(moved);
+    assert_eq!(order(&connection), ["plan", "read", "walk"]);
+    let again = journalled(&mut connection, "Move Daily", |tx| {
+        move_daily(tx, &ids[2], 0, LATE)
+    })
+    .unwrap();
+    assert!(!again);
+    journalled(&mut connection, "Move Daily", |tx| {
+        move_daily(tx, &ids[0], 99, LATE)
+    })
+    .unwrap();
+    assert_eq!(order(&connection), ["plan", "walk", "read"]);
+    undo(&mut connection).unwrap();
+    assert_eq!(order(&connection), ["plan", "read", "walk"]);
+    assert!(
+        !journalled(&mut connection, "Move Daily", |tx| move_daily(
+            tx, "gone", 0, LATE
+        ))
+        .unwrap()
+    );
+    // Onto a neighbour: walk past read from below, then back past it.
+    for expected in [["plan", "walk", "read"], ["plan", "read", "walk"]] {
+        assert!(
+            journalled(&mut connection, "Move Daily", |tx| {
+                move_daily_onto(tx, &ids[1], &ids[0], LATE)
+            })
+            .unwrap()
+        );
+        assert_eq!(order(&connection), expected);
+    }
+}

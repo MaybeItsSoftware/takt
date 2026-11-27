@@ -1759,6 +1759,18 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func moveConditionCategory(workspaceId: String, category: String?, offset: Int64, nowMs: Int64) throws  -> Bool
     
     /**
+     * Moves a daily to `position` (0 is first) among the active dailies, as
+     * one "Move Daily" step. False when it is gone or already there.
+     */
+    func moveDaily(id: String, position: UInt32, nowMs: Int64) throws  -> Bool
+    
+    /**
+     * Moves a daily into the place another holds, as one "Move Daily" step:
+     * past its neighbour on screen. False when either is gone.
+     */
+    func moveDailyOnto(id: String, onto: String, nowMs: Int64) throws  -> Bool
+    
+    /**
      * Moves a folder into another (or to the top) as one "Move Folder" step.
      */
     func moveFolder(id: String, parentFolderId: String?, nowMs: Int64) throws 
@@ -4485,6 +4497,38 @@ open func moveConditionCategory(workspaceId: String, category: String?, offset: 
         FfiConverterString.lower(workspaceId),
         FfiConverterOptionString.lower(category),
         FfiConverterInt64.lower(offset),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Moves a daily to `position` (0 is first) among the active dailies, as
+     * one "Move Daily" step. False when it is gone or already there.
+     */
+open func moveDaily(id: String, position: UInt32, nowMs: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_move_daily(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterUInt32.lower(position),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Moves a daily into the place another holds, as one "Move Daily" step:
+     * past its neighbour on screen. False when either is gone.
+     */
+open func moveDailyOnto(id: String, onto: String, nowMs: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_move_daily_onto(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(onto),
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 })
@@ -34729,6 +34773,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_move_condition_category() != 13245) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_move_daily() != 40078) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_move_daily_onto() != 33635) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_move_folder() != 35092) {

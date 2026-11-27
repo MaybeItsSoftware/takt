@@ -1008,6 +1008,27 @@ impl CoreWorkspace {
         })
     }
 
+    /// Moves a daily to `position` (0 is first) among the active dailies, as
+    /// one "Move Daily" step. False when it is gone or already there.
+    pub fn move_daily(&self, id: String, position: u32, now_ms: i64) -> Result<bool, CoreError> {
+        journal::journalled(&mut self.lock(), "Move Daily", |tx| {
+            dailies::move_daily(tx, &id, position as usize, now_ms)
+        })
+    }
+
+    /// Moves a daily into the place another holds, as one "Move Daily" step:
+    /// past its neighbour on screen. False when either is gone.
+    pub fn move_daily_onto(
+        &self,
+        id: String,
+        onto: String,
+        now_ms: i64,
+    ) -> Result<bool, CoreError> {
+        journal::journalled(&mut self.lock(), "Move Daily", |tx| {
+            dailies::move_daily_onto(tx, &id, &onto, now_ms)
+        })
+    }
+
     /// Edits a daily as one "Edit Daily" step.
     pub fn update_daily(&self, id: String, edit: DailyEdit, now_ms: i64) -> Result<(), CoreError> {
         journal::journalled(&mut self.lock(), "Edit Daily", |tx| {

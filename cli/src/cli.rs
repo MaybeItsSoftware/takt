@@ -300,6 +300,9 @@ pub enum DailyCommand {
         /// Bring an archived daily back.
         #[arg(long)]
         unarchive: bool,
+        /// Move it to this place in the dailies' order, 1 being first.
+        #[arg(long, value_name = "N")]
+        position: Option<i64>,
     },
     /// Tick a daily for today.
     Tick {
@@ -1061,6 +1064,7 @@ pub fn resolve(cli: &Cli) -> Result<(String, Map<String, Value>)> {
                 every_days,
                 archive,
                 unarchive,
+                position,
             } => {
                 arguments.insert("daily_id".into(), json!(daily_id));
                 insert_if_some(&mut arguments, "title", title.as_deref());
@@ -1072,6 +1076,9 @@ pub fn resolve(cli: &Cli) -> Result<(String, Map<String, Value>)> {
                 }
                 if *archive || *unarchive {
                     arguments.insert("archived".into(), json!(*archive));
+                }
+                if let Some(position) = position {
+                    arguments.insert("position".into(), json!(position));
                 }
                 "daily_update"
             }

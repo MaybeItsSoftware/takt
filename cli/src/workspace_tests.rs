@@ -2696,6 +2696,24 @@ fn dailies_live_in_the_workspace_database_the_app_reads() {
     let restored = fixture.call("daily_update", json!({ "daily_id": id, "archived": false }));
     assert_eq!(restored["archived"], json!(false));
 
+    // A second daily lands last; position 1 brings the first back to the top.
+    let walk = fixture.call("daily_add", json!({ "title": "Walk" }))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let titles = |fixture: &Fixture| -> Vec<String> {
+        fixture.call("dailies_list", json!({}))["dailies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    fixture.call("daily_update", json!({ "daily_id": walk, "position": 1 }));
+    assert_eq!(titles(&fixture), ["Walk", "Make a plan for the day"]);
+    fixture.call("daily_update", json!({ "daily_id": walk, "position": 9 }));
+    assert_eq!(titles(&fixture), ["Make a plan for the day", "Walk"]);
+
     // Each change is one undo step, named as an assistant's.
     let labels: Vec<String> = fixture
         .journal()

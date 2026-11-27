@@ -176,6 +176,7 @@ impl Workspace {
         weekdays: Option<Vec<i64>>,
         archived: Option<bool>,
         interval_days: Option<i64>,
+        position: Option<i64>,
     ) -> Result<Value> {
         self.journalled("Edit Daily", |tx, _now| {
             let now_ms = Utc::now().timestamp_millis();
@@ -221,6 +222,12 @@ impl Workspace {
                     target_seconds: None,
                 };
                 takt_core::dailies::update_daily(tx, &daily.id, &edit, now_ms)
+                    .map_err(map_core_error)?;
+            }
+            if let Some(position) = position {
+                // 1 is first, as a person counts; the core counts from 0.
+                let index = usize::try_from(position.saturating_sub(1)).unwrap_or(0);
+                takt_core::dailies::move_daily(tx, &daily.id, index, now_ms)
                     .map_err(map_core_error)?;
             }
             let (daily, archived) = any_daily(tx, daily_id)?;

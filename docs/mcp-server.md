@@ -49,7 +49,7 @@ Checkvist has no representation for:
 | `task_metadata` | Priority ranks (scoped and absolute), recurrence rules, start dates, Eisenhower urgency/importance, kanban columns | read |
 | `task_matrix_set` | Eisenhower urgency/importance, in batches | write, **only while the app is closed** |
 | `daily_add` | Create a daily | write |
-| `daily_update` | Rename, reschedule, archive/unarchive a daily | write |
+| `daily_update` | Rename, reschedule, reorder (`position`), archive/unarchive a daily | write |
 | `daily_tick` | Tick or un-tick a daily for today | write |
 
 **Workspace tools** — these reach the app's own database,

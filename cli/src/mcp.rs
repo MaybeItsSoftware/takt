@@ -745,7 +745,7 @@ fn declared_tools() -> Vec<Value> {
         }),
         json!({
             "name": "daily_update",
-            "description": "Rename a daily, reschedule it (fixed weekdays or an every-N-days cycle), or archive/unarchive it. Archiving keeps history readable rather than deleting.",
+            "description": "Rename a daily, reschedule it (fixed weekdays or an every-N-days cycle), move it in the dailies' order, or archive/unarchive it. Archiving keeps history readable rather than deleting.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -761,6 +761,10 @@ fn declared_tools() -> Vec<Value> {
                         "description": "Repeat every N days instead of on fixed weekdays. Not combinable with active_weekdays.",
                     },
                     "archived": { "type": "boolean" },
+                    "position": {
+                        "type": "integer", "minimum": 1,
+                        "description": "Move it to this place in the order the apps draw today's dailies in; 1 is first, past the end is last.",
+                    },
                 },
                 "required": ["daily_id"],
                 "additionalProperties": false,
