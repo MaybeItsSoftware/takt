@@ -58,6 +58,7 @@ pub fn take_last_step() -> Option<String> {
 
 mod board;
 mod conditions;
+mod dailies;
 mod filters;
 mod instructions;
 pub use board::ColumnEdit;

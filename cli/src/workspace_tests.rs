@@ -2640,3 +2640,75 @@ fn a_device_condition_holds_on_this_laptop_and_is_never_said() {
     );
     assert!(cleared["condition"]["device"].is_null());
 }
+
+// -- dailies ------------------------------------------------------------------
+
+#[test]
+fn dailies_live_in_the_workspace_database_the_app_reads() {
+    let fixture = Fixture::new();
+    let added = fixture.call("daily_add", json!({ "title": "Plan the day" }));
+    let id = added["id"].as_str().expect("id").to_string();
+    assert_eq!(added["schedule"], json!("Every day"));
+    // A habit's task, beside a `dailies` row: what the app's habit form saves.
+    let task_id = added["task_id"].as_str().expect("task id").to_string();
+    assert_eq!(
+        fixture.scalar::<String>("SELECT taskId FROM dailies WHERE id = ?1", &id),
+        task_id
+    );
+    assert_eq!(
+        fixture.scalar::<String>("SELECT title FROM tasks WHERE id = ?1", &task_id),
+        "Plan the day"
+    );
+
+    let listed = fixture.call("dailies_list", json!({}));
+    let row = &listed["dailies"][0];
+    assert_eq!(row["id"], json!(id));
+    assert_eq!(row["due_today"], json!(true));
+    assert_eq!(row["done"], json!(false));
+
+    let ticked = fixture.call("daily_tick", json!({ "daily_id": id }));
+    assert_eq!(ticked["changed"], json!(true));
+    let again = fixture.call("daily_tick", json!({ "daily_id": id }));
+    assert_eq!(again["changed"], json!(false));
+    assert_eq!(
+        fixture.call("dailies_list", json!({}))["dailies"][0]["done"],
+        json!(true)
+    );
+    fixture.call("daily_tick", json!({ "daily_id": id, "done": false }));
+    assert_eq!(
+        fixture.call("dailies_list", json!({}))["dailies"][0]["done"],
+        json!(false)
+    );
+
+    let edited = fixture.call(
+        "daily_update",
+        json!({ "daily_id": id, "title": "Make a plan for the day", "active_weekdays": [2, 3, 4, 5, 6] }),
+    );
+    assert_eq!(edited["title"], json!("Make a plan for the day"));
+    assert_eq!(edited["schedule"], json!("Mon, Tue, Wed, Thu, Fri"));
+
+    let archived = fixture.call("daily_update", json!({ "daily_id": id, "archived": true }));
+    assert_eq!(archived["archived"], json!(true));
+    assert_eq!(
+        fixture.call("dailies_list", json!({}))["dailies"],
+        json!([])
+    );
+    let restored = fixture.call("daily_update", json!({ "daily_id": id, "archived": false }));
+    assert_eq!(restored["archived"], json!(false));
+
+    // Each change is one undo step, named as an assistant's.
+    let labels: Vec<String> = fixture
+        .journal()
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert!(labels.contains(&"MCP: Add Daily".to_string()), "{labels:?}");
+    assert!(
+        labels.contains(&"MCP: Tick Daily".to_string()),
+        "{labels:?}"
+    );
+    assert!(
+        labels.contains(&"MCP: Edit Daily".to_string()),
+        "{labels:?}"
+    );
+}

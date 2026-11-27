@@ -415,19 +415,9 @@ implementations became one.
 
 ## Editing dailies while the app is open
 
-Both processes edit `dailies.json` and `daylog.jsonl`, and both go through the
-same `flock(2)` on the same sibling `.lock` file, so a write from here cannot
-interleave with one from the app. The CLI also re-reads the file inside the lock
-rather than saving a snapshot it loaded earlier, which is what stops a
-concurrent write being silently erased.
-
-The app watches its store directory, so a daily added here appears in the app
-without a relaunch.
-
-What is *not* writable from here is `metadata` — priority ranks, recurrence
-rules and start dates. Those live in `UserDefaults`, which the running app holds
-in memory and rewrites on its own schedule, so there is no file lock that would
-let an external write survive. Setting them has to go through the app.
+The daily commands write the workspace database through the Rust core, each as
+an "MCP: …" step in the app's Undo menu, the same way the task commands do. See
+"Where the dailies live" in `docs/mcp-server.md`.
 
 ## Layout
 

@@ -239,10 +239,7 @@ impl Tools {
                 ))
             }
 
-            "dailies_list" => Ok(outcome(
-                "Dailies",
-                self.local.dailies_snapshot(Local::now()),
-            )),
+            "dailies_list" => Ok(outcome("Dailies", self.workspace.dailies_snapshot()?)),
 
             "task_metadata" => {
                 let list_id = list_id()?;
@@ -285,7 +282,7 @@ impl Tools {
                 reject_both_schedules(weekdays.as_ref(), interval)?;
                 Ok(outcome(
                     "Daily added",
-                    self.local.add_daily(&title, weekdays, interval)?,
+                    self.workspace.add_daily(&title, weekdays, interval)?,
                 ))
             }
 
@@ -305,7 +302,7 @@ impl Tools {
                         "No updates provided. Pass title, active_weekdays, interval_days and/or archived.",
                     ));
                 }
-                let payload = self.local.update_daily(
+                let payload = self.workspace.update_daily(
                     &daily_id,
                     title.as_deref(),
                     weekdays,
@@ -318,7 +315,7 @@ impl Tools {
             "daily_tick" => {
                 let daily_id = required_string(arguments, "daily_id")?;
                 let done = as_bool(arguments.get("done"), true)?;
-                let payload = self.local.set_daily(&daily_id, done)?;
+                let payload = self.workspace.set_daily(&daily_id, done)?;
                 let title = if payload.get("changed") == Some(&Value::Bool(true)) {
                     if done {
                         "Daily ticked"

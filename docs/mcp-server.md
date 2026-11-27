@@ -204,41 +204,25 @@ tool refuses rather than ending the series. Complete those in the app.
   different job from "set this one task's urgency" — which still goes through
   the app, as above.
 
-### How the daily writes stay safe
+### Where the dailies live
 
-Two processes edit `dailies.json` and `daylog.jsonl`: the app and this server.
-Three things make that safe, and all three are load-bearing:
+`dailies_list`, `daily_add`, `daily_update` and `daily_tick` read and write the
+workspace database, as the app does: a daily is a task with a `dailies` row, and
+a tick is that day's `daily_contributions` row. Each write is the Rust core's
+(`save_habit`, `update_daily`, `archive_daily`, `log_contribution`,
+`clear_contribution`) inside an "MCP: …" undo step, like every other workspace
+write (`cli/src/workspace_tasks/dailies.rs`). `daily_add` saves what the app's
+habit form saves by default: a task in the Habits list, in Today on the days it
+is due, dropped at day's end.
 
-1. **A file lock.** `FileLock` (`Sources/TaktCore/FileLock.swift`) takes `flock(2)` on a
-   sibling `.lock` file — a sibling, because saves are atomic (temp + rename) and
-   replace the data file's inode, so a lock held on it guards nothing. The CLI
-   takes the same lock on the same path, so the two genuinely exclude each
-   other.
-2. **Read/modify/write, never save-a-snapshot.** `DailyDefinitionsStore.mutate`
-   re-reads inside the lock and applies the change to what is on disk *now*. The
-   app used to write its launch-time copy back wholesale, which silently erased
-   anything added since. A mutation must be expressed as *what changed*.
-3. **A directory watcher.** `DailyLogService` watches the store directory (not
-   the files — the rename would orphan a file watch) and reloads, so a daily
-   added here shows up in the app without a relaunch.
+Until 2026-11-27 these four tools still read and wrote `dailies.json`, which the
+app had stopped reading when dailies moved into the database, so they listed a
+stale copy and added dailies nothing showed. `daily_log_fetch` still reads
+`daylog.jsonl`.
 
-The serialised format is therefore a cross-process interface. Two constraints
-are pinned by `DailyDefinitionsStoreFormatTests`:
-
-- Dates are `yyyy-MM-ddTHH:mm:ssZ` with **no fractional seconds**. The Swift
-  decoder is `.iso8601`, which rejects them, and `load()` turns a decode failure
-  into an *empty* collection — so one bad timestamp makes every daily vanish and
-  the next save persists that emptiness.
-- `activeWeekdays` is written sorted, so saves don't churn the file.
-
-A daily is scheduled *either* on weekdays *or* on a cycle. `intervalDays` (with
-`intervalAnchor`, a day the cycle lands on) is present only for the second kind
-and takes over from `activeWeekdays` entirely — the weekday set stays on the
-record so that ending the cycle restores it. Both fields are absent on every
-daily written before cycles existed, which decodes as the weekday case. In the
-tools this is `interval_days`: passing it alongside `active_weekdays` is refused
-rather than resolved in favour of whichever the implementation checks first, and
-passing `active_weekdays` to `daily_update` clears an existing cycle.
+A daily is scheduled *either* on weekdays *or* on a cycle; passing
+`interval_days` alongside `active_weekdays` is refused, and passing
+`active_weekdays` to `daily_update` clears an existing cycle.
 
 ### One server, two ways to name it
 
