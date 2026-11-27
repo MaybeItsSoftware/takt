@@ -164,6 +164,13 @@ impl App {
                     self.start_focus_on_selected(false);
                 }
             }
+            crate::keys::START_FOCUS_MODE => {
+                if self.focus_running() {
+                    self.add_selected_to_focus_queue(FocusKind::Timer);
+                } else {
+                    self.start_focus_mode_on_selected(false);
+                }
+            }
             crate::keys::START_POMODORO => {
                 if self.focus_running() {
                     self.add_selected_to_focus_queue(FocusKind::Pomodoro);

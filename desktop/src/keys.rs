@@ -231,6 +231,9 @@ fn inherits(command: &CommandEntry, key: &str, surface: CommandSurface) -> bool 
 
 /// The pomodoro: `gf` starts a plain timer, `gp` a pomodoro.
 pub const START_POMODORO: &str = "taskStartPomodoro";
+/// Focus mode: `gf` times a task inline, `gm` starts a timer in focus mode,
+/// with the pill and the question of how it went.
+pub const START_FOCUS_MODE: &str = "taskStartFocusMode";
 
 /// The Mac app's own commands, which the shared catalogue does not carry:
 /// the phones have no pomodoro apart from the timer. Each goes in beside
@@ -238,35 +241,48 @@ pub const START_POMODORO: &str = "taskStartPomodoro";
 /// after a keymap is laid over the catalogue, so a key the keymap gave
 /// elsewhere keeps it (the first claimant wins).
 fn with_desktop_commands(mut commands: Vec<CommandEntry>) -> Vec<CommandEntry> {
-    if commands.iter().any(|c| c.id == START_POMODORO) {
-        return commands;
+    let own = [
+        (
+            START_FOCUS_MODE,
+            "Start focus mode on the task",
+            "gm",
+            "A timer with the focus pill, the panel's queue and the question of how it went. gf times the task on its row instead",
+        ),
+        (
+            START_POMODORO,
+            "Start a pomodoro on the task",
+            "gp",
+            "A block of the suggested length, 25 minutes unless the task says otherwise, with a break offered at its end, in focus mode. gf times the task on its row instead",
+        ),
+    ];
+    for (id, title, key, note) in own.into_iter().rev() {
+        if commands.iter().any(|c| c.id == id) {
+            continue;
+        }
+        let (at, surface) = commands
+            .iter()
+            .position(|c| c.id == "taskStartFocus")
+            .map(|ix| (ix + 1, commands[ix].surface))
+            .unwrap_or((commands.len(), CommandSurface::Anywhere));
+        let claimed = commands.iter().any(|c| c.keys.iter().any(|k| k == key));
+        commands.insert(
+            at,
+            CommandEntry {
+                id: id.into(),
+                title: title.into(),
+                group: "Task".into(),
+                keys: if claimed {
+                    Vec::new()
+                } else {
+                    vec![key.into()]
+                },
+                surface_keys: Vec::new(),
+                surface,
+                motion: false,
+                note: Some(note.into()),
+            },
+        );
     }
-    let (at, surface) = commands
-        .iter()
-        .position(|c| c.id == "taskStartFocus")
-        .map(|ix| (ix + 1, commands[ix].surface))
-        .unwrap_or((commands.len(), CommandSurface::Anywhere));
-    let claimed = |key: &str| commands.iter().any(|c| c.keys.iter().any(|k| k == key));
-    let keys = ["gp"]
-        .into_iter()
-        .filter(|key| !claimed(key))
-        .map(str::to_string)
-        .collect();
-    commands.insert(
-        at,
-        CommandEntry {
-            id: START_POMODORO.into(),
-            title: "Start a pomodoro on the task".into(),
-            group: "Task".into(),
-            keys,
-            surface_keys: Vec::new(),
-            surface,
-            motion: false,
-            note: Some(
-                "A block of the suggested length, 25 minutes unless the task says otherwise, with a break offered at its end. gf starts a plain timer instead".into(),
-            ),
-        },
-    );
     commands
 }
 
@@ -598,6 +614,32 @@ mod tests {
         }
         let (keymapped, _) = Bindings::with_user_keymap("[]");
         assert!(keymapped.entry(START_POMODORO).is_some());
+    }
+
+    #[test]
+    fn gm_starts_focus_mode_wherever_gf_times_a_task() {
+        let bindings = Bindings::shipped();
+        assert!(
+            workspace_command_catalog()
+                .iter()
+                .all(|c| c.id != START_FOCUS_MODE && !c.keys.iter().any(|k| k == "gm")),
+            "the catalogue now has gm or focus mode itself"
+        );
+        for surface in [
+            CommandSurface::Anywhere,
+            CommandSurface::Today,
+            CommandSurface::Outline,
+            CommandSurface::Board,
+        ] {
+            assert_eq!(
+                bindings.command("gm", surface).map(|c| c.id.as_str()),
+                Some(START_FOCUS_MODE),
+                "gm on {surface:?}"
+            );
+        }
+        let ids: Vec<&str> = bindings.commands.iter().map(|c| c.id.as_str()).collect();
+        let at = ids.iter().position(|id| *id == "taskStartFocus").unwrap();
+        assert_eq!(&ids[at + 1..at + 3], &[START_FOCUS_MODE, START_POMODORO]);
     }
 
     #[test]

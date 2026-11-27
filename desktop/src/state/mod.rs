@@ -284,7 +284,9 @@ pub struct App {
     pub board: board::Board,
     /// The running focus session, and a task waiting on "start anyway".
     pub focus_session: Option<takt_core::rows::SessionRow>,
-    pub pending_focus: Option<(String, focus::FocusKind)>,
+    /// A start held for "start anyway": the task, the kind, and whether
+    /// it is inline.
+    pub pending_focus: Option<(String, focus::FocusKind, bool)>,
     /// "How did it go?", while it is asked.
     pub focus_prompt: Option<focus_prompt::FocusPrompt>,
     /// What the last focus action did, said for a moment in the pill and

@@ -634,8 +634,10 @@ impl Takt {
     /// entity, and closing runs `window_closed`, which does too.
     pub fn sync_pill(&mut self, cx: &mut Context<Self>) {
         // The panel is the pill grown larger: one or the other, not both.
-        let wanted =
-            self.app.focus_session.is_some() && self.app.prefs.focus_panel && !self.panel_open(cx);
+        let wanted = self.app.focus_session.is_some()
+            && self.app.prefs.focus_panel
+            && !self.app.focus_is_inline()
+            && !self.panel_open(cx);
         let open = self.pill.is_some_and(|handle| {
             cx.windows()
                 .iter()
@@ -683,7 +685,12 @@ impl Takt {
         }
         let pref = self.app.prefs.focus_panel;
         self.app.prefs.focus_panel = true;
+        // `gf` times inline: no pill wanted. Then `gm`, focus mode, has one.
         self.app.start_focus_on_selected(true);
+        let inline = self.app.focus_is_inline();
+        self.app.stop_focus();
+        self.app.start_focus_mode_on_selected(true);
+        let inline = inline && !self.app.focus_is_inline();
         let timer = self
             .app
             .focus_session
@@ -704,7 +711,7 @@ impl Takt {
                     (!this.pill_open(cx), !this.app.focus_running())
                 });
                 println!(
-                    "smoke pill: timer {timer}, pill opened {opened}, stopped {stopped}, pill closed {closed}"
+                    "smoke pill: gf inline and gm not {inline}, timer {timer}, pill opened {opened}, stopped {stopped}, pill closed {closed}"
                 );
                 // The panel's `n` then `p`: a task filed as quick capture
                 // files it, found by the finder, started as a pomodoro.

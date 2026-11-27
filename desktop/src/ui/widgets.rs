@@ -260,6 +260,20 @@ pub(super) fn detail_chips_showing(
             .child(text)
             .into_any_element()
     };
+    let running = app.focus_session.as_ref().is_some_and(|s| {
+        s.active_task_id.as_deref() == Some(task.id.as_str()) && s.phase != "onBreak"
+    });
+    if running && let Some((_, clock, over)) = app.focus_status() {
+        chips.push(
+            div()
+                .text_size(px(11.))
+                .font_family(MONO_FONT)
+                .text_color(if over { t.warning } else { t.accent })
+                .flex_none()
+                .child(format!("\u{25b6} {clock}"))
+                .into_any_element(),
+        );
+    }
     if app.details.blocked.contains(&task.id) && task.status == "open" {
         chips.push(small("blocked".into(), t.warning));
     } else if later_chip && app.details.buried.contains(&task.id) && task.status == "open" {

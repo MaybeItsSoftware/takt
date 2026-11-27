@@ -570,7 +570,7 @@ impl FocusPanel {
         }
         let pill = {
             let app = &self.takt.read(cx).app;
-            app.focus_session.is_some() && app.prefs.focus_panel
+            app.focus_session.is_some() && app.prefs.focus_panel && !app.focus_is_inline()
         };
         let ns_window = window_move::ns_window(window);
         let (Some(ns_window), true, false) = (ns_window, pill, window_move::reduce_motion()) else {

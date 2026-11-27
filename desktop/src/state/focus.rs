@@ -101,17 +101,37 @@ impl App {
             .ok()
             .flatten()
             .filter(|session| session.phase != "finished");
+        let inline = self.prefs.inline_focus_session.as_deref();
+        if inline.is_some() && self.focus_session.as_ref().map(|s| s.id.as_str()) != inline {
+            self.prefs.inline_focus_session = None;
+            self.prefs.save();
+        }
     }
 
     pub fn focus_running(&self) -> bool {
         self.focus_session.is_some()
     }
 
-    /// `gf` on a task: a plain timer on it, counting up with no planned
-    /// length and no break at the end. A task ruled out now (a condition,
-    /// a start in the future) asks first; Return starts it anyway.
+    /// Whether the running session is an inline timer rather than focus
+    /// mode: no pill, and it closes without asking how it went.
+    pub fn focus_is_inline(&self) -> bool {
+        self.focus_session
+            .as_ref()
+            .is_some_and(|s| self.prefs.inline_focus_session.as_deref() == Some(s.id.as_str()))
+    }
+
+    /// `gf` on a task: an inline timer on it, counting up on its row with no
+    /// planned length, no break, no pill and no question at the end. A task
+    /// ruled out now (a condition, a start in the future) asks first;
+    /// Return starts it anyway.
     pub fn start_focus_on_selected(&mut self, override_availability: bool) {
-        self.start_focus(FocusKind::Timer, override_availability);
+        self.start_focus_as(FocusKind::Timer, override_availability, true);
+    }
+
+    /// `gF` on a task: focus mode, a timer with the pill, the panel's queue
+    /// and the question of how it went.
+    pub fn start_focus_mode_on_selected(&mut self, override_availability: bool) {
+        self.start_focus_as(FocusKind::Timer, override_availability, false);
     }
 
     /// `gp` on a task: a pomodoro, a block as long as the core suggests for
@@ -120,7 +140,12 @@ impl App {
         self.start_focus(FocusKind::Pomodoro, override_availability);
     }
 
+    /// Focus mode: what the panel starts, and a pomodoro.
     fn start_focus(&mut self, kind: FocusKind, override_availability: bool) {
+        self.start_focus_as(kind, override_availability, false);
+    }
+
+    fn start_focus_as(&mut self, kind: FocusKind, override_availability: bool, inline: bool) {
         let Some(task) = self.focus_target() else {
             return;
         };
@@ -153,7 +178,7 @@ impl App {
                 (_, None) => false,
             };
         if !available && !override_availability {
-            self.pending_focus = Some((task.id.clone(), kind));
+            self.pending_focus = Some((task.id.clone(), kind, inline));
             self.message = Some(format!(
                 "\u{201c}{}\u{201d} isn't available now. Return starts it anyway.",
                 task.title
@@ -186,9 +211,17 @@ impl App {
         });
         if started.is_some() {
             self.reload_focus();
+            self.prefs.inline_focus_session = inline
+                .then(|| self.focus_session.as_ref().map(|s| s.id.clone()))
+                .flatten();
+            self.prefs.save();
             self.reload_today();
             self.message = Some(match kind {
-                FocusKind::Timer => format!("Timing \u{201c}{}\u{201d}.", task.title),
+                FocusKind::Timer if inline => format!(
+                    "Timing \u{201c}{}\u{201d}. \u{2318}\u{21e7}\u{21a9} finishes it.",
+                    task.title
+                ),
+                FocusKind::Timer => format!("Focusing on \u{201c}{}\u{201d}.", task.title),
                 FocusKind::Pomodoro => format!(
                     "Pomodoro on \u{201c}{}\u{201d} for {} min.",
                     task.title,
@@ -429,12 +462,12 @@ impl App {
 
     /// Return confirms a pending "start anyway"; any other key drops it.
     pub fn confirm_pending_focus(&mut self, key: &str) -> bool {
-        let Some((id, kind)) = self.pending_focus.take() else {
+        let Some((id, kind, inline)) = self.pending_focus.take() else {
             return false;
         };
         if key == "enter" {
             self.selected_task = Some(id);
-            self.start_focus(kind, true);
+            self.start_focus_as(kind, true, inline);
         } else {
             self.message = None;
         }

@@ -142,6 +142,8 @@ impl App {
         let now = now_ms();
         let seconds = elapsed_seconds(&session, now);
         let time_is_up = seconds >= session.work_duration_seconds;
+        // An inline timer closes without asking how it went.
+        let inline = self.focus_is_inline();
         let title = self
             .task(&task_id)
             .map(|t| t.title.clone())
@@ -167,13 +169,13 @@ impl App {
             tenths: 10,
             chosen: None,
             note: String::new(),
-            scores: !time_is_up || self.prefs.scores_each_block,
+            scores: !inline && (!time_is_up || self.prefs.scores_each_block),
         });
         if session.paused_at_ms.is_none() {
             self.write(|s| s.core.pause_focus_session(session.id.clone(), now));
             self.reload_focus();
         }
-        if !self.prefs.scores_each_block && !time_is_up {
+        if inline || (!self.prefs.scores_each_block && !time_is_up) {
             self.answer_focus_prompt(Choice::Done, None);
         }
     }

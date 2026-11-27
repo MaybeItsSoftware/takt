@@ -115,8 +115,9 @@ So none of it is reachable only by something you already have to know.
 | `tc` | Hide or show completed tasks — a completed task stays put for three seconds and then leaves the list; `tc` shows them all again |
 | `bu` | Bury the task: it starts tomorrow, so until then it sinks, greyed and subtasks and all, to the **Buried** section below its blocked siblings in the outline, on the board and in the matrix — and Today picks it up the morning it arrives. `start <value>` buries it until any other time; `clear start` digs it up |
 | `tl` | Hide or show buried tasks — anything whose start is still to come. Shown by default; `tl` hides them, with their subtasks. A filter list with a start-date rule always shows what it matches, and jumping to a buried task from search shows them again |
-| `gf` | Start a focus timer on the task: it counts up, with no set length and no break. With a block running, queue the task behind it |
-| `gp` | Start a pomodoro on the task: a block of the suggested length (25 minutes unless the task's estimate says otherwise), with a break offered at its end. With a block running, queue the task behind it. Mac only |
+| `gf` | Time the task inline: a clock counts up on its row and in the status bar, with no set length, no break, no focus pill and no question at the end — Finish or Stop logs the time. With a block running, queue the task behind it |
+| `gm` | Start focus mode on the task: a timer with the focus pill and the panel's queue, which asks how it went when it ends. With a block running, queue the task behind it. Mac only |
+| `gp` | Start a pomodoro on the task, in focus mode: a block of the suggested length (25 minutes unless the task's estimate says otherwise), with a break offered at its end. With a block running, queue the task behind it. Mac only |
 | `Cmd+Shift+Return` | Finish the running focus block — completes its task and asks how it went, as Done does. Works from anywhere in the window, inside a field too |
 | `Cmd+Shift+.` | Stop the running focus block — the time so far is logged unscored, the task stays open and the queue is dropped. Works from anywhere, the focus panel included |
 | `Cmd+Alt+8` / `ga` | Set what's available now — the right dock's Conditions tab, with the keyboard in it: the conditions (Home, Campus, Floor space…) that hold here, which decide what the day offers. Again from inside it puts the dock away. See [Conditions](#conditions) |
@@ -456,7 +457,7 @@ dock under them — so none of it is reachable only by a key you have to already
 | `Up` / `Down` (or `j` / `k`) | Move between cards, and through the subtasks of an open one |
 | `Right` / `l` | Open a card to show its subtasks, then step into them — on one with none, go to the inspector |
 | `Left` / `h` | Fold an open card, or step from a subtask up to its card — at the top of the day, back to the list in the sidebar |
-| `gf` / `gp` (window), `Return` / `p` (panel) | Start a timer / a pomodoro on the card you are on, or queue it behind the one running |
+| `gf` / `gm` / `gp` (window), `Return` / `p` (panel) | Time the card inline / start focus mode / a pomodoro on the card you are on, or queue it behind the one running |
 | `Space` / `x` | Tick the card off without running a block — on the running card, finish it |
 | `Return` | Add a task — on a subtask, the next subtask under the same card (in the panel, from what you typed) |
 | `Ctrl+T` | Plan the card for today, or take it off — an overdue or dated card becomes one you placed |
@@ -475,12 +476,15 @@ focus pane in the main window. `Cmd+8`, the title bar's **Focus** button and
 Today's **Focus** button all raise the panel, and `⌃⌥⇧⌘F` summons it from any
 app.
 
-A block is one of two kinds. **A timer** (`gf`, the inspector's *Start focus*,
-`Return` in the panel) counts up for as long as you work, with no length and
-no break; you end it with Finish or Stop. **A pomodoro** (`gp`, `p` in the
-panel) runs for the suggested length, 25 minutes unless the task's estimate
-says otherwise, and when it runs out asks how it went and offers a 5-minute
-break. Either one puts up [the focus pill](#the-focus-pill).
+A block runs one of two ways. **Inline** (`gf`, the inspector's *Start
+focus*, `gf` on Today) is a timer and nothing more: its clock counts up on the
+task's row wherever the task is drawn and in the status bar, with no length,
+no break, no pill and no question when you end it with Finish or Stop — the
+time is logged all the same. **Focus mode** is the rest: **a timer** (`gm`,
+`Return` in the panel) counts up for as long as you work, and **a pomodoro**
+(`gp`, `p` in the panel) runs for the suggested length, 25 minutes unless the
+task's estimate says otherwise, and when it runs out offers a 5-minute break.
+Both put up [the focus pill](#the-focus-pill) and ask how the block went.
 
 The quality question is what turns minutes into points, so it is asked by
 default — but **Ask how each focus block went** in Settings turns it off, and

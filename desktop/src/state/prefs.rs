@@ -53,6 +53,11 @@ pub struct Prefs {
     pub focus_sound: bool,
     /// The focus pill while a block runs (the key predates the pill).
     pub focus_panel: bool,
+    /// The running session started inline (`gf`): its clock shows on the
+    /// task's row and in the status bar only, with no pill and no question
+    /// at the end. Any other session is focus mode. Kept here so a relaunch
+    /// mid-block does not put the pill up.
+    pub inline_focus_session: Option<String>,
     pub hotkeys_enabled: bool,
     /// The global shortcuts, spelled as the keymap spells keys; none is off.
     pub hotkey_show_window: Option<String>,
@@ -149,6 +154,7 @@ impl Default for Prefs {
             focus_notifications: true,
             focus_sound: true,
             focus_panel: true,
+            inline_focus_session: None,
             hotkeys_enabled: true,
             hotkey_show_window: None,
             hotkey_focus_panel: Some("cmd+ctrl+option+shift+f".into()),
