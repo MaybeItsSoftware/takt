@@ -50,15 +50,16 @@ platform :android do
     )
   end
 
-  # The key's contents (CI, from the PLAY_STORE_SERVICE_ACCOUNT_JSON secret)
-  # win over a path to it (a local machine).
+  # Prefer GCP WIF (GOOGLE_APPLICATION_CREDENTIALS), then an explicit key file,
+  # falling back to inline PLAY_SERVICE_ACCOUNT_JSON.
   def play_credentials
+    file = ENV["GOOGLE_APPLICATION_CREDENTIALS"].to_s
+    file = ENV["PLAY_JSON_KEY_FILE"].to_s if file.strip.empty?
+    return { json_key: File.expand_path(file) } unless file.strip.empty?
+
     json = ENV["PLAY_SERVICE_ACCOUNT_JSON"].to_s
     return { json_key_data: json } unless json.strip.empty?
 
-    file = ENV["PLAY_JSON_KEY_FILE"].to_s
-    return { json_key: File.expand_path(file) } unless file.strip.empty?
-
-    UI.user_error!("set PLAY_SERVICE_ACCOUNT_JSON (the key's JSON) or PLAY_JSON_KEY_FILE (a path to it)")
+    UI.user_error!("set GOOGLE_APPLICATION_CREDENTIALS (WIF), PLAY_JSON_KEY_FILE, or PLAY_SERVICE_ACCOUNT_JSON")
   end
 end

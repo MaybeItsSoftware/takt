@@ -22,11 +22,12 @@ if [[ ! -f "$aab" ]]; then
   exit 1
 fi
 
-if [[ -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" && -z "${PLAY_JSON_KEY_FILE:-}" ]]; then
+if [[ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" && -z "${PLAY_SERVICE_ACCOUNT_JSON:-}" && -z "${PLAY_JSON_KEY_FILE:-}" ]]; then
   cat >&2 <<'MSG'
 error: no Play credentials. Set one of:
-  PLAY_JSON_KEY_FILE=/path/to/service-account.json   (a path to the key)
-  PLAY_SERVICE_ACCOUNT_JSON="$(cat service-account.json)"   (its contents)
+  GOOGLE_APPLICATION_CREDENTIALS=/path/to/wif-or-sa.json   (GCP WIF or ADC file)
+  PLAY_JSON_KEY_FILE=/path/to/service-account.json         (a path to the key)
+  PLAY_SERVICE_ACCOUNT_JSON="$(cat service-account.json)"  (its contents)
 The service account needs release access to Takt in the Play Console.
 MSG
   exit 1
