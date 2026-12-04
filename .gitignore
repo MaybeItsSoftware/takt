@@ -112,3 +112,6 @@ supabase/.temp/
 # The Rust core: built per machine by scripts/build_core_{apple,android}.sh.
 build/core/
 mobile/android/data/src/main/jniLibs/
+
+# fastlane run reports, wherever fastlane runs
+**/fastlane/report.xml
