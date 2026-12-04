@@ -9,6 +9,7 @@ use super::App;
 use super::store::now_ms;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use takt_core::daily_progress::{DailyLens, DailyProgressSnapshot};
 use takt_core::focus::FocusContext;
 use takt_core::records::TaskRow;
 use takt_core::workspace::CoreWorkspace;
@@ -41,6 +42,9 @@ pub struct Today {
     /// Each daily due today, by its task: ticking that task logs the day
     /// rather than finishing it.
     pub daily_by_task: HashMap<String, DailyToday>,
+    /// Dailies already banked today, so evening completions stay visibly banked
+    /// instead of vanishing.
+    pub banked_today: Vec<BankedDaily>,
     /// The minute this was ranked in: when the clock moves on, the day is
     /// ranked again, so a start arriving or midnight passing shows.
     pub ranked_minute: i64,
@@ -48,13 +52,23 @@ pub struct Today {
     pub blocked_count: usize,
 }
 
-/// A daily due today: which it is, and whether today is ticked.
+/// One daily already ticked today, shown in the compact "Banked today" strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BankedDaily {
+    pub task_id: String,
+    pub title: String,
+    pub summary: String,
+}
+
+/// A daily due today: which it is, and whether today is ticked.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DailyToday {
     pub daily_id: String,
     pub done: bool,
     /// Today's ticks toward a daily done several times a day.
     pub times_done: i64,
+    /// Multi-horizon progress (`Build` / `Sustain`, Today / Week / Month / Goal).
+    pub progress: Option<DailyProgressSnapshot>,
 }
 
 impl Today {
@@ -145,6 +159,13 @@ pub fn compute(
     let owed = core
         .dailies_on(now, zone.clone())
         .map_err(|e| e.to_string())?;
+    let owed_ids: Vec<String> = owed.iter().map(|d| d.daily.id.clone()).collect();
+    let progress_by_daily: HashMap<String, DailyProgressSnapshot> = core
+        .daily_progress_snapshots(owed_ids, now, zone.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|snap| (snap.daily_id.clone(), snap))
+        .collect();
     let daily_by_task: HashMap<String, DailyToday> = owed
         .iter()
         .map(|daily| {
@@ -157,8 +178,29 @@ pub fn compute(
                         .as_ref()
                         .is_some_and(|c| c.completed_at_ms.is_some()),
                     times_done: daily.contribution.as_ref().map_or(0, |c| c.times_done),
+                    progress: progress_by_daily.get(&daily.daily.id).cloned(),
                 },
             )
+        })
+        .collect();
+    let banked_today: Vec<BankedDaily> = owed
+        .iter()
+        .filter(|daily| {
+            daily
+                .contribution
+                .as_ref()
+                .is_some_and(|c| c.completed_at_ms.is_some())
+        })
+        .map(|daily| {
+            let summary = progress_by_daily
+                .get(&daily.daily.id)
+                .map(banked_summary)
+                .unwrap_or_default();
+            BankedDaily {
+                task_id: daily.task.id.clone(),
+                title: daily.task.title.clone(),
+                summary,
+            }
         })
         .collect();
     let done_today = |id: &str| daily_by_task.get(id).is_some_and(|d| d.done);
@@ -206,10 +248,56 @@ pub fn compute(
         later,
         ladder,
         daily_by_task,
+        banked_today,
         ranked_minute: now / 60_000,
         ladder_count: next.ranked_count,
         blocked_count: next.blocked.len(),
     })
+}
+
+/// Short label for the "Banked today" footer strip.
+pub fn banked_summary(snap: &DailyProgressSnapshot) -> String {
+    match snap.lens {
+        DailyLens::Sustain => format!("{}%", (snap.signal_now * 100.0).round() as i64),
+        DailyLens::Build => {
+            if let Some(delta) = snap.today.metric_done.filter(|d| *d > 0.0) {
+                let unit = short_unit(snap.metric_unit.as_deref());
+                format!("+{}{unit}", format_metric_number(delta))
+            } else if snap.total_sessions > 0 {
+                format!("#{}", snap.total_sessions)
+            } else {
+                String::new()
+            }
+        }
+    }
+}
+
+/// Compact human number for words/pages chips: `14300` → `14.3k`, `1.5` → `1.5`, `200` → `200`.
+pub fn format_metric_number(value: f64) -> String {
+    let abs = value.abs();
+    if abs >= 10_000.0 {
+        let k = value / 1000.0;
+        let rounded = (k * 10.0).round() / 10.0;
+        if (rounded - rounded.round()).abs() < 1e-6 {
+            format!("{}k", rounded.round() as i64)
+        } else {
+            format!("{rounded:.1}k")
+        }
+    } else if (value - value.round()).abs() < 0.05 {
+        format!("{}", value.round() as i64)
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+pub fn short_unit(unit: Option<&str>) -> &'static str {
+    match unit.map(|u| u.trim().to_ascii_lowercase()).as_deref() {
+        Some("words" | "word" | "w") => "w",
+        Some("pages" | "page" | "p") => "p",
+        Some("minutes" | "minute" | "min" | "m") => "m",
+        Some("lines" | "line") => "L",
+        _ => "",
+    }
 }
 
 /// The day, the dailies and Later.

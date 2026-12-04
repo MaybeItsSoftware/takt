@@ -32,6 +32,18 @@ impl Store {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
         }
+        Self::open_path(path)
+    }
+
+    #[cfg(test)]
+    pub fn open_for_test(path: &std::path::Path) -> Result<Self, String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        Self::open_path(path.to_path_buf())
+    }
+
+    fn open_path(path: PathBuf) -> Result<Self, String> {
         let path = path.to_string_lossy().into_owned();
         takt_core::schema::migrate_workspace(path.clone()).map_err(|e| e.to_string())?;
         let core = CoreWorkspace::open(path.clone()).map_err(|e| e.to_string())?;

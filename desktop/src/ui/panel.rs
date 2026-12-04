@@ -11,10 +11,10 @@
 //! there; `Tab` steps the list Add files into. Quick capture's hotkey opens
 //! it the same way, and there Add files the task and the panel goes.
 //!
-//! While a block runs a letter is an action: Return queues the highlighted
-//! task, `p` as a pomodoro, space pauses, `d` finishes, `s` stops, and `/`
-//! or `n` goes back to typing. The footer spells the keys out. It shows and
-//! hides at once, with no fade.
+//! On its rows a letter is an action: Return (`/` or `n`) opens typing to
+//! find or add, `t` starts or queues the highlighted task as a timer, `p`
+//! as a pomodoro, space pauses, `d` finishes, and `s` stops. The footer
+//! spells the keys out. It shows and hides at once, with no fade.
 //!
 //! It holds no workspace state of its own, only its cursor, its field and
 //! the task it picked: it reads the main window's `App` through the `Takt`
@@ -22,7 +22,7 @@
 //! `App`.
 
 use super::Takt;
-use super::widgets::{field_text, key_hint};
+use super::widgets::{field_text, key_hint, primary_fading, secondary_fading};
 use crate::keys::{Press, spell};
 use crate::platform::window_move;
 use crate::state::App;
@@ -66,7 +66,15 @@ pub struct FocusPanel {
     fades: usize,
     /// The flash a redraw is due for when it ends.
     flash_due: Option<i64>,
+    /// With nothing running the rows are the few the day recommends;
+    /// moving past the last (or clicking "more") lists the whole day.
+    show_all: bool,
+    /// Every key in the footer, after `?`; else only the few that matter.
+    all_hints: bool,
 }
+
+/// How many tasks the panel recommends with nothing running.
+const RECOMMENDED: usize = 3;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Fade {
@@ -255,6 +263,8 @@ pub fn open(
                     fade: Fade::None,
                     flash_due: None,
                     fades: 0,
+                    show_all: false,
+                    all_hints: false,
                     mode: if capturing {
                         Mode::typing()
                     } else {
@@ -266,7 +276,6 @@ pub fn open(
             panel
         })
         .ok();
-    cx.activate(true);
     if let (true, Some(ns_window)) = (grow, grown) {
         // Down and to the right from the pill's top-left corner: AppKit's
         // origin is the bottom left, so the top edge stays where it is.
@@ -401,7 +410,13 @@ impl FocusPanel {
     fn entries_of(&self, mode: &Mode, app: &App) -> Vec<Entry> {
         match mode {
             Mode::Rows if app.focus_session.is_some() => up_next(app),
-            Mode::Rows => ladder(app, self.picked.as_deref()),
+            Mode::Rows => {
+                let mut day = ladder(app, self.picked.as_deref());
+                if !self.show_all {
+                    day.truncate(RECOMMENDED);
+                }
+                day
+            }
             Mode::Pick { field, .. } => {
                 let current = self.filing_into(app).map(|(id, _)| id);
                 destinations(app, &field.text)
@@ -568,10 +583,7 @@ impl FocusPanel {
         if self.fade == Fade::Out {
             return;
         }
-        let pill = {
-            let app = &self.takt.read(cx).app;
-            app.focus_session.is_some() && app.prefs.focus_panel && !app.focus_is_inline()
-        };
+        let pill = self.takt.read(cx).pill_belongs();
         let ns_window = window_move::ns_window(window);
         let (Some(ns_window), true, false) = (ns_window, pill, window_move::reduce_motion()) else {
             if let Some(pid) = back {
@@ -670,10 +682,15 @@ impl FocusPanel {
             Some(Entry::Task { id, .. }) => Some(id.clone()),
             _ => None,
         };
+        let enter_starts = self.takt.read(cx).app.prefs.focus_panel_enter == "start";
         match key.as_str() {
             "escape" | "cmd+w" => return self.put_away(window, cx),
             "cmd+delete" => self.delete_highlighted(cx),
             "n" | "/" => {
+                self.mode = Mode::typing();
+                self.cursor = 0;
+            }
+            "enter" if !enter_starts => {
                 self.mode = Mode::typing();
                 self.cursor = 0;
             }
@@ -704,7 +721,7 @@ impl FocusPanel {
                     return self.open_in_main(Target::Task(id), window, cx);
                 }
             }
-            "enter" | "p" => {
+            "t" | "p" | "enter" => {
                 if let Some(id) = highlighted {
                     let kind = if key == "p" {
                         FocusKind::Pomodoro
@@ -734,11 +751,31 @@ impl FocusPanel {
                 });
                 self.settle(cx);
             }
-            "j" | "down" => self.cursor = (self.cursor + 1).min(entries.len().saturating_sub(1)),
+            "j" | "down" => {
+                // Past the last recommendation: the whole day.
+                if self.cursor + 1 >= entries.len() && self.more_today(&self.takt.read(cx).app) > 0
+                {
+                    self.show_all = true;
+                }
+                let len = self.entries(&self.takt.read(cx).app).len();
+                self.cursor = (self.cursor + 1).min(len.saturating_sub(1));
+            }
             "k" | "up" => self.cursor = self.cursor.saturating_sub(1),
+            "?" => self.all_hints = !self.all_hints,
             _ => {}
         }
         cx.notify();
+    }
+
+    /// With nothing running, how many of the day's tasks the
+    /// recommendations leave out.
+    fn more_today(&self, app: &App) -> usize {
+        if self.show_all || app.focus_session.is_some() || !matches!(self.mode, Mode::Rows) {
+            return 0;
+        }
+        ladder(app, self.picked.as_deref())
+            .len()
+            .saturating_sub(RECOMMENDED)
     }
 
     /// `⌘⌫`: the highlighted task deleted, as in the main window.
@@ -748,9 +785,53 @@ impl FocusPanel {
             return;
         };
         self.takt.update(cx, |takt, _| {
-            takt.app.delete_task(&id);
-            takt.app.today_stale = true;
-            takt.app.flash(format!("Deleted \u{201c}{title}\u{201d}"));
+            let is_daily = takt.app.today.daily_by_task.contains_key(&id)
+                || takt
+                    .app
+                    .store
+                    .core
+                    .daily_for_task(id.clone())
+                    .ok()
+                    .flatten()
+                    .is_some_and(|d| d.archived_at_ms.is_none());
+            let is_repeating = takt
+                .app
+                .meta(&id)
+                .and_then(|m| m.recurrence.as_ref())
+                .is_some();
+            if is_daily {
+                let now = crate::state::store::now_ms();
+                let zone = takt.app.store.zone.clone();
+                if takt
+                    .app
+                    .write(|s| s.core.skip_daily_today(id.clone(), now, zone))
+                    .is_some()
+                {
+                    takt.app.after_structure_change();
+                    takt.app.today_stale = true;
+                    takt.app.flash(format!(
+                        "Skipped today’s instance of \u{201c}{title}\u{201d}"
+                    ));
+                }
+            } else if is_repeating {
+                let now = crate::state::store::now_ms();
+                let zone = takt.app.store.zone.clone();
+                if takt
+                    .app
+                    .write(|s| s.core.set_status(id.clone(), "cancelled".into(), now, zone))
+                    .is_some()
+                {
+                    takt.app.after_structure_change();
+                    takt.app.today_stale = true;
+                    takt.app.flash(format!(
+                        "Skipped this occurrence of \u{201c}{title}\u{201d}"
+                    ));
+                }
+            } else {
+                takt.app.delete_task(&id);
+                takt.app.today_stale = true;
+                takt.app.flash(format!("Deleted \u{201c}{title}\u{201d}"));
+            }
         });
         if self.picked.as_deref() == Some(id.as_str()) {
             self.picked = None;
@@ -972,6 +1053,7 @@ impl Render for FocusPanel {
                 .into_any_element();
         }
         let running = app.focus_session.is_some();
+        let enter_starts = app.prefs.focus_panel_enter == "start";
         let prompt = app.focus_prompt.clone();
         // While a block runs the top line is the pill's own.
         let top = running.then(|| super::pill::line(app, t, &self.takt, true, None));
@@ -980,6 +1062,7 @@ impl Render for FocusPanel {
             .then(|| app.current_flash().map(str::to_string))
             .flatten();
         let entries = self.entries(app);
+        let more = self.more_today(app);
         let filing_into = self
             .filing_into(app)
             .map(|(_, name)| name)
@@ -1026,22 +1109,15 @@ impl Render for FocusPanel {
                     gpui::transparent_black()
                 })
                 .when(here, |d| d.bg(t.selected))
+                .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .items_center()
                 .gap_2()
         };
-        // Beside a name, never over it: the name keeps at least half the
-        // row, and a long list or folder name is cut short instead.
-        let detail = move |text: String| {
-            div()
-                .flex_shrink()
-                .min_w_0()
-                .max_w(gpui::relative(0.45))
-                .truncate()
-                .text_size(px(11.))
-                .text_color(t.placeholder)
-                .child(text)
-        };
+        // Beside a name, never over it: the task title keeps priority and any
+        // secondary detail yields and fades out first.
+        let detail = move |text: String| secondary_fading(text, t);
         let draw = |entries: Vec<Entry>, cursor: usize, cx: &mut Context<Self>| {
             entries
                 .into_iter()
@@ -1052,22 +1128,16 @@ impl Render for FocusPanel {
                         Entry::Task {
                             title, detail: d, ..
                         } => row(here)
-                            .child(div().flex_1().min_w_0().truncate().child(title))
-                            .child(detail(d))
+                            .child(primary_fading(title))
+                            .when(!d.is_empty(), |r| r.child(detail(d)))
                             .into_any_element(),
                         Entry::List { name, .. } => row(here)
-                            .child(div().flex_1().min_w_0().truncate().child(name))
+                            .child(primary_fading(name))
                             .child(detail("list".into()))
                             .into_any_element(),
                         Entry::Add => row(here)
                             .child(div().flex_none().text_color(t.accent).child("+"))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(format!("Add \u{201c}{typed}\u{201d}")),
-                            )
+                            .child(primary_fading(format!("Add \u{201c}{typed}\u{201d}")))
                             .children(labels.iter().map(|l| detail(l.clone())))
                             .child(detail(format!("\u{2192} {filing_into}")))
                             .into_any_element(),
@@ -1092,8 +1162,8 @@ impl Render for FocusPanel {
                                         .text_color(t.accent)
                                         .child(if current { "\u{2713}" } else { "" }),
                                 )
-                                .child(div().flex_1().min_w_0().truncate().child(shown))
-                                .child(detail(folder))
+                                .child(primary_fading(shown))
+                                .when(!folder.is_empty(), |r| r.child(detail(folder)))
                                 .into_any_element()
                         }
                     }
@@ -1118,7 +1188,24 @@ impl Render for FocusPanel {
             .min_h_0()
             .overflow_y_scroll()
             .p_1()
-            .children(rows);
+            .children(rows)
+            .when(more > 0, |d| {
+                d.child(
+                    div()
+                        .id("focus-panel-more")
+                        .px_2()
+                        .py_1()
+                        .text_size(px(11.))
+                        .text_color(t.placeholder)
+                        .cursor_pointer()
+                        .hover(|d| d.text_color(t.text))
+                        .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                            this.show_all = true;
+                            cx.notify();
+                        }))
+                        .child(format!("{more} more today \u{2193}")),
+                )
+            });
         let heading = |text: String| {
             div()
                 .px_3()
@@ -1206,41 +1293,98 @@ impl Render for FocusPanel {
                     )
                 })
         };
+        let close_button = (!running).then(|| {
+            div()
+                .id("focus-panel-close")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .hover(|d| d.bg(t.hover))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.put_away(window, cx);
+                }))
+                .child(super::icons::icon("x", 14.).text_color(t.muted))
+        });
         let (body, hints): (Vec<AnyElement>, Vec<(&str, &str)>) = match &self.mode {
             Mode::Rows => (
                 vec![
-                    heading(
-                        if running {
-                            "Up next"
-                        } else {
-                            "Start on\u{2026}"
-                        }
-                        .into(),
-                    )
-                    .into_any_element(),
+                    if running {
+                        heading("Up next".into()).into_any_element()
+                    } else {
+                        div()
+                            .pl_3()
+                            .pr(px(6.))
+                            .pt_1()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(div().text_size(px(11.)).text_color(t.placeholder).child(
+                                if self.show_all {
+                                    "Today"
+                                } else {
+                                    "Suggested for now"
+                                },
+                            ))
+                            .children(close_button)
+                            .into_any_element()
+                    },
                     list_area.into_any_element(),
                 ],
                 if prompt.is_some() {
                     vec![]
-                } else if running {
+                } else if !self.all_hints {
+                    // A new hand needs three keys: start, find or add,
+                    // and away. `?` spells out the rest.
                     vec![
-                        ("\u{21a9}", "queue"),
-                        ("p", "queue pomodoro"),
+                        if enter_starts {
+                            ("\u{21a9}", if running { "queue" } else { "start" })
+                        } else {
+                            ("t", if running { "queue" } else { "start" })
+                        },
+                        (if enter_starts { "/" } else { "\u{21a9}" }, "find or add"),
+                        ("esc", "hide"),
+                        ("?", "all keys"),
+                    ]
+                } else if enter_starts {
+                    vec![
+                        ("\u{21a9}", if running { "queue" } else { "timer" }),
+                        (
+                            "p",
+                            if running {
+                                "queue pomodoro"
+                            } else {
+                                "pomodoro"
+                            },
+                        ),
                         ("j k", "move"),
                         ("o", "open in Takt"),
                         ("\u{2318}\u{232b}", "delete"),
                         ("/", "find or add"),
                         ("esc", "hide"),
+                        ("?", "fewer keys"),
                     ]
                 } else {
                     vec![
-                        ("\u{21a9}", "timer"),
-                        ("p", "pomodoro"),
+                        ("\u{21a9}", "find or add"),
+                        ("t", if running { "queue" } else { "timer" }),
+                        (
+                            "p",
+                            if running {
+                                "queue pomodoro"
+                            } else {
+                                "pomodoro"
+                            },
+                        ),
                         ("j k", "move"),
                         ("o", "open in Takt"),
                         ("\u{2318}\u{232b}", "delete"),
-                        ("/", "find or add"),
                         ("esc", "hide"),
+                        ("?", "fewer keys"),
                     ]
                 },
             ),
@@ -1278,7 +1422,7 @@ impl Render for FocusPanel {
                             .mt_2()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap_1()
                             .child(
                                 div()
                                     .flex_1()
@@ -1310,6 +1454,7 @@ impl Render for FocusPanel {
                                     ))),
                             )
                             .child(destination)
+                            .children(close_button)
                             .into_any_element(),
                         match problem {
                             Some(problem) => div()
@@ -1393,11 +1538,15 @@ impl Render for FocusPanel {
                         .gap_2()
                         .border_b_1()
                         .border_color(t.border_variant)
-                        .child(div().text_size(px(13.)).child(if prompt.time_is_up {
-                            "Time's up. How did it go?"
-                        } else {
-                            "How did it go?"
-                        }))
+                        .child(div().text_size(px(13.)).child(
+                            if prompt.time_is_up && prompt.scores {
+                                "Time's up. How did it go?"
+                            } else if prompt.time_is_up {
+                                "Time's up."
+                            } else {
+                                "How did it go?"
+                            },
+                        ))
                         .when(prompt.scores, |d| {
                             d.child(
                                 div()

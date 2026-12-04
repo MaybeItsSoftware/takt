@@ -2,24 +2,10 @@
 //! `repeat every monday`, `tag errand`, `priority 2`, `list groceries`.
 //! The core reads them (`command::parse`) and resolves their date words
 //! (`command::resolve`); this applies them to the selection.
-//!
-//! The edit commands (`taskEditDue`, `taskEditTags`, …) open the palette
-//! with the word typed for you, so a value is always typed in one place.
 
 use super::store::now_ms;
 use super::{App, Overlay, Region};
 use takt_core::command::{NamedHours, PaletteCommand, parse, resolve};
-
-/// The word a palette edit starts with, for each edit command.
-pub fn prefill(command: &str) -> Option<&'static str> {
-    Some(match command {
-        "taskEditDue" => "due ",
-        "taskEditStart" => "start ",
-        "taskEditRecurrence" => "repeat ",
-        "taskEditTags" => "tag ",
-        _ => return None,
-    })
-}
 
 /// Whether `input` is a command the palette can run on the selection, and
 /// what to call it in the palette's first row.
@@ -75,17 +61,6 @@ fn day_start_ms(day: &str) -> Option<i64> {
 }
 
 impl App {
-    /// Opens the palette with an edit's word already typed.
-    pub fn begin_typed_edit(&mut self, command: &str) {
-        if self.selected().is_none() {
-            return;
-        }
-        if let Some(word) = prefill(command) {
-            self.palette_prefill = Some(word.to_string());
-            self.open_overlay(Overlay::CommandPalette);
-        }
-    }
-
     /// Runs a typed palette command on the selection.
     pub fn apply_typed(&mut self, input: &str) {
         let zone = self.store.zone.clone();
@@ -224,12 +199,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn edits_open_with_their_word() {
-        assert_eq!(prefill("taskEditDue"), Some("due "));
-        assert_eq!(prefill("taskComplete"), None);
-    }
 
     #[test]
     fn typed_commands_are_named_and_unknown_ones_are_not() {

@@ -156,9 +156,12 @@ impl App {
 
             // Focus
             "goFocus" => self.wants_panel = Some(true),
-            // Behind a running block, either one queues the task.
+            // On the running task, `gf` stops the timer and logs the time;
+            // behind another running block, any of them queues the task.
             "taskStartFocus" => {
-                if self.focus_running() {
+                if self.selected_is_focus_active() {
+                    self.stop_focus();
+                } else if self.focus_running() {
                     self.add_selected_to_focus_queue(FocusKind::Timer);
                 } else {
                     self.start_focus_on_selected(false);
@@ -216,9 +219,10 @@ impl App {
             "taskRename" | "taskRenameAppend" | "taskRenameInsert" | "taskReplace" => {
                 self.begin_rename(id)
             }
-            "taskEditDue" | "taskEditStart" | "taskEditRecurrence" | "taskEditTags" => {
-                self.begin_typed_edit(id)
-            }
+            "taskEditDue" => self.edit_in_inspector("due"),
+            "taskEditStart" => self.edit_in_inspector("start"),
+            "taskEditRecurrence" => self.edit_in_inspector("repeat"),
+            "taskEditTags" => self.edit_in_inspector("tags"),
             "taskDueToday" => self.set_due_in_days(Some(0)),
             "taskDueTomorrow" => self.set_due_in_days(Some(1)),
             "taskClearDue" => self.set_due_in_days(None),
@@ -371,18 +375,12 @@ impl App {
             "taskToggleDaily" => self.begin_commitment(),
             "taskHabit" => self.begin_habit(),
             "todayStart" => {
-                let running = self
-                    .focus_session
-                    .as_ref()
-                    .and_then(|s| s.active_task_id.clone());
-                match (running, self.selected_task.clone()) {
-                    (Some(running), Some(selected)) if running == selected => {
-                        self.request_focus_completion(true)
-                    }
-                    (_, _) if self.focus_running() => {
-                        self.add_selected_to_focus_queue(FocusKind::Timer)
-                    }
-                    _ => self.start_focus_on_selected(true),
+                if self.selected_is_focus_active() {
+                    self.stop_focus();
+                } else if self.focus_running() {
+                    self.add_selected_to_focus_queue(FocusKind::Timer);
+                } else {
+                    self.start_focus_on_selected(true);
                 }
             }
             "taskConditions" => self.edit_task_conditions(),
@@ -533,6 +531,35 @@ impl App {
         let Some(task) = self.selected().cloned() else {
             return;
         };
+        let is_daily = self.today.daily_by_task.contains_key(&task.id)
+            || self
+                .store
+                .core
+                .daily_for_task(task.id.clone())
+                .ok()
+                .flatten()
+                .is_some_and(|d| d.archived_at_ms.is_none());
+        let is_repeating = self
+            .meta(&task.id)
+            .and_then(|m| m.recurrence.as_ref())
+            .is_some();
+        if is_daily || is_repeating {
+            let is_commitment = is_daily
+                && self
+                    .store
+                    .core
+                    .commitment(task.id.clone())
+                    .ok()
+                    .flatten()
+                    .is_some();
+            self.open_picker(super::pickers::Picker::DeleteRecurring {
+                task_id: task.id,
+                title: task.title,
+                is_daily,
+                is_commitment,
+            });
+            return;
+        }
         if !self.prefs.confirm_delete {
             self.delete_task(&task.id);
             return;
@@ -1188,6 +1215,7 @@ pub const PORTED: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::PORTED;
+    use crate::state::App;
 
     #[test]
     fn every_ported_command_is_in_the_catalogue() {
@@ -1201,6 +1229,101 @@ mod tests {
                 "{id} is not a catalogue id"
             );
         }
+    }
+
+    fn test_app(name: &str) -> (App, std::path::PathBuf, String, String) {
+        let dir = std::env::temp_dir().join(format!("takt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("test.sqlite");
+        let mut app = App::open_for_test(&db);
+        let list_id = app.lists[0].id.clone();
+        let now = crate::state::store::now_ms();
+        let first = app.new_task_from("First task", &list_id).expect("first");
+        let a = app
+            .store
+            .core
+            .create_task(first, now)
+            .expect("create first task");
+        let second = app.new_task_from("Second task", &list_id).expect("second");
+        let b = app
+            .store
+            .core
+            .create_task(second, now)
+            .expect("create second task");
+        app.reload_rows();
+        app.selected_task = Some(a.clone());
+        (app, dir, a, b)
+    }
+
+    #[test]
+    fn gf_twice_on_same_task_stops_focus_without_completing_it() {
+        let (mut app, dir, first, second) = test_app("gf-twice");
+        for command in ["todayStart", "taskStartFocus"] {
+            app.selected_task = Some(first.clone());
+            app.run(command, Some("gf"));
+            assert!(app.focus_running(), "{command} should start focus");
+            assert!(app.focus_is_inline(), "{command} should start inline");
+            assert_eq!(
+                app.focus_session
+                    .as_ref()
+                    .and_then(|s| s.active_task_id.as_deref()),
+                Some(first.as_str())
+            );
+
+            // Pressing gf again on the running task stops it and leaves the task open.
+            app.run(command, Some("gf"));
+            assert!(
+                !app.focus_running(),
+                "{command} a second time should stop focus"
+            );
+            let task = app.store.core.task(first.clone()).unwrap().unwrap();
+            assert_eq!(
+                task.status, "open",
+                "{command} a second time must not complete the task"
+            );
+
+            // Pressing gf on a different task while running still queues it.
+            app.run(command, Some("gf"));
+            assert!(app.focus_running());
+            app.selected_task = Some(second.clone());
+            app.run(command, Some("gf"));
+            assert!(
+                app.focus_running(),
+                "queuing another task keeps focus running"
+            );
+            assert_eq!(
+                app.focus_session
+                    .as_ref()
+                    .and_then(|s| s.active_task_id.as_deref()),
+                Some(first.as_str())
+            );
+            app.stop_focus();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inline_completion_respects_complete_task_flag() {
+        let (mut app, dir, first, _) = test_app("inline-complete-flag");
+        app.selected_task = Some(first.clone());
+        app.start_focus_on_selected(true);
+        assert!(app.focus_is_inline());
+
+        app.request_focus_completion(false);
+        assert!(!app.focus_running());
+        assert_eq!(
+            app.store.core.task(first.clone()).unwrap().unwrap().status,
+            "open"
+        );
+
+        app.start_focus_on_selected(true);
+        app.request_focus_completion(true);
+        assert!(!app.focus_running());
+        assert_eq!(
+            app.store.core.task(first).unwrap().unwrap().status,
+            "completed"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

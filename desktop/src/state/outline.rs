@@ -453,7 +453,8 @@ impl App {
             return true;
         }
         if done.is_some() {
-            if !daily.done {
+            let next_done = !daily.done;
+            if next_done {
                 self.start_celebration(task_id);
                 self.linger(task_id);
                 // Drawn ticked until the day is ranked again.
@@ -468,12 +469,68 @@ impl App {
                 {
                     row.task.status = "completed".into();
                 }
+            } else {
+                // Unticking cancels lingering and restores open status so the row
+                // is never dropped or left crossed-out.
+                self.lingering.remove(task_id);
+                self.lingering_since.remove(task_id);
+                for row in self
+                    .today
+                    .day
+                    .iter_mut()
+                    .chain(self.today.dailies.iter_mut())
+                    .chain(self.today.later.iter_mut())
+                    .chain(self.today.ladder.iter_mut())
+                    .filter(|row| row.task.id == task_id)
+                {
+                    row.task.status = "open".into();
+                }
+                self.today.banked_today.retain(|b| b.task_id != task_id);
             }
+            let mut newly_banked_summary: Option<String> = None;
             if let Some(entry) = self.today.daily_by_task.get_mut(task_id) {
-                entry.done = !daily.done;
+                entry.done = next_done;
+                if let Some(snap) = entry.progress.as_mut() {
+                    let delta = if next_done { 1 } else { -1 };
+                    snap.today.sessions_done = (snap.today.sessions_done + delta).max(0);
+                    snap.this_week.sessions_done = (snap.this_week.sessions_done + delta).max(0);
+                    snap.this_month.sessions_done = (snap.this_month.sessions_done + delta).max(0);
+                    snap.total_sessions = (snap.total_sessions + delta).max(0);
+                    if next_done {
+                        snap.signal_now = snap.signal_if_done;
+                        snap.ready_to_bank = false;
+                        if let Some(last) = snap.recent_bricks.last_mut() {
+                            *last = 1;
+                        }
+                        newly_banked_summary = Some(super::today::banked_summary(snap));
+                    } else {
+                        if let Some(last) = snap.recent_bricks.last_mut() {
+                            *last = 0;
+                        }
+                        snap.ready_to_bank = snap
+                            .today
+                            .metric_target
+                            .filter(|t| *t > 0.0)
+                            .is_some_and(|t| snap.today.metric_done.unwrap_or(0.0) + 1e-9 >= t);
+                    }
+                }
+            }
+            if let Some(summary) = newly_banked_summary
+                && !self.today.banked_today.iter().any(|b| b.task_id == task_id)
+            {
+                let title = self
+                    .task(task_id)
+                    .map(|t| t.title.clone())
+                    .unwrap_or_default();
+                self.today.banked_today.push(super::today::BankedDaily {
+                    task_id: task_id.to_string(),
+                    title,
+                    summary,
+                });
             }
             self.reload_today();
             self.reload_done();
+            self.reload_progress();
         }
         true
     }

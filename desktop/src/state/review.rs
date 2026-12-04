@@ -5,8 +5,18 @@
 
 use super::store::now_ms;
 use super::{App, Region};
+use takt_core::daily_progress::DailyProgressSnapshot;
 use takt_core::review::{ReviewAwardPoints, ReviewProgress, ReviewTimeline, ReviewTimelineBlock};
 use takt_core::rows::WorkBlockRow;
+
+/// One daily row shown in the `Cmd+J` Progress panel's Dailies dashboard.
+#[derive(Debug, Clone)]
+pub struct DailyProgressEntry {
+    pub task_id: String,
+    pub list_id: String,
+    pub title: String,
+    pub snapshot: DailyProgressSnapshot,
+}
 
 const DAY_MS: i64 = 24 * 3600 * 1000;
 pub const PROGRESS_DAYS: u32 = 14;
@@ -141,11 +151,39 @@ impl App {
     }
 
     pub fn reload_progress(&mut self) {
+        let now = now_ms();
+        let zone = self.store.zone.clone();
         self.progress = self
             .store
             .core
-            .review_progress(PROGRESS_DAYS, now_ms(), self.store.zone.clone())
+            .review_progress(PROGRESS_DAYS, now, zone.clone())
             .ok();
+        let dailies = self.store.core.all_dailies().unwrap_or_default();
+        let ids: Vec<String> = dailies.iter().map(|d| d.id.clone()).collect();
+        let snaps: std::collections::HashMap<String, DailyProgressSnapshot> = self
+            .store
+            .core
+            .daily_progress_snapshots(ids, now, zone)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| (s.daily_id.clone(), s))
+            .collect();
+        self.daily_progress_board = dailies
+            .into_iter()
+            .filter_map(|daily| {
+                let task = self.store.core.task(daily.task_id.clone()).ok().flatten()?;
+                if task.item_kind.as_deref() == Some("list") {
+                    return None;
+                }
+                let snapshot = snaps.get(&daily.id)?.clone();
+                Some(DailyProgressEntry {
+                    task_id: task.id,
+                    list_id: task.list_id,
+                    title: task.title,
+                    snapshot,
+                })
+            })
+            .collect();
     }
 
     /// Whether the timeline shows today.

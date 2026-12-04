@@ -150,6 +150,7 @@ impl Takt {
             .h(px(TASK_BOX_HEIGHT))
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .pl(px(6.))
             .pr_3()
             .flex()
@@ -203,6 +204,14 @@ impl Takt {
             } else {
                 title_greyed(&row.task, self.app.is_greyed(&row.task.id), t).into_any_element()
             })
+            .when_some(
+                (row.depth == 0
+                    && !matches!(self.app.scope, crate::state::Scope::List { .. })
+                    && row.task.parent_task_id.is_some())
+                .then(|| self.app.parent_hint_for_row(&row.task))
+                .flatten(),
+                |d, hint| d.child(secondary_fading(hint, t)),
+            )
             .children(detail_chips(&self.app, &row.task, t))
             .children(task_chips(&row.task, counted, t));
         // The indent, the fold arrow and the status mark are outside the
@@ -635,10 +644,11 @@ impl Takt {
                 d.child(
                     div()
                         .pl(inset)
+                        .min_w_0()
+                        .overflow_hidden()
                         .text_size(px(11.))
                         .text_color(t.placeholder)
-                        .truncate()
-                        .child(hint),
+                        .child(super::fading_text::FadingText::primary(hint)),
                 )
             })
             .child(self.card_subtasks(task, rows, column, t, cx));
@@ -790,12 +800,8 @@ impl Takt {
                     .child(if editing {
                         self.field_inline(t, "Task").into_any_element()
                     } else {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
+                        primary_fading(row.task.title.clone())
                             .when(!open, |d| d.line_through())
-                            .child(row.task.title.clone())
                             .into_any_element()
                     })
                     .when(row.children > 0 && !row.open, |d| {
@@ -860,6 +866,7 @@ impl Takt {
         let draft_at_foot = draft.is_some() && !parent_drawn;
         if today.day.is_empty()
             && today.dailies.is_empty()
+            && today.banked_today.is_empty()
             && today.later.is_empty()
             && today.ladder.is_empty()
             && draft.is_none()
@@ -891,13 +898,49 @@ impl Takt {
         if draft_at_foot {
             rows.push(self.draft_row(0, t));
         }
-        if !today.dailies.is_empty() {
-            rows.push(
-                section(format!("Dailies · {} left", today.dailies.len())).into_any_element(),
-            );
+        if !today.dailies.is_empty() || !today.banked_today.is_empty() {
+            let heading = if today.dailies.is_empty() {
+                format!("Dailies · {} banked today", today.banked_today.len())
+            } else if today.banked_today.is_empty() {
+                format!("Dailies · {} left", today.dailies.len())
+            } else {
+                format!(
+                    "Dailies · {} left · {} banked",
+                    today.dailies.len(),
+                    today.banked_today.len()
+                )
+            };
+            rows.push(section(heading).into_any_element());
             for row in &today.dailies {
                 rows.push(self.day_row(index, row, t, cx));
                 index += 1;
+            }
+            if !today.banked_today.is_empty() {
+                let banked_text = today
+                    .banked_today
+                    .iter()
+                    .map(|b| {
+                        if b.summary.is_empty() {
+                            format!("✓ {}", b.title)
+                        } else {
+                            format!("✓ {} ({})", b.title, b.summary)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
+                rows.push(
+                    div()
+                        .px_3()
+                        .py(px(4.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_size(px(11.))
+                        .text_color(t.muted)
+                        .child(super::fading_text::FadingText::primary(format!(
+                            "Banked today: {banked_text}"
+                        )))
+                        .into_any_element(),
+                );
             }
         }
         if !today.later.is_empty() {
@@ -927,7 +970,9 @@ impl Takt {
         }
         div()
             .id("today")
+            .w_full()
             .flex_1()
+            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .children(rows)
@@ -953,11 +998,17 @@ impl Takt {
             .explanation
             .clone()
             .unwrap_or_else(|| reason_title(&row.reason).into());
+        let parent_hint = self.app.parent_hint_for_row(&row.task);
+        let subtitle = match parent_hint {
+            Some(hint) => format!("{hint} · {list} · {reason}"),
+            None => format!("{list} · {reason}"),
+        };
         let element = div()
             .id(("day-row", ix))
             .h(px(TASK_BOX_HEIGHT))
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .pl(px(6.))
             .pr_2()
             .flex()
@@ -1014,12 +1065,9 @@ impl Takt {
                     .any(|later| later.task.id == row.task.id),
                 t,
             ))
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(t.placeholder)
-                    .child(format!("{list} · {reason}")),
-            );
+            .when(!subtitle.is_empty(), |d| {
+                d.child(secondary_fading(subtitle, t))
+            });
         // As an outline row at the top level: the status mark sits outside
         // the box, so the selection starts at the title, level with a list's.
         div()

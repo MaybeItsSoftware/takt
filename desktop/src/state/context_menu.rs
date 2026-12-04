@@ -116,6 +116,7 @@ impl App {
             self.item("taskTogglePlannedToday", "Plan for today"),
             self.item("taskDueToday", "Due today"),
             self.item("taskDueTomorrow", "Due tomorrow"),
+            self.item("taskEditStart", "Start…"),
             self.item("taskEditDue", "Due…"),
             self.item("taskEditTags", "Tags…"),
             self.item("taskEditEstimate", "Estimate…"),

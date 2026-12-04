@@ -48,11 +48,19 @@ pub struct Prefs {
     /// Takt's item in the menu bar. Off, the app stays in the Dock while
     /// its windows are closed, so there is still a way back to it.
     pub show_menu_bar_item: bool,
-    pub scores_each_block: bool,
+    /// Points and the end-of-block quality dial. Off by default; enableable
+    /// in Settings → Focus.
+    pub focus_points: bool,
     pub focus_notifications: bool,
     pub focus_sound: bool,
     /// The focus pill while a block runs (the key predates the pill).
     pub focus_panel: bool,
+    /// What `×` on the floating focus pill/panel does while a block runs:
+    /// `stop` (stop focus and close) or `hide` (hide pill, keep running).
+    pub focus_pill_close: String,
+    /// What Return does on the focus panel's task list: `type` (jump straight
+    /// into typing to find or add) or `start` (start or queue the task).
+    pub focus_panel_enter: String,
     /// The running session started inline (`gf`): its clock shows on the
     /// task's row and in the status bar only, with no pill and no question
     /// at the end. Any other session is focus mode. Kept here so a relaunch
@@ -150,10 +158,12 @@ impl Default for Prefs {
             quick_capture_list: None,
             launch_at_login: false,
             show_menu_bar_item: true,
-            scores_each_block: true,
+            focus_points: false,
             focus_notifications: true,
             focus_sound: true,
             focus_panel: true,
+            focus_pill_close: "stop".into(),
+            focus_panel_enter: "type".into(),
             inline_focus_session: None,
             hotkeys_enabled: true,
             hotkey_show_window: None,
@@ -204,6 +214,9 @@ impl Prefs {
     }
 
     pub fn save(&self) {
+        if cfg!(test) && std::env::var_os("TAKT_DESKTOP_PREFS").is_none() {
+            return;
+        }
         if let Ok(bytes) = serde_json::to_vec_pretty(self) {
             let path = path();
             if let Some(dir) = path.parent() {

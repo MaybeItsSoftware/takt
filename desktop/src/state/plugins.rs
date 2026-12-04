@@ -20,6 +20,7 @@ pub enum Plugin {
     Checkvist,
     Obsidian,
     MarkdownEditor,
+    MetricSources,
     Mcp,
     Celebration,
 }
@@ -34,13 +35,14 @@ pub const GOOGLE_SWITCH: &str = "google";
 
 impl Plugin {
     /// In the order the page lists them.
-    pub const ALL: [Plugin; 8] = [
+    pub const ALL: [Plugin; 9] = [
         Plugin::GoogleCalendar,
         Plugin::GoogleTasks,
         Plugin::GoogleDrive,
         Plugin::Checkvist,
         Plugin::Obsidian,
         Plugin::MarkdownEditor,
+        Plugin::MetricSources,
         Plugin::Mcp,
         Plugin::Celebration,
     ];
@@ -54,6 +56,7 @@ impl Plugin {
             Plugin::Checkvist => "checkvist",
             Plugin::Obsidian => "obsidian",
             Plugin::MarkdownEditor => "markdown-editor",
+            Plugin::MetricSources => "metric-sources",
             Plugin::Mcp => "mcp",
             Plugin::Celebration => "celebration",
         }
@@ -68,6 +71,7 @@ impl Plugin {
             Plugin::Checkvist => "Checkvist",
             Plugin::Obsidian => "Obsidian",
             Plugin::MarkdownEditor => "Markdown editor",
+            Plugin::MetricSources => "Progress metrics",
             Plugin::Mcp => "MCP",
             Plugin::Celebration => "Celebration",
         }
@@ -84,6 +88,9 @@ impl Plugin {
             Plugin::Obsidian => "Notes and folders in your Obsidian vaults, offered as links.",
             Plugin::MarkdownEditor => {
                 "A task's notes maximised (nm), drawn as Markdown; or its linked Obsidian note, edited in place."
+            }
+            Plugin::MetricSources => {
+                "Read word and page counts from Obsidian, Beat, Google Docs, Apple Pages, or external tools."
             }
             Plugin::Mcp => "Add Takt's MCP server to the assistants on this Mac.",
             Plugin::Celebration => "A row's flourish and a quiet sound as a task is finished.",
@@ -120,6 +127,7 @@ impl Plugin {
             }
             "google-tasks-title-times" => Plugin::GoogleTasks,
             "links-vault-add" | "links-vault-forget" => Plugin::Obsidian,
+            "metrics-refresh" => Plugin::MetricSources,
             "celebration" | "celebration-sound" => Plugin::Celebration,
             checkvist if checkvist.starts_with("checkvist-") => Plugin::Checkvist,
             mcp if mcp.starts_with("mcp:") => Plugin::Mcp,
@@ -256,6 +264,7 @@ impl App {
             // an assistant already added may be one this Mac can't see.
             // Nothing to set up, and nothing changes until it is asked for.
             Plugin::MarkdownEditor => true,
+            Plugin::MetricSources => true,
             Plugin::Mcp => !p.ai_off,
             Plugin::Celebration => self.celebration_style() != super::celebration::Style::None,
         }

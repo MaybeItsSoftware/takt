@@ -815,18 +815,40 @@ impl Takt {
     }
 
     pub(super) fn overlay_view(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let placeholder = match self.app.overlay {
-            Some(Overlay::CommandPalette) => "Run a command…",
-            Some(Overlay::ListNavigator) => "Go to a list…",
-            Some(Overlay::Search) => "Search tasks…",
-            Some(Overlay::KeyboardReference) => "Filter keys…",
+        let placeholder: String = match self.app.overlay {
+            Some(Overlay::CommandPalette) => "Run a command…".into(),
+            Some(Overlay::ListNavigator) => "Go to a list…".into(),
+            Some(Overlay::Search) => match &self.app.scope {
+                Scope::List { list_id, .. } => self
+                    .app
+                    .list(list_id)
+                    .map(|l| format!("Search tasks ({} first)…", l.name))
+                    .unwrap_or_else(|| "Search tasks…".into()),
+                Scope::Folder(folder_id) => self
+                    .app
+                    .folders
+                    .iter()
+                    .find(|f| f.id == *folder_id)
+                    .map(|f| format!("Search tasks ({} first)…", f.name))
+                    .unwrap_or_else(|| "Search tasks…".into()),
+                _ => "Search tasks…".into(),
+            },
+            Some(Overlay::KeyboardReference) => "Filter keys…".into(),
             Some(Overlay::Picker(crate::state::pickers::Picker::Link { .. })) => {
-                self.app.link_prompt()
+                self.app.link_prompt().into()
             }
-            Some(Overlay::Picker(ref picker)) => App::picker_prompt(picker),
-            Some(Overlay::Settings) => "Settings…",
-            Some(Overlay::Diagnostics) => "Diagnostics…",
-            None => "",
+            Some(Overlay::Picker(crate::state::pickers::Picker::DeleteRecurring {
+                ref title,
+                is_daily,
+                ..
+            })) => {
+                let kind = if is_daily { "daily" } else { "repeating task" };
+                format!("Delete \u{201c}{title}\u{201d} ({kind}) — Return skips this instance…")
+            }
+            Some(Overlay::Picker(ref picker)) => App::picker_prompt(picker).into(),
+            Some(Overlay::Settings) => "Settings…".into(),
+            Some(Overlay::Diagnostics) => "Diagnostics…".into(),
+            None => String::new(),
         };
         let items = self.overlay.items.clone();
         let selected = self.overlay.index;
@@ -864,7 +886,7 @@ impl Takt {
                             .border_color(t.border_variant)
                             .child(field_text(
                                 &self.overlay.field,
-                                placeholder,
+                                &placeholder,
                                 t,
                                 self.input_hook(),
                             )),
@@ -885,6 +907,8 @@ impl Takt {
                                                 div()
                                                     .id(("overlay-item", ix))
                                                     .w_full()
+                                                    .min_w_0()
+                                                    .overflow_hidden()
                                                     .h(px(ROW_HEIGHT + 2.))
                                                     .px_2()
                                                     .flex()
@@ -910,26 +934,23 @@ impl Takt {
                                                             ))
                                                         },
                                                     )
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .truncate()
-                                                            .child(item.title.clone()),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.))
-                                                            .text_color(t.placeholder)
-                                                            .child(item.detail.clone()),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .font_family(MONO_FONT)
-                                                            .text_size(px(11.))
-                                                            .text_color(t.muted)
-                                                            .child(item.keys.clone()),
-                                                    )
+                                                    .child(primary_fading(item.title.clone()))
+                                                    .when(!item.detail.is_empty(), |d| {
+                                                        d.child(secondary_fading(
+                                                            item.detail.clone(),
+                                                            t,
+                                                        ))
+                                                    })
+                                                    .when(!item.keys.is_empty(), |d| {
+                                                        d.child(
+                                                            div()
+                                                                .flex_none()
+                                                                .font_family(MONO_FONT)
+                                                                .text_size(px(11.))
+                                                                .text_color(t.muted)
+                                                                .child(item.keys.clone()),
+                                                        )
+                                                    })
                                             })
                                             .collect::<Vec<_>>()
                                     }),
@@ -1184,11 +1205,17 @@ impl Takt {
                     .bg(t.surface)
                     .border_1()
                     .border_color(t.border)
-                    .child(div().text_size(px(15.)).child(if prompt.time_is_up {
-                        "Time's up. How did it go?"
-                    } else {
-                        "How did it go?"
-                    }))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .child(if prompt.time_is_up && prompt.scores {
+                                "Time's up. How did it go?"
+                            } else if prompt.time_is_up {
+                                "Time's up."
+                            } else {
+                                "How did it go?"
+                            }),
+                    )
                     .child(div().text_color(t.muted).child(format!(
                         "{minutes} minutes on \u{201c}{}\u{201d}",
                         prompt.title

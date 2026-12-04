@@ -112,6 +112,19 @@ impl App {
         self.focus_session.is_some()
     }
 
+    /// Whether the selected task is the one the running focus session is on.
+    pub fn selected_is_focus_active(&self) -> bool {
+        matches!(
+            (
+                self.focus_session
+                    .as_ref()
+                    .and_then(|s| s.active_task_id.as_deref()),
+                self.selected_task.as_deref(),
+            ),
+            (Some(running), Some(selected)) if running == selected
+        )
+    }
+
     /// Whether the running session is an inline timer rather than focus
     /// mode: no pill, and it closes without asking how it went.
     pub fn focus_is_inline(&self) -> bool {
@@ -218,7 +231,7 @@ impl App {
             self.reload_today();
             self.message = Some(match kind {
                 FocusKind::Timer if inline => format!(
-                    "Timing \u{201c}{}\u{201d}. \u{2318}\u{21e7}\u{21a9} finishes it.",
+                    "Timing \u{201c}{}\u{201d}. gf stops it, \u{2318}\u{21e7}\u{21a9} finishes it.",
                     task.title
                 ),
                 FocusKind::Timer => format!("Focusing on \u{201c}{}\u{201d}.", task.title),
@@ -338,7 +351,19 @@ impl App {
             })
             .collect();
         if !needle.is_empty() {
-            let tasks = self
+            let preferred_lists: std::collections::HashSet<String> = match &self.scope {
+                crate::state::Scope::List { list_id, .. } => {
+                    std::iter::once(list_id.clone()).collect()
+                }
+                crate::state::Scope::Folder(_) => self.scope_list_ids().into_iter().collect(),
+                _ => std::collections::HashSet::new(),
+            };
+            let fetch_limit = if preferred_lists.is_empty() {
+                LIMIT as i64
+            } else {
+                (LIMIT * 4) as i64
+            };
+            let mut tasks = self
                 .store
                 .core
                 .search_tasks(
@@ -346,14 +371,22 @@ impl App {
                     query.trim().to_string(),
                     false,
                     false,
-                    LIMIT as i64,
+                    fetch_limit,
                 )
                 .unwrap_or_default();
+            if !preferred_lists.is_empty() {
+                let (mut in_scope, mut other): (Vec<_>, Vec<_>) = tasks
+                    .into_iter()
+                    .partition(|hit| preferred_lists.contains(&hit.task.list_id));
+                in_scope.append(&mut other);
+                tasks = in_scope;
+            }
             hits.extend(
                 tasks
                     .into_iter()
                     .map(|hit| hit.task)
                     .filter(workable)
+                    .take(LIMIT)
                     .map(task_hit),
             );
         }

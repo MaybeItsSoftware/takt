@@ -861,8 +861,9 @@ impl App {
         true
     }
 
-    /// Whose subtask a card is, when it is one: "↳ parent", with the
-    /// parent's column when the parent is a card in another.
+    /// Whose subtask (or daily commitment) a card is, when it is one:
+    /// `"↻ for parent"` for a recurring daily commitment, `"↳ parent"` for a
+    /// one-off subtask, with the parent's column when the parent is in another.
     pub fn card_parent_hint(&self, card: &TaskRow) -> Option<String> {
         let parent_id = card.parent_task_id.as_deref()?;
         let parent = self
@@ -877,6 +878,8 @@ impl App {
             .and_then(|ix| self.board.columns.get(*ix))
             .map(|c| format!(" ({})", c.title))
             .unwrap_or_default();
-        Some(format!("↳ {}{column}", parent.title))
+        let is_daily = self.today.daily_by_task.contains_key(&card.id);
+        let prefix = if is_daily { "↻ for" } else { "↳" };
+        Some(format!("{prefix} {}{column}", parent.title))
     }
 }

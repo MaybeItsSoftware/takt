@@ -32,15 +32,23 @@ impl Choice {
 
     /// What taking it does, said under the choices for the one selected.
     pub fn summary(self, prompt: &FocusPrompt) -> String {
-        let points = prompt.points();
+        if prompt.scores {
+            let points = prompt.points();
+            return match self {
+                Choice::KeepWorking => "Back to the clock. Nothing is logged yet.".into(),
+                Choice::Progress => format!("Logs {points:.1} pts. The task stays open."),
+                Choice::Done => format!("Logs {points:.1} pts and ticks the task off."),
+                Choice::Break => format!(
+                    "Logs {points:.1} pts, then {} minutes off.",
+                    prompt.break_minutes
+                ),
+            };
+        }
         match self {
             Choice::KeepWorking => "Back to the clock. Nothing is logged yet.".into(),
-            Choice::Progress => format!("Logs {points:.1} pts. The task stays open."),
-            Choice::Done => format!("Logs {points:.1} pts and ticks the task off."),
-            Choice::Break => format!(
-                "Logs {points:.1} pts, then {} minutes off.",
-                prompt.break_minutes
-            ),
+            Choice::Progress => "Logs the time. The task stays open.".into(),
+            Choice::Done => "Logs the time and ticks the task off.".into(),
+            Choice::Break => format!("Logs the time, then {} minutes off.", prompt.break_minutes),
         }
     }
 
@@ -169,14 +177,19 @@ impl App {
             tenths: 10,
             chosen: None,
             note: String::new(),
-            scores: !inline && (!time_is_up || self.prefs.scores_each_block),
+            scores: !inline && self.prefs.focus_points,
         });
         if session.paused_at_ms.is_none() {
             self.write(|s| s.core.pause_focus_session(session.id.clone(), now));
             self.reload_focus();
         }
-        if inline || (!self.prefs.scores_each_block && !time_is_up) {
-            self.answer_focus_prompt(Choice::Done, None);
+        if inline || (!self.prefs.focus_points && !time_is_up) {
+            let choice = if complete_task {
+                Choice::Done
+            } else {
+                Choice::Progress
+            };
+            self.answer_focus_prompt(choice, None);
         }
     }
 
@@ -191,11 +204,11 @@ impl App {
             .position(|c| *c == prompt.selected())
             .unwrap_or(0);
         match key {
-            "up" | "k" | "=" | "+" => prompt.tenths = (prompt.tenths + 1).min(50),
-            "down" | "j" | "-" => prompt.tenths = (prompt.tenths - 1).max(0),
+            "up" | "k" | "=" | "+" if prompt.scores => prompt.tenths = (prompt.tenths + 1).min(50),
+            "down" | "j" | "-" if prompt.scores => prompt.tenths = (prompt.tenths - 1).max(0),
             "left" | "h" => prompt.chosen = Some(choices[here.saturating_sub(1)]),
             "right" | "l" => prompt.chosen = Some(choices[(here + 1).min(choices.len() - 1)]),
-            "r" => prompt.tenths = 10,
+            "r" if prompt.scores => prompt.tenths = 10,
             "enter" => {
                 let choice = prompt.selected();
                 self.answer_focus_prompt(choice, None);
@@ -203,7 +216,7 @@ impl App {
             "d" => self.answer_focus_prompt(Choice::Done, None),
             "p" if !prompt.time_is_up => self.answer_focus_prompt(Choice::Progress, None),
             "b" if prompt.time_is_up => self.answer_focus_prompt(Choice::Break, None),
-            "\\" => {
+            "\\" if prompt.scores => {
                 let choice = *choices.last().unwrap_or(&Choice::Done);
                 self.answer_focus_prompt(choice, Some(0.));
             }
@@ -247,13 +260,15 @@ impl App {
                 )
             });
         }
-        let score = multiplier.unwrap_or_else(|| prompt.multiplier());
+        let score = prompt
+            .scores
+            .then(|| multiplier.unwrap_or_else(|| prompt.multiplier()));
         let outcome = match choice {
             Choice::Break => self.write(|s| {
                 s.core.take_focus_break(
                     prompt.session_id.clone(),
                     prompt.seconds,
-                    Some(score),
+                    score,
                     prompt.block_id.clone(),
                     now,
                     zone.clone(),
@@ -265,7 +280,7 @@ impl App {
                     s.core.finish_focus_block(
                         prompt.session_id.clone(),
                         prompt.seconds,
-                        Some(score),
+                        score,
                         choice == Choice::Done,
                         prompt.block_id.clone(),
                         context,
@@ -278,25 +293,40 @@ impl App {
         if outcome.is_none() {
             self.message = Some("That block had already ended.".into());
         } else {
-            let points = takt_core::progress::focus_score(prompt.seconds, score);
-            self.message = Some(match choice {
-                Choice::Break => format!("Logged, {points:.1} pts. On a break."),
-                Choice::Done => format!("Done, {points:.1} pts."),
-                _ => format!("Logged, {points:.1} pts."),
-            });
             if choice == Choice::Done {
                 self.celebrate(&prompt.task_id);
             }
-            self.flash(match choice {
-                Choice::Done => {
-                    format!("Completed \u{201c}{title}\u{201d} \u{b7} +{points:.1} pts today")
-                }
-                Choice::Break => format!(
-                    "+{points:.1} pts today \u{b7} {}-minute break",
-                    prompt.break_minutes
-                ),
-                _ => format!("+{points:.1} pts today \u{b7} \u{201c}{title}\u{201d} stays open"),
-            });
+            if let Some(score) = score {
+                let points = takt_core::progress::focus_score(prompt.seconds, score);
+                self.message = Some(match choice {
+                    Choice::Break => format!("Logged, {points:.1} pts. On a break."),
+                    Choice::Done => format!("Done, {points:.1} pts."),
+                    _ => format!("Logged, {points:.1} pts."),
+                });
+                self.flash(match choice {
+                    Choice::Done => {
+                        format!("Completed \u{201c}{title}\u{201d} \u{b7} +{points:.1} pts today")
+                    }
+                    Choice::Break => format!(
+                        "+{points:.1} pts today \u{b7} {}-minute break",
+                        prompt.break_minutes
+                    ),
+                    _ => {
+                        format!("+{points:.1} pts today \u{b7} \u{201c}{title}\u{201d} stays open")
+                    }
+                });
+            } else {
+                self.message = Some(match choice {
+                    Choice::Break => "Time logged. On a break.".into(),
+                    Choice::Done => "Done.".into(),
+                    _ => "Time logged.".into(),
+                });
+                self.flash(match choice {
+                    Choice::Done => format!("Completed \u{201c}{title}\u{201d}"),
+                    Choice::Break => format!("{}-minute break", prompt.break_minutes),
+                    _ => format!("Logged \u{b7} \u{201c}{title}\u{201d} stays open"),
+                });
+            }
         }
         self.reload_focus();
         self.linger(&prompt.task_id);
@@ -484,6 +514,15 @@ mod tests {
         assert_eq!(prompt(false, false).selected(), Choice::Progress);
         assert_eq!(prompt(true, false).selected(), Choice::Break);
         assert_eq!(prompt(false, true).points(), 25.0);
+    }
+
+    #[test]
+    fn unscored_prompt_summaries_omit_points() {
+        let mut p = prompt(true, false);
+        p.scores = false;
+        assert!(!Choice::Done.summary(&p).contains("pts"));
+        assert!(!Choice::Progress.summary(&p).contains("pts"));
+        assert!(!Choice::Break.summary(&p).contains("pts"));
     }
 
     #[test]
