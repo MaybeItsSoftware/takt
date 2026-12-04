@@ -2729,6 +2729,42 @@ fn dailies_live_in_the_workspace_database_the_app_reads() {
         labels.contains(&"MCP: Edit Daily".to_string()),
         "{labels:?}"
     );
+
+    // Configure lens + multi-horizon targets and record a metric reading (manual tick by default).
+    let updated = fixture.call(
+        "daily_update",
+        json!({
+            "daily_id": id,
+            "lens": "build",
+            "metric_unit": "words",
+            "metric_daily_target": 200,
+            "metric_weekly_target": 1200,
+            "metric_goal": 20000,
+        }),
+    );
+    assert_eq!(updated["lens"], json!("build"));
+    assert_eq!(updated["metric_unit"], json!("words"));
+    assert_eq!(updated["metric_weekly_target"], json!(1200.0));
+
+    let metric = fixture.call(
+        "daily_metric_record",
+        json!({ "daily_id": id, "delta": 240, "note": "scene 3" }),
+    );
+    assert_eq!(metric["metric_delta"], json!(240.0));
+    assert_eq!(metric["ready_to_bank"], json!(true));
+    assert_eq!(metric["auto_completed"], json!(false));
+
+    let listed_after = fixture.call("dailies_list", json!({}));
+    let found = listed_after["dailies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == json!(id))
+        .unwrap();
+    assert_eq!(found["done"], json!(false));
+    assert_eq!(found["ready_to_bank"], json!(true));
+    assert_eq!(found["today"]["metric_done"], json!(240.0));
+    assert_eq!(found["this_week"]["metric_target"], json!(1200.0));
 }
 
 #[test]

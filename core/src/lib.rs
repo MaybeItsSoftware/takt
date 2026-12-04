@@ -25,6 +25,7 @@ pub mod commitments;
 pub mod conditions;
 pub mod conversions;
 pub mod dailies;
+pub mod daily_progress;
 pub mod day_log;
 pub mod day_start;
 pub mod dependencies;

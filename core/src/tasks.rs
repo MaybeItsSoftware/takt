@@ -855,14 +855,12 @@ pub fn set_status(
         return Ok(());
     };
     // A commitment's subtask is done for the day, not for good, and
-    // cancelling it skips the day rather than ending it (`commitments.rs`).
+    // cancelling any active daily skips today rather than killing the habit.
     let handled = match status {
         "completed" => {
             crate::commitments::tick_instead_of_completing(transaction, task_id, now_ms, zone)?
         }
-        "cancelled" => {
-            crate::commitments::skip_instead_of_cancelling(transaction, task_id, now_ms, zone)?
-        }
+        "cancelled" => crate::dailies::skip_today_for_task(transaction, task_id, now_ms, zone)?,
         _ => false,
     };
     if handled {

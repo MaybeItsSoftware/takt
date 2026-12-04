@@ -61,7 +61,7 @@ class WorkspaceSchemaTest {
             assertTrue("missing: ${expected - present}", present.containsAll(expected))
 
             val migrations = workspace.database.read { it.strings("SELECT identifier FROM grdb_migrations") }
-            assertEquals(42, migrations.size)
+            assertEquals(43, migrations.size)
             assertTrue("v17_sync" in migrations)
             assertTrue("v18_themes_and_preferences" in migrations)
             assertTrue("v19_habit_options" in migrations)
@@ -88,6 +88,7 @@ class WorkspaceSchemaTest {
             assertTrue("v40_list_priority" in migrations)
             assertTrue("v41_device_and_list_conditions" in migrations)
             assertTrue("v42_task_times" in migrations)
+            assertTrue("v43_daily_lenses_and_metrics" in migrations)
             assertEquals(listOf(0L to 0L), workspace.database.read { db ->
                 db.query("SELECT recording, applying FROM sync_control") { it.long("recording") to it.long("applying") }
             })
@@ -115,7 +116,28 @@ class WorkspaceSchemaTest {
     // install that lacks one migration lacks every later one too, since they
     // only ever apply in order, so each rewind takes the later ones off first.
 
+    private fun rewindV43(connection: SQLiteConnection) {
+        for (table in listOf("dailies", "daily_contributions")) {
+            for (op in listOf("insert", "update", "delete")) {
+                connection.execSQL("DROP TRIGGER IF EXISTS change_log_${table}_$op")
+                connection.execSQL("DROP TRIGGER IF EXISTS sync_outbox_${table}_$op")
+            }
+        }
+        for (col in listOf(
+            "lens", "halfLifeHours", "blockDays", "blockTarget", "metricUnit",
+            "metricDailyTarget", "metricWeeklyTarget", "metricMonthlyTarget",
+            "metricGoal", "metricSourceJSON",
+        )) {
+            connection.execSQL("ALTER TABLE dailies DROP COLUMN $col")
+        }
+        for (col in listOf("metricValue", "metricDelta", "note")) {
+            connection.execSQL("ALTER TABLE daily_contributions DROP COLUMN $col")
+        }
+        connection.execSQL("DELETE FROM grdb_migrations WHERE identifier = 'v43_daily_lenses_and_metrics'")
+    }
+
     private fun rewindV42(connection: SQLiteConnection) {
+        rewindV43(connection)
         // The journal's and the outbox's metadata and contribution triggers
         // name the new columns, so they come off first; v42 reinstalls them.
         for (table in listOf("task_metadata", "daily_contributions")) {
@@ -321,8 +343,8 @@ class WorkspaceSchemaTest {
         // The journal's and the outbox's dailies triggers name the new
         // column, so they come off first; v19's rewind finds them gone.
         for (op in listOf("insert", "update", "delete")) {
-            connection.execSQL("DROP TRIGGER change_log_dailies_$op")
-            connection.execSQL("DROP TRIGGER sync_outbox_dailies_$op")
+            connection.execSQL("DROP TRIGGER IF EXISTS change_log_dailies_$op")
+            connection.execSQL("DROP TRIGGER IF EXISTS sync_outbox_dailies_$op")
         }
         connection.execSQL("ALTER TABLE dailies DROP COLUMN stacksMissedFrom")
         connection.execSQL("DELETE FROM grdb_migrations WHERE identifier = 'v26_commitment_missed_stack'")
@@ -427,8 +449,8 @@ class WorkspaceSchemaTest {
         try {
             assertEquals(expected, upgraded.read { schema(it) })
             val migrations = upgraded.read { it.strings("SELECT identifier FROM grdb_migrations") }
-            assertEquals(42, migrations.size)
-            assertEquals(42, migrations.toSet().size)
+            assertEquals(43, migrations.size)
+            assertEquals(43, migrations.toSet().size)
         } finally {
             upgraded.close()
             dir.deleteRecursively()

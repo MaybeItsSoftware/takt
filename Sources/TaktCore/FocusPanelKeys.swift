@@ -90,6 +90,8 @@ public enum FocusPanelKeys {
     case .motionSelectPage: .step(["pageup", "ctrl+u"].contains(key) ? -8 : 8)
     case .motionSelectEnds: ["home", "cmd+up", "gg"].contains(key) ? .first : .last
     case .motionSetPriority: Int(key).flatMap { (1...4).contains(abs($0)) ? .priority($0) : nil }
+    // The panel has no palette: `/`, the palette's bare key, finds there.
+    case .goCommandPalette where key == "/": .search
     default: fixed[command]
     }
   }

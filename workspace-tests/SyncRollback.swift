@@ -13,16 +13,21 @@ extension Database {
     for operation in ["insert", "update", "delete"] {
       try execute(sql: "DROP TRIGGER IF EXISTS change_log_dailies_\(operation)")
     }
-    // `v26_commitment_missed_stack` adds one more column there.
-    for column in ["sourceTaskId", "placementColumn", "dropsAtDayEnd", "expiryRule", "expiresAt", "stacksMissedFrom"] {
+    // `v26_commitment_missed_stack` adds one more column there, and
+    // `v43_daily_lenses_and_metrics` adds the lens and metric columns.
+    for column in [
+      "sourceTaskId", "placementColumn", "dropsAtDayEnd", "expiryRule", "expiresAt", "stacksMissedFrom",
+      "lens", "halfLifeHours", "blockDays", "blockTarget", "metricUnit",
+      "metricDailyTarget", "metricWeeklyTarget", "metricMonthlyTarget", "metricGoal", "metricSourceJSON",
+    ] {
       try execute(sql: "ALTER TABLE dailies DROP COLUMN \(column)")
     }
     // `v29_daily_contribution_skips`: likewise for `daily_contributions`.
     for operation in ["insert", "update", "delete"] {
       try execute(sql: "DROP TRIGGER IF EXISTS change_log_daily_contributions_\(operation)")
     }
-    // `v42_task_times` adds one more.
-    for column in ["skippedAt", "timesDone"] {
+    // `v42_task_times` adds one more, and `v43_daily_lenses_and_metrics` three.
+    for column in ["skippedAt", "timesDone", "metricValue", "metricDelta", "note"] {
       try execute(sql: "ALTER TABLE daily_contributions DROP COLUMN \(column)")
     }
     // `v20_waiting_follow_ups`: likewise for `task_metadata`.
@@ -85,6 +90,6 @@ extension Database {
         + "'v33_recurrence_series', 'v34_condition_provides', 'v35_series_title', "
         + "'v36_task_agent_context', 'v37_shared_lists', 'v38_task_authorship', "
         + "'v39_open_ended_focus', 'v40_list_priority', 'v41_device_and_list_conditions', "
-        + "'v42_task_times')")
+        + "'v42_task_times', 'v43_daily_lenses_and_metrics')")
   }
 }

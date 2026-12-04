@@ -52,6 +52,7 @@ pub const WRITE_TOOLS: &[&str] = &[
     "daily_add",
     "daily_update",
     "daily_tick",
+    "daily_metric_record",
     "workspace_task_add",
     "workspace_task_update",
     "workspace_task_move",

@@ -40,6 +40,7 @@ pub const TOOLS_WITHOUT_KEYS: &[&str] = &[
     "daily_add",
     "daily_update",
     "daily_tick",
+    "daily_metric_record",
     "workspace_task_blocker_remove",
     "workspace_filter_list_delete",
 ];

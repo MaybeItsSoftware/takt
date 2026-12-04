@@ -82,6 +82,9 @@ pub enum CoreError {
     /// (`google_calendar.rs`).
     #[error("{detail}")]
     GoogleCalendar { detail: String },
+    /// Invalid daily progress / metric input (`daily_progress.rs`).
+    #[error("{detail}")]
+    InvalidMetric { detail: String },
 }
 
 impl From<rusqlite::Error> for CoreError {

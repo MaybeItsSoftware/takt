@@ -51,6 +51,7 @@ Checkvist has no representation for:
 | `daily_add` | Create a daily | write |
 | `daily_update` | Rename, reschedule, reorder (`position`), archive/unarchive a daily | write |
 | `daily_tick` | Tick or un-tick a daily for today | write |
+| `daily_metric_record` | Record a cumulative or incremental metric reading (words, pages, etc.) for today | write |
 
 **Workspace tools** — these reach the app's own database,
 `~/Library/Application Support/Takt/priority.sqlite` (the old `Priority/` one
@@ -206,7 +207,7 @@ tool refuses rather than ending the series. Complete those in the app.
 
 ### Where the dailies live
 
-`dailies_list`, `daily_add`, `daily_update` and `daily_tick` read and write the
+`dailies_list`, `daily_add`, `daily_update`, `daily_tick` and `daily_metric_record` read and write the
 workspace database, as the app does: a daily is a task with a `dailies` row, and
 a tick is that day's `daily_contributions` row. Each write is the Rust core's
 (`save_habit`, `update_daily`, `archive_daily`, `log_contribution`,
@@ -271,7 +272,7 @@ python3 scripts/mcp_smoke_check.py   # needs a Debug app build
 ```
 
 It drives both spellings above and checks they answer `initialize` and expose
-the same 57 tools — in particular that an old-style invocation, with
+the same 58 tools — in particular that an old-style invocation, with
 credentials in `env`, still reaches a working server. It reads no real data and
 needs no Checkvist credentials.
 

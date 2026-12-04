@@ -360,7 +360,7 @@ fn lists_folders_and_columns() {
             json!({"list_id": OTHER, "position": null})
         )
         .as_deref(),
-        Some("in the sidebar, [cmd+shift+p] then “Stop prioritising the list”")
+        Some("in the sidebar, [/] then “Stop prioritising the list”")
     );
     assert_eq!(
         render("workspace_task_to_list", json!({"task_id": TASK})).as_deref(),
@@ -411,9 +411,9 @@ fn a_command_with_no_key_is_reached_through_the_palette() {
             json!({"column_id": OTHER, "title": "Soon"})
         )
         .as_deref(),
-        Some("[cmd+shift+p] then “Rename this board column” then type “Soon”")
+        Some("[/] then “Rename this board column” then type “Soon”")
     );
-    let unbound = keymap_parse(r#"[{"bindings": {"cmd+shift+p": null, "cmd+k": null}}]"#.into());
+    let unbound = keymap_parse(r#"[{"bindings": {"/": null, "cmd+k": null}}]"#.into());
     let commands = keymap_resolve(unbound.bindings, workspace_command_catalog()).commands;
     assert_eq!(
         render_with(
@@ -556,7 +556,7 @@ fn sample(tool: &str) -> Value {
         "workspace_list_conditions_set" => json!({"list_id": OTHER, "requires": ["Campus"]}),
         "workspace_condition_device_set" => json!({"condition": "Laptop", "device": "laptop"}),
         "daily_add" => json!({"title": "D"}),
-        "daily_update" | "daily_tick" => json!({"daily_id": "d"}),
+        "daily_update" | "daily_tick" | "daily_metric_record" => json!({"daily_id": "d"}),
         _ => json!({"task_id": TASK}),
     }
 }

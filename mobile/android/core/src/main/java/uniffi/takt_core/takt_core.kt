@@ -1383,6 +1383,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_create_task_requiring(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_daily_progress_snapshots(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_data_version(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_delete_folder(
@@ -1505,6 +1507,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_reconcile_waiting_follow_ups(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_record_daily_metric(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_record_shared_space(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_record_sync_progress(
@@ -1557,6 +1561,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_condition_provides(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_set_daily_progress_config(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_item_kind(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_kanban_column(
@@ -1596,6 +1602,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_takt_core_checksum_method_coreworkspace_sidebar_index(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_sidebar_index_with_open_counts(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_skip_daily_today(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_start_focus_session(
     ): Int
@@ -1949,6 +1957,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_create_task_requiring(`ptr`: Long,`task`: RustBuffer.ByValue,`requirementGroups`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_takt_core_fn_method_coreworkspace_daily_progress_snapshots(`ptr`: Long,`dailyIds`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_data_version(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_takt_core_fn_method_coreworkspace_delete_folder(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2071,6 +2081,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_reconcile_waiting_follow_ups(`ptr`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_takt_core_fn_method_coreworkspace_record_daily_metric(`ptr`: Long,`dailyId`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`delta`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_record_shared_space(`ptr`: Long,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_record_sync_progress(`ptr`: Long,`cursor`: RustBuffer.ByValue,`hlc`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2123,6 +2135,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_set_condition_provides(`ptr`: Long,`id`: RustBuffer.ByValue,`providedIds`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_takt_core_fn_method_coreworkspace_set_daily_progress_config(`ptr`: Long,`dailyId`: RustBuffer.ByValue,`config`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_item_kind(`ptr`: Long,`id`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_kanban_column(`ptr`: Long,`taskIds`: RustBuffer.ByValue,`column`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2163,6 +2177,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_sidebar_index_with_open_counts(`ptr`: Long,`listIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_takt_core_fn_method_coreworkspace_skip_daily_today(`ptr`: Long,`taskId`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_start_focus_session(`ptr`: Long,`taskId`: RustBuffer.ByValue,`plannedSeconds`: RustBuffer.ByValue,`workSeconds`: Long,`breakSeconds`: Long,`context`: RustBuffer.ByValue,`overrideAvailability`: Byte,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_start_focus_timer(`ptr`: Long,`taskId`: RustBuffer.ByValue,`breakSeconds`: Long,`context`: RustBuffer.ByValue,`overrideAvailability`: Byte,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3848,6 +3864,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_create_task_requiring() and 0xFFFF) != 37407) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_daily_progress_snapshots() and 0xFFFF) != 55651) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_data_version() and 0xFFFF) != 15691) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4031,6 +4050,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_reconcile_waiting_follow_ups() and 0xFFFF) != 63977) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_record_daily_metric() and 0xFFFF) != 12) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_record_shared_space() and 0xFFFF) != 65330) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4109,6 +4131,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_condition_provides() and 0xFFFF) != 58619) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_daily_progress_config() and 0xFFFF) != 56148) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_item_kind() and 0xFFFF) != 55048) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4167,6 +4192,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_sidebar_index_with_open_counts() and 0xFFFF) != 6639) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_skip_daily_today() and 0xFFFF) != 16140) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_start_focus_session() and 0xFFFF) != 4001) {
@@ -5870,6 +5898,12 @@ public interface CoreWorkspaceInterface {
     fun `createTaskRequiring`(`task`: NewTask, `requirementGroups`: List<List<kotlin.String>>, `nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.String
     
     /**
+     * Computes multi-horizon progress snapshots (`Build` / `Sustain` lenses,
+     * Today / This Week / This Month / Goal) for the requested dailies.
+     */
+    fun `dailyProgressSnapshots`(`dailyIds`: List<kotlin.String>, `nowMs`: kotlin.Long, `zone`: kotlin.String): List<DailyProgressSnapshot>
+    
+    /**
      * SQLite's `data_version` on this handle's connection: it moves when
      * another connection commits (the CLI, another process) and never for
      * this handle's own writes, so a client that writes only through the
@@ -6202,6 +6236,12 @@ public interface CoreWorkspaceInterface {
     fun `reconcileWaitingFollowUps`(`nowMs`: kotlin.Long): kotlin.Boolean
     
     /**
+     * Records an external or manual metric reading for today as one
+     * "Record Daily Metric" step.
+     */
+    fun `recordDailyMetric`(`dailyId`: kotlin.String, `value`: kotlin.Double?, `delta`: kotlin.Double?, `note`: kotlin.String?, `nowMs`: kotlin.Long, `zone`: kotlin.String): MetricRecordOutcome
+    
+    /**
      * Keeps the space the server answered sharing a list or accepting an
      * invite with (`POST /v1/spaces`, `POST /v1/invites/<code>/accept`).
      * The next push sends a newly shared list's rows to it; the next pull
@@ -6347,6 +6387,12 @@ public interface CoreWorkspaceInterface {
     fun `setConditionProvides`(`id`: kotlin.String, `providedIds`: List<kotlin.String>, `nowMs`: kotlin.Long): kotlin.Boolean
     
     /**
+     * Updates a daily's lens, sustain settings, targets, and metric source as
+     * one "Update Daily Progress" step.
+     */
+    fun `setDailyProgressConfig`(`dailyId`: kotlin.String, `config`: DailyProgressConfig, `nowMs`: kotlin.Long)
+    
+    /**
      * Makes an item a task or a nested list.
      */
     fun `setItemKind`(`id`: kotlin.String, `kind`: kotlin.String, `nowMs`: kotlin.Long)
@@ -6456,6 +6502,12 @@ public interface CoreWorkspaceInterface {
      * Android's badges.
      */
     fun `sidebarIndexWithOpenCounts`(`listIds`: List<kotlin.String>): SidebarIndex
+    
+    /**
+     * Skips today's (or the currently owed) instance of a task's active daily
+     * without deleting or archiving the daily, as one "Skip Daily" step.
+     */
+    fun `skipDailyToday`(`taskId`: kotlin.String, `nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.Boolean
     
     /**
      * Starts a focus session on a task, or returns the one running.
@@ -8932,6 +8984,27 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Computes multi-horizon progress snapshots (`Build` / `Sustain` lenses,
+     * Today / This Week / This Month / Goal) for the requested dailies.
+     */
+    @Throws(CoreException::class)override fun `dailyProgressSnapshots`(`dailyIds`: List<kotlin.String>, `nowMs`: kotlin.Long, `zone`: kotlin.String): List<DailyProgressSnapshot> {
+            return FfiConverterSequenceTypeDailyProgressSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_daily_progress_snapshots(
+        it,
+        
+        FfiConverterSequenceString.lower(`dailyIds`),
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterString.lower(`zone`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * SQLite's `data_version` on this handle's connection: it moves when
      * another connection commits (the CLI, another process) and never for
      * this handle's own writes, so a client that writes only through the
@@ -10123,6 +10196,30 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Records an external or manual metric reading for today as one
+     * "Record Daily Metric" step.
+     */
+    @Throws(CoreException::class)override fun `recordDailyMetric`(`dailyId`: kotlin.String, `value`: kotlin.Double?, `delta`: kotlin.Double?, `note`: kotlin.String?, `nowMs`: kotlin.Long, `zone`: kotlin.String): MetricRecordOutcome {
+            return FfiConverterTypeMetricRecordOutcome.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_record_daily_metric(
+        it,
+        
+        FfiConverterString.lower(`dailyId`),
+        FfiConverterOptionalDouble.lower(`value`),
+        FfiConverterOptionalDouble.lower(`delta`),
+        FfiConverterOptionalString.lower(`note`),
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterString.lower(`zone`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Keeps the space the server answered sharing a list or accepting an
      * invite with (`POST /v1/spaces`, `POST /v1/invites/<code>/accept`).
      * The next push sends a newly shared list's rows to it; the next pull
@@ -10648,6 +10745,26 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Updates a daily's lens, sustain settings, targets, and metric source as
+     * one "Update Daily Progress" step.
+     */
+    @Throws(CoreException::class)override fun `setDailyProgressConfig`(`dailyId`: kotlin.String, `config`: DailyProgressConfig, `nowMs`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_set_daily_progress_config(
+        it,
+        
+        FfiConverterString.lower(`dailyId`),
+        FfiConverterTypeDailyProgressConfig.lower(`config`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Makes an item a task or a nested list.
      */
     @Throws(CoreException::class)override fun `setItemKind`(`id`: kotlin.String, `kind`: kotlin.String, `nowMs`: kotlin.Long)
@@ -11032,6 +11149,27 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
         it,
         
         FfiConverterSequenceString.lower(`listIds`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Skips today's (or the currently owed) instance of a task's active daily
+     * without deleting or archiving the daily, as one "Skip Daily" step.
+     */
+    @Throws(CoreException::class)override fun `skipDailyToday`(`taskId`: kotlin.String, `nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_skip_daily_today(
+        it,
+        
+        FfiConverterString.lower(`taskId`),
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterString.lower(`zone`),_status)
 }
     }
     )
@@ -14018,6 +14156,12 @@ data class ContributionRow (
      * The day's ticks toward its task's `times_target` (v42).
      */
     var `timesDone`: kotlin.Long
+    , 
+    var `metricValue`: kotlin.Double? = null 
+    , 
+    var `metricDelta`: kotlin.Double? = null 
+    , 
+    var `note`: kotlin.String? = null 
     
 ){
     
@@ -14043,6 +14187,9 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterLong.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -14055,7 +14202,10 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterOptionalLong.allocationSize(value.`completedAtMs`) +
             FfiConverterLong.allocationSize(value.`createdAtMs`) +
             FfiConverterOptionalLong.allocationSize(value.`skippedAtMs`) +
-            FfiConverterLong.allocationSize(value.`timesDone`)
+            FfiConverterLong.allocationSize(value.`timesDone`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricValue`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricDelta`) +
+            FfiConverterOptionalString.allocationSize(value.`note`)
     )
 
     override fun write(value: ContributionRow, buf: ByteBuffer) {
@@ -14068,6 +14218,9 @@ public object FfiConverterTypeContributionRow: FfiConverterRustBuffer<Contributi
             FfiConverterLong.write(value.`createdAtMs`, buf)
             FfiConverterOptionalLong.write(value.`skippedAtMs`, buf)
             FfiConverterLong.write(value.`timesDone`, buf)
+            FfiConverterOptionalDouble.write(value.`metricValue`, buf)
+            FfiConverterOptionalDouble.write(value.`metricDelta`, buf)
+            FfiConverterOptionalString.write(value.`note`, buf)
     }
 }
 
@@ -15922,6 +16075,292 @@ public object FfiConverterTypeDailyEdit: FfiConverterRustBuffer<DailyEdit> {
 
 
 /**
+ * Partial update to a daily's lens, block, targets, and metric source.
+ * Fields whose `set_*` flag is `false` keep their stored value.
+ */
+data class DailyProgressConfig (
+    var `lens`: DailyLens?
+    , 
+    var `setHalfLife`: kotlin.Boolean
+    , 
+    var `halfLifeHours`: kotlin.Long?
+    , 
+    var `setBlock`: kotlin.Boolean
+    , 
+    var `blockDays`: kotlin.Long?
+    , 
+    var `blockTarget`: kotlin.Long?
+    , 
+    var `setMetricUnit`: kotlin.Boolean
+    , 
+    var `metricUnit`: kotlin.String?
+    , 
+    var `setMetricDailyTarget`: kotlin.Boolean
+    , 
+    var `metricDailyTarget`: kotlin.Double?
+    , 
+    var `setMetricWeeklyTarget`: kotlin.Boolean
+    , 
+    var `metricWeeklyTarget`: kotlin.Double?
+    , 
+    var `setMetricMonthlyTarget`: kotlin.Boolean
+    , 
+    var `metricMonthlyTarget`: kotlin.Double?
+    , 
+    var `setMetricGoal`: kotlin.Boolean
+    , 
+    var `metricGoal`: kotlin.Double?
+    , 
+    var `setMetricSource`: kotlin.Boolean
+    , 
+    var `metricSourceJson`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDailyProgressConfig: FfiConverterRustBuffer<DailyProgressConfig> {
+    override fun read(buf: ByteBuffer): DailyProgressConfig {
+        return DailyProgressConfig(
+            FfiConverterOptionalTypeDailyLens.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DailyProgressConfig) = (
+            FfiConverterOptionalTypeDailyLens.allocationSize(value.`lens`) +
+            FfiConverterBoolean.allocationSize(value.`setHalfLife`) +
+            FfiConverterOptionalLong.allocationSize(value.`halfLifeHours`) +
+            FfiConverterBoolean.allocationSize(value.`setBlock`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockDays`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockTarget`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricUnit`) +
+            FfiConverterOptionalString.allocationSize(value.`metricUnit`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricDailyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricDailyTarget`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricWeeklyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricWeeklyTarget`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricMonthlyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricMonthlyTarget`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricGoal`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricGoal`) +
+            FfiConverterBoolean.allocationSize(value.`setMetricSource`) +
+            FfiConverterOptionalString.allocationSize(value.`metricSourceJson`)
+    )
+
+    override fun write(value: DailyProgressConfig, buf: ByteBuffer) {
+            FfiConverterOptionalTypeDailyLens.write(value.`lens`, buf)
+            FfiConverterBoolean.write(value.`setHalfLife`, buf)
+            FfiConverterOptionalLong.write(value.`halfLifeHours`, buf)
+            FfiConverterBoolean.write(value.`setBlock`, buf)
+            FfiConverterOptionalLong.write(value.`blockDays`, buf)
+            FfiConverterOptionalLong.write(value.`blockTarget`, buf)
+            FfiConverterBoolean.write(value.`setMetricUnit`, buf)
+            FfiConverterOptionalString.write(value.`metricUnit`, buf)
+            FfiConverterBoolean.write(value.`setMetricDailyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricDailyTarget`, buf)
+            FfiConverterBoolean.write(value.`setMetricWeeklyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricWeeklyTarget`, buf)
+            FfiConverterBoolean.write(value.`setMetricMonthlyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricMonthlyTarget`, buf)
+            FfiConverterBoolean.write(value.`setMetricGoal`, buf)
+            FfiConverterOptionalDouble.write(value.`metricGoal`, buf)
+            FfiConverterBoolean.write(value.`setMetricSource`, buf)
+            FfiConverterOptionalString.write(value.`metricSourceJson`, buf)
+    }
+}
+
+
+
+/**
+ * Computed progress snapshot for one daily at a point in time.
+ */
+data class DailyProgressSnapshot (
+    var `dailyId`: kotlin.String
+    , 
+    var `lens`: DailyLens
+    , 
+    var `halfLifeHours`: kotlin.Long
+    , 
+    var `metricUnit`: kotlin.String?
+    , 
+    var `metricSourceJson`: kotlin.String?
+    , 
+    var `today`: HorizonProgress
+    , 
+    var `thisWeek`: HorizonProgress
+    , 
+    var `thisMonth`: HorizonProgress
+    , 
+    /**
+     * True when `this_week` / `this_month` use rolling 7-day / 30-day windows
+     * (Sustain and pure session-rhythm dailies, matching the 7-day squares).
+     * False when they use calendar Mon–Sun / calendar month (Build dailies
+     * with quantitative targets/goals).
+     */
+    var `rollingHorizons`: kotlin.Boolean = false 
+    , 
+    var `totalSessions`: kotlin.Long
+    , 
+    var `totalSeconds`: kotlin.Long
+    , 
+    var `latestMetricValue`: kotlin.Double?
+    , 
+    var `metricGoal`: kotlin.Double?
+    , 
+    /**
+     * Last 14 calendar days ending today, oldest first:
+     * `0` = empty, `1` = completed, `2` = skipped.
+     */
+    var `recentBricks`: kotlin.ByteArray
+    , 
+    /**
+     * True when today's metric delta has reached `metric_daily_target` and
+     * today has not been ticked yet.
+     */
+    var `readyToBank`: kotlin.Boolean
+    , 
+    /**
+     * Current `Sustain` equilibrium in `[0.0, 1.0]`.
+     */
+    var `signalNow`: kotlin.Double
+    , 
+    /**
+     * Projected `Sustain` equilibrium in `[0.0, 1.0]` if ticked right now.
+     */
+    var `signalIfDone`: kotlin.Double
+    , 
+    /**
+     * Days since the most recent completed day (`0` = today, `1` = yesterday).
+     */
+    var `daysSinceLast`: kotlin.Long?
+    , 
+    var `blockDone`: kotlin.Long?
+    , 
+    var `blockTarget`: kotlin.Long?
+    , 
+    var `blockDaysLeft`: kotlin.Long?
+    , 
+    var `todayNote`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDailyProgressSnapshot: FfiConverterRustBuffer<DailyProgressSnapshot> {
+    override fun read(buf: ByteBuffer): DailyProgressSnapshot {
+        return DailyProgressSnapshot(
+            FfiConverterString.read(buf),
+            FfiConverterTypeDailyLens.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterTypeHorizonProgress.read(buf),
+            FfiConverterTypeHorizonProgress.read(buf),
+            FfiConverterTypeHorizonProgress.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DailyProgressSnapshot) = (
+            FfiConverterString.allocationSize(value.`dailyId`) +
+            FfiConverterTypeDailyLens.allocationSize(value.`lens`) +
+            FfiConverterLong.allocationSize(value.`halfLifeHours`) +
+            FfiConverterOptionalString.allocationSize(value.`metricUnit`) +
+            FfiConverterOptionalString.allocationSize(value.`metricSourceJson`) +
+            FfiConverterTypeHorizonProgress.allocationSize(value.`today`) +
+            FfiConverterTypeHorizonProgress.allocationSize(value.`thisWeek`) +
+            FfiConverterTypeHorizonProgress.allocationSize(value.`thisMonth`) +
+            FfiConverterBoolean.allocationSize(value.`rollingHorizons`) +
+            FfiConverterLong.allocationSize(value.`totalSessions`) +
+            FfiConverterLong.allocationSize(value.`totalSeconds`) +
+            FfiConverterOptionalDouble.allocationSize(value.`latestMetricValue`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricGoal`) +
+            FfiConverterByteArray.allocationSize(value.`recentBricks`) +
+            FfiConverterBoolean.allocationSize(value.`readyToBank`) +
+            FfiConverterDouble.allocationSize(value.`signalNow`) +
+            FfiConverterDouble.allocationSize(value.`signalIfDone`) +
+            FfiConverterOptionalLong.allocationSize(value.`daysSinceLast`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockDone`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockTarget`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockDaysLeft`) +
+            FfiConverterOptionalString.allocationSize(value.`todayNote`)
+    )
+
+    override fun write(value: DailyProgressSnapshot, buf: ByteBuffer) {
+            FfiConverterString.write(value.`dailyId`, buf)
+            FfiConverterTypeDailyLens.write(value.`lens`, buf)
+            FfiConverterLong.write(value.`halfLifeHours`, buf)
+            FfiConverterOptionalString.write(value.`metricUnit`, buf)
+            FfiConverterOptionalString.write(value.`metricSourceJson`, buf)
+            FfiConverterTypeHorizonProgress.write(value.`today`, buf)
+            FfiConverterTypeHorizonProgress.write(value.`thisWeek`, buf)
+            FfiConverterTypeHorizonProgress.write(value.`thisMonth`, buf)
+            FfiConverterBoolean.write(value.`rollingHorizons`, buf)
+            FfiConverterLong.write(value.`totalSessions`, buf)
+            FfiConverterLong.write(value.`totalSeconds`, buf)
+            FfiConverterOptionalDouble.write(value.`latestMetricValue`, buf)
+            FfiConverterOptionalDouble.write(value.`metricGoal`, buf)
+            FfiConverterByteArray.write(value.`recentBricks`, buf)
+            FfiConverterBoolean.write(value.`readyToBank`, buf)
+            FfiConverterDouble.write(value.`signalNow`, buf)
+            FfiConverterDouble.write(value.`signalIfDone`, buf)
+            FfiConverterOptionalLong.write(value.`daysSinceLast`, buf)
+            FfiConverterOptionalLong.write(value.`blockDone`, buf)
+            FfiConverterOptionalLong.write(value.`blockTarget`, buf)
+            FfiConverterOptionalLong.write(value.`blockDaysLeft`, buf)
+            FfiConverterOptionalString.write(value.`todayNote`, buf)
+    }
+}
+
+
+
+/**
  * A row of `dailies`. `WorkspaceDaily`.
  */
 data class DailyRow (
@@ -15956,6 +16395,26 @@ data class DailyRow (
     var `expiryRule`: kotlin.String
     , 
     var `expiresAtMs`: kotlin.Long?
+    , 
+    var `lens`: kotlin.String = "build" 
+    , 
+    var `halfLifeHours`: kotlin.Long? = null 
+    , 
+    var `blockDays`: kotlin.Long? = null 
+    , 
+    var `blockTarget`: kotlin.Long? = null 
+    , 
+    var `metricUnit`: kotlin.String? = null 
+    , 
+    var `metricDailyTarget`: kotlin.Double? = null 
+    , 
+    var `metricWeeklyTarget`: kotlin.Double? = null 
+    , 
+    var `metricMonthlyTarget`: kotlin.Double? = null 
+    , 
+    var `metricGoal`: kotlin.Double? = null 
+    , 
+    var `metricSourceJson`: kotlin.String? = null 
     
 ){
     
@@ -15988,6 +16447,16 @@ public object FfiConverterTypeDailyRow: FfiConverterRustBuffer<DailyRow> {
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -16007,7 +16476,17 @@ public object FfiConverterTypeDailyRow: FfiConverterRustBuffer<DailyRow> {
             FfiConverterOptionalString.allocationSize(value.`placementColumn`) +
             FfiConverterBoolean.allocationSize(value.`dropsAtDayEnd`) +
             FfiConverterString.allocationSize(value.`expiryRule`) +
-            FfiConverterOptionalLong.allocationSize(value.`expiresAtMs`)
+            FfiConverterOptionalLong.allocationSize(value.`expiresAtMs`) +
+            FfiConverterString.allocationSize(value.`lens`) +
+            FfiConverterOptionalLong.allocationSize(value.`halfLifeHours`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockDays`) +
+            FfiConverterOptionalLong.allocationSize(value.`blockTarget`) +
+            FfiConverterOptionalString.allocationSize(value.`metricUnit`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricDailyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricWeeklyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricMonthlyTarget`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricGoal`) +
+            FfiConverterOptionalString.allocationSize(value.`metricSourceJson`)
     )
 
     override fun write(value: DailyRow, buf: ByteBuffer) {
@@ -16027,6 +16506,16 @@ public object FfiConverterTypeDailyRow: FfiConverterRustBuffer<DailyRow> {
             FfiConverterBoolean.write(value.`dropsAtDayEnd`, buf)
             FfiConverterString.write(value.`expiryRule`, buf)
             FfiConverterOptionalLong.write(value.`expiresAtMs`, buf)
+            FfiConverterString.write(value.`lens`, buf)
+            FfiConverterOptionalLong.write(value.`halfLifeHours`, buf)
+            FfiConverterOptionalLong.write(value.`blockDays`, buf)
+            FfiConverterOptionalLong.write(value.`blockTarget`, buf)
+            FfiConverterOptionalString.write(value.`metricUnit`, buf)
+            FfiConverterOptionalDouble.write(value.`metricDailyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricWeeklyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricMonthlyTarget`, buf)
+            FfiConverterOptionalDouble.write(value.`metricGoal`, buf)
+            FfiConverterOptionalString.write(value.`metricSourceJson`, buf)
     }
 }
 
@@ -18921,6 +19410,68 @@ public object FfiConverterTypeHistoryTarget: FfiConverterRustBuffer<HistoryTarge
 
 
 /**
+ * Progress within one calendar horizon (`Today`, `This Week`, `This Month`).
+ */
+data class HorizonProgress (
+    var `sessionsDone`: kotlin.Long
+    , 
+    var `sessionsScheduled`: kotlin.Long
+    , 
+    var `secondsLogged`: kotlin.Long
+    , 
+    /**
+     * Sum of `metricDelta` logged in this horizon when the daily tracks a metric.
+     */
+    var `metricDone`: kotlin.Double?
+    , 
+    /**
+     * Explicit target for this horizon, or derived from `metric_daily_target * sessions_scheduled`.
+     */
+    var `metricTarget`: kotlin.Double?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHorizonProgress: FfiConverterRustBuffer<HorizonProgress> {
+    override fun read(buf: ByteBuffer): HorizonProgress {
+        return HorizonProgress(
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HorizonProgress) = (
+            FfiConverterLong.allocationSize(value.`sessionsDone`) +
+            FfiConverterLong.allocationSize(value.`sessionsScheduled`) +
+            FfiConverterLong.allocationSize(value.`secondsLogged`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricDone`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricTarget`)
+    )
+
+    override fun write(value: HorizonProgress, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`sessionsDone`, buf)
+            FfiConverterLong.write(value.`sessionsScheduled`, buf)
+            FfiConverterLong.write(value.`secondsLogged`, buf)
+            FfiConverterOptionalDouble.write(value.`metricDone`, buf)
+            FfiConverterOptionalDouble.write(value.`metricTarget`, buf)
+    }
+}
+
+
+
+/**
  * What an import did.
  */
 data class ImportOutcome (
@@ -20179,6 +20730,62 @@ public object FfiConverterTypeMetadataRow: FfiConverterRustBuffer<MetadataRow> {
             FfiConverterUInt.write(value.`waitingFollowUpCount`, buf)
             FfiConverterOptionalLong.write(value.`timesTarget`, buf)
             FfiConverterLong.write(value.`timesDone`, buf)
+    }
+}
+
+
+
+/**
+ * Result of recording a metric reading for today.
+ */
+data class MetricRecordOutcome (
+    var `contributionId`: kotlin.String
+    , 
+    var `metricValue`: kotlin.Double?
+    , 
+    var `metricDelta`: kotlin.Double?
+    , 
+    var `readyToBank`: kotlin.Boolean
+    , 
+    var `autoCompleted`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMetricRecordOutcome: FfiConverterRustBuffer<MetricRecordOutcome> {
+    override fun read(buf: ByteBuffer): MetricRecordOutcome {
+        return MetricRecordOutcome(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MetricRecordOutcome) = (
+            FfiConverterString.allocationSize(value.`contributionId`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricValue`) +
+            FfiConverterOptionalDouble.allocationSize(value.`metricDelta`) +
+            FfiConverterBoolean.allocationSize(value.`readyToBank`) +
+            FfiConverterBoolean.allocationSize(value.`autoCompleted`)
+    )
+
+    override fun write(value: MetricRecordOutcome, buf: ByteBuffer) {
+            FfiConverterString.write(value.`contributionId`, buf)
+            FfiConverterOptionalDouble.write(value.`metricValue`, buf)
+            FfiConverterOptionalDouble.write(value.`metricDelta`, buf)
+            FfiConverterBoolean.write(value.`readyToBank`, buf)
+            FfiConverterBoolean.write(value.`autoCompleted`, buf)
     }
 }
 
@@ -25019,6 +25626,17 @@ sealed class CoreException: kotlin.Exception() {
             get() = "detail=${ `detail` }"
     }
     
+    /**
+     * Invalid daily progress / metric input (`daily_progress.rs`).
+     */
+    class InvalidMetric(
+        
+        val `detail`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "detail=${ `detail` }"
+    }
+    
 
     
 
@@ -25100,6 +25718,9 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 FfiConverterUInt.read(buf),
                 )
             33 -> CoreException.GoogleCalendar(
+                FfiConverterString.read(buf),
+                )
+            34 -> CoreException.InvalidMetric(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -25256,6 +25877,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 4UL
                 + FfiConverterString.allocationSize(value.`detail`)
             )
+            is CoreException.InvalidMetric -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
         }
     }
 
@@ -25406,6 +26032,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             }
             is CoreException.GoogleCalendar -> {
                 buf.putInt(33)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is CoreException.InvalidMetric -> {
+                buf.putInt(34)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
@@ -26033,6 +26664,51 @@ public object FfiConverterTypeCoreThemePlatform: FfiConverterRustBuffer<CoreThem
     override fun allocationSize(value: CoreThemePlatform) = 4UL
 
     override fun write(value: CoreThemePlatform, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * How a daily's progress is framed and visualised.
+ */
+
+enum class DailyLens {
+    
+    /**
+     * Cumulative output: permanent bricks, lifetime sessions/time, and
+     * cumulative metrics (words, pages) toward targets.
+     */
+    BUILD,
+    /**
+     * Infinite-horizon equilibrium: decaying biological/habit signal with
+     * optional finite training blocks.
+     */
+    SUSTAIN;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDailyLens: FfiConverterRustBuffer<DailyLens> {
+    override fun read(buf: ByteBuffer) = try {
+        DailyLens.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: DailyLens) = 4UL
+
+    override fun write(value: DailyLens, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -30547,6 +31223,38 @@ public object FfiConverterOptionalTypeCoreThemeAppearance: FfiConverterRustBuffe
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDailyLens: FfiConverterRustBuffer<DailyLens?> {
+    override fun read(buf: ByteBuffer): DailyLens? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDailyLens.read(buf)
+    }
+
+    override fun allocationSize(value: DailyLens?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDailyLens.allocationSize(value)
+        }
+    }
+
+    override fun write(value: DailyLens?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDailyLens.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeOutlineDropPlan: FfiConverterRustBuffer<OutlineDropPlan?> {
     override fun read(buf: ByteBuffer): OutlineDropPlan? {
         if (buf.get().toInt() == 0) {
@@ -31809,6 +32517,34 @@ public object FfiConverterSequenceTypeCoreThemeSpecification: FfiConverterRustBu
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeCoreThemeSpecification.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeDailyProgressSnapshot: FfiConverterRustBuffer<List<DailyProgressSnapshot>> {
+    override fun read(buf: ByteBuffer): List<DailyProgressSnapshot> {
+        val len = buf.getInt()
+        return List<DailyProgressSnapshot>(len) {
+            FfiConverterTypeDailyProgressSnapshot.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<DailyProgressSnapshot>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeDailyProgressSnapshot.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<DailyProgressSnapshot>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeDailyProgressSnapshot.write(it, buf)
         }
     }
 }

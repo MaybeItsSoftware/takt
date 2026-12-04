@@ -809,6 +809,7 @@ const EVERY_SUBCOMMAND: &[&[&str]] = &[
     &["daily", "add", "x"],
     &["daily", "update", "d", "--title", "x"],
     &["daily", "tick", "d"],
+    &["daily", "metric", "d", "--delta", "5"],
     &["metadata"],
     &["ws", "tree"],
     &["ws", "shared"],
@@ -990,7 +991,7 @@ fn every_advertised_tool_is_actually_implemented() {
 }
 
 #[test]
-fn the_tool_surface_is_fifty_seven_uniquely_named_tools() {
+fn the_tool_surface_is_fifty_eight_uniquely_named_tools() {
     let definitions = tool_definitions();
     let mut names: Vec<&str> = definitions
         .iter()
@@ -1000,7 +1001,7 @@ fn the_tool_surface_is_fifty_seven_uniquely_named_tools() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), total, "duplicate tool name");
-    assert_eq!(total, 57);
+    assert_eq!(total, 58);
 
     for definition in &definitions {
         assert!(

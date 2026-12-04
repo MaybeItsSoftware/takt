@@ -92,32 +92,103 @@ fn daily_json(connection: &Connection, daily: &DailyRow, archived: bool) -> Resu
         "active_weekdays": weekdays_of(daily.active_weekdays_mask),
         "interval_days": daily.interval_days,
         "archived": archived,
+        "lens": daily.lens,
+        "half_life_hours": daily.half_life_hours,
+        "block_days": daily.block_days,
+        "block_target": daily.block_target,
+        "metric_unit": daily.metric_unit,
+        "metric_daily_target": daily.metric_daily_target,
+        "metric_weekly_target": daily.metric_weekly_target,
+        "metric_monthly_target": daily.metric_monthly_target,
+        "metric_goal": daily.metric_goal,
+        "metric_source": daily
+            .metric_source_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok()),
     }))
 }
 
+fn horizon_json(h: &takt_core::daily_progress::HorizonProgress) -> Value {
+    json!({
+        "sessions_done": h.sessions_done,
+        "sessions_scheduled": h.sessions_scheduled,
+        "seconds_logged": h.seconds_logged,
+        "metric_done": h.metric_done,
+        "metric_target": h.metric_target,
+    })
+}
+
 impl Workspace {
-    /// The live dailies in the app's order, with whether each shows today
-    /// and whether today is ticked.
+    /// The live dailies in the app's order, with whether each shows today,
+    /// whether today is ticked, and multi-horizon progress snapshots.
     pub fn dailies_snapshot(&self) -> Result<Value> {
         let connection = self.open()?;
         let now_ms = Utc::now().timestamp_millis();
         let zone = zone();
         let today =
             takt_core::rows::dailies_on(&connection, now_ms, &zone).map_err(map_core_error)?;
+        let all = takt_core::rows::all_dailies(&connection).map_err(map_core_error)?;
+        let ids: Vec<String> = all.iter().map(|d| d.id.clone()).collect();
+        let snapshots: std::collections::HashMap<String, _> =
+            takt_core::daily_progress::progress_for_dailies(&connection, &ids, now_ms, &zone)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| (s.daily_id.clone(), s))
+                .collect();
         let mut dailies = Vec::new();
-        for daily in takt_core::rows::all_dailies(&connection).map_err(map_core_error)? {
+        for daily in all {
             let shown = today.iter().find(|day| day.daily.id == daily.id);
             let done = shown
                 .and_then(|day| day.contribution.as_ref())
                 .is_some_and(|c| c.completed_at_ms.is_some());
-            dailies.push(json!({
+            let mut item = json!({
                 "id": daily.id,
                 "task_id": daily.task_id,
                 "title": title_of(&connection, &daily.task_id)?,
                 "schedule": schedule_label(&daily),
                 "due_today": shown.is_some(),
                 "done": done,
-            }));
+                "lens": daily.lens,
+            });
+            if let Some(snap) = snapshots.get(&daily.id)
+                && let Some(obj) = item.as_object_mut()
+            {
+                obj.insert("total_sessions".into(), json!(snap.total_sessions));
+                obj.insert("ready_to_bank".into(), json!(snap.ready_to_bank));
+                obj.insert("today".into(), horizon_json(&snap.today));
+                obj.insert("this_week".into(), horizon_json(&snap.this_week));
+                obj.insert("this_month".into(), horizon_json(&snap.this_month));
+                if let Some(unit) = &snap.metric_unit {
+                    obj.insert("metric_unit".into(), json!(unit));
+                }
+                if let Some(val) = snap.latest_metric_value {
+                    obj.insert("latest_metric_value".into(), json!(val));
+                }
+                if let Some(goal) = snap.metric_goal {
+                    obj.insert("metric_goal".into(), json!(goal));
+                }
+                if snap.lens == takt_core::daily_progress::DailyLens::Sustain {
+                    obj.insert(
+                        "signal_now".into(),
+                        json!((snap.signal_now * 100.0).round()),
+                    );
+                    obj.insert(
+                        "signal_if_done".into(),
+                        json!((snap.signal_if_done * 100.0).round()),
+                    );
+                    if let (Some(done), Some(target)) = (snap.block_done, snap.block_target) {
+                        obj.insert(
+                            "block".into(),
+                            json!({
+                                "done": done,
+                                "target": target,
+                                "days_left": snap.block_days_left,
+                            }),
+                        );
+                    }
+                }
+            }
+            dailies.push(item);
         }
         Ok(json!({
             "day": takt_core::dailies::day_key(now_ms, &zone),
@@ -169,6 +240,7 @@ impl Workspace {
 
     /// Renames a daily's task, reschedules it, or archives or restores it,
     /// as one undo step.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_daily(
         &self,
         daily_id: &str,
@@ -177,6 +249,7 @@ impl Workspace {
         archived: Option<bool>,
         interval_days: Option<i64>,
         position: Option<i64>,
+        progress: Option<&takt_core::daily_progress::DailyProgressConfig>,
     ) -> Result<Value> {
         self.journalled("Edit Daily", |tx, _now| {
             let now_ms = Utc::now().timestamp_millis();
@@ -230,8 +303,43 @@ impl Workspace {
                 takt_core::dailies::move_daily(tx, &daily.id, index, now_ms)
                     .map_err(map_core_error)?;
             }
+            if let Some(config) = progress {
+                takt_core::daily_progress::set_progress_config(tx, &daily.id, config, now_ms)
+                    .map_err(map_core_error)?;
+            }
             let (daily, archived) = any_daily(tx, daily_id)?;
             daily_json(tx, &daily, archived)
+        })
+    }
+
+    /// Records a cumulative or incremental metric reading for today (words,
+    /// pages, etc.), leaving ticking manual unless the daily opted into
+    /// `auto_complete`.
+    pub fn record_daily_metric(
+        &self,
+        daily_id: &str,
+        value: Option<f64>,
+        delta: Option<f64>,
+        note: Option<&str>,
+    ) -> Result<Value> {
+        self.journalled("Record Daily Metric", |tx, _now| {
+            let now_ms = Utc::now().timestamp_millis();
+            let zone = zone();
+            let daily = live_daily(tx, daily_id)?;
+            let outcome = takt_core::daily_progress::record_metric_reading(
+                tx, &daily.id, value, delta, note, now_ms, &zone,
+            )
+            .map_err(map_core_error)?;
+            Ok(json!({
+                "id": daily.id,
+                "title": title_of(tx, &daily.task_id)?,
+                "day": takt_core::dailies::day_key(now_ms, &zone),
+                "unit": daily.metric_unit,
+                "metric_value": outcome.metric_value,
+                "metric_delta": outcome.metric_delta,
+                "ready_to_bank": outcome.ready_to_bank,
+                "auto_completed": outcome.auto_completed,
+            }))
         })
     }
 

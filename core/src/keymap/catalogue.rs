@@ -79,19 +79,17 @@ fn go() -> Vec<Spec> {
             "goSearch",
             "Search every task",
             "Go",
-            &["cmd+f", "cmd+shift+f", "/"],
+            &["cmd+f", "cmd+shift+f"],
         )
-        .note("Titles and notes. ⇧⌘F is Zed's find in project"),
+        .note("Titles and notes, preferring the current list. ⇧⌘F is Zed's find in project"),
         c(
             "goCommandPalette",
             "Show the command palette",
             "Go",
-            &["cmd+shift+p", "cmd+k"],
+            &["/", "cmd+k"],
         )
         .also(Sidebar, &[":"])
-        .note(
-            "⇧⌘P as in Zed; ⌘K as it always was. : in the sidebar, as in Zed's vim project panel",
-        ),
+        .note("/ opens the palette; ⌘K works anywhere, including text fields. : in the sidebar"),
         c(
             "goKeyboardReference",
             "Show the keyboard reference",
@@ -196,7 +194,7 @@ fn task() -> Vec<Spec> {
                 c("taskTogglePlannedToday", "Plan for today, or take it off", "Task", &["ctrl+t"])
             .note("Puts it in the day you arrange by hand. On Today, plans an overdue or dated row"),
         c("taskStartFocus", "Start focus on the task", "Task", &["gf"])
-            .note("Or add it to the queue behind a running block"),
+            .note("Again stops it and logs the time; behind another block, queues it"),
         c("taskMove", "Move the task or list", "Task", &["mm", "cmd+shift+m"])
             .note("To any list, or under any task, with everything under it"),
         c("taskConvertToList", "Convert to a list, or back", "Task", &["cmd+shift+l"]),
@@ -900,9 +898,9 @@ fn motions() -> Vec<Spec> {
         // left of its own is gf, which queues behind a running block rather than
         // replacing it, and the arrows across, which open a task where it stands
         // to show its subtasks, as Checkvist does, and fold it again.
-        c("todayStart", "Start the task, or finish the running one", "Today", &["gf"])
+        c("todayStart", "Start the task, or stop the running one", "Today", &["gf"])
             .on(Today)
-            .note("Or add it to the queue behind a running block"),
+            .note("Again stops it and logs the time, leaving it open; behind another block, queues it"),
         c("motionTodayUnfold", "Show the subtasks, step into them, or go to the inspector", "Moving around", &["right", "l"])
             .on(Today)
             .motion()

@@ -1,6 +1,6 @@
 # Desktop keyboard shortcuts
 
-**The list of keys lives in the app, not here.** Press `Cmd+Shift+P` (or `Cmd+K`) for the command
+**The list of keys lives in the app, not here.** Press `/` (or `Cmd+K`) for the command
 palette, which shows every command the workspace has and the key that runs it,
 or `Cmd+/` for the same information grouped as a reference sheet. Both are
 rendered from `WorkspaceCommandCatalog` (`Sources/TaktCore/`), which reads
@@ -26,7 +26,7 @@ a task as Zed treats a line:
 
 | Zed | Key | In Takt |
 | --- | --- | --- |
-| Command palette | `Cmd+Shift+P` | The command palette (`Cmd+K` still works) |
+| Command palette | `/` | The command palette (`Cmd+K` works anywhere, text fields included) |
 | File finder | `Cmd+P` | Find or create a list |
 | Find in project | `Cmd+Shift+F` | Search every task (`Cmd+F` too) |
 | Toggle left dock | `Cmd+B` | Show or hide the sidebar |
