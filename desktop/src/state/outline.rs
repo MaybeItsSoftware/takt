@@ -772,7 +772,10 @@ impl App {
     /// list's visible root. Top-level rows are its children, so a new one is
     /// filed under it; filed above it, it would never be drawn.
     pub fn rows_root(&self, list_id: &str) -> Option<String> {
-        if let Scope::List { list_id: scoped, entered: Some(entered) } = &self.scope
+        if let Scope::List {
+            list_id: scoped,
+            entered: Some(entered),
+        } = &self.scope
             && scoped == list_id
         {
             return Some(entered.clone());

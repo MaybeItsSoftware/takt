@@ -303,45 +303,33 @@ impl Takt {
         // the list or folder you are in, so it reads as going there.
         let slot = self.app.new_item_slot();
         let rows = self.app.sidebar_rows.len() + usize::from(slot.is_some());
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(
-                uniform_list(
-                    "sidebar",
-                    rows,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        let slot = this.app.new_item_slot();
-                        range
-                            .map(|ix| match slot {
-                                Some((at, depth)) if ix == at => {
-                                    let placeholder = match &this.app.editing {
-                                        Some(Editing::NewFolder { .. }) => "New folder",
-                                        _ => "New list",
-                                    };
-                                    this.field_row(
-                                        t,
-                                        placeholder,
-                                        depth as f32 * SIDEBAR_INDENT,
-                                        true,
-                                    )
+        div().flex_1().min_h_0().flex().flex_col().child(
+            uniform_list(
+                "sidebar",
+                rows,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let slot = this.app.new_item_slot();
+                    range
+                        .map(|ix| match slot {
+                            Some((at, depth)) if ix == at => {
+                                let placeholder = match &this.app.editing {
+                                    Some(Editing::NewFolder { .. }) => "New folder",
+                                    _ => "New list",
+                                };
+                                this.field_row(t, placeholder, depth as f32 * SIDEBAR_INDENT, true)
                                     .into_any_element()
-                                }
-                                Some((at, _)) if ix > at => {
-                                    this.sidebar_row(ix - 1, active, t, cx)
-                                }
-                                _ => this.sidebar_row(ix, active, t, cx),
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(self.sidebar_scroll.clone())
-                .flex_1()
-                // The first row against the title bar, as Zed's project panel.
-                .pb_1(),
+                            }
+                            Some((at, _)) if ix > at => this.sidebar_row(ix - 1, active, t, cx),
+                            _ => this.sidebar_row(ix, active, t, cx),
+                        })
+                        .collect::<Vec<_>>()
+                }),
             )
+            .track_scroll(self.sidebar_scroll.clone())
+            .flex_1()
+            // The first row against the title bar, as Zed's project panel.
+            .pb_1(),
+        )
     }
 
     pub(super) fn sidebar_row(
@@ -1020,10 +1008,12 @@ impl Takt {
     /// A field in a board or matrix card, whose box grows: long text wraps
     /// onto more lines, as the card's title does once saved.
     pub(super) fn field_card(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
-        div()
-            .flex_1()
-            .min_w_0()
-            .child(wrapped_field(&self.field, placeholder, t, self.input_hook()))
+        div().flex_1().min_w_0().child(wrapped_field(
+            &self.field,
+            placeholder,
+            t,
+            self.input_hook(),
+        ))
     }
 
     /// The rules editor: the rules as lines, what they read as, and every
@@ -1085,7 +1075,12 @@ impl Takt {
                             .py_2()
                             .min_h(px(120.))
                             .font_family(MONO_FONT)
-                            .child(wrapped_field(&self.field, "show open", t, self.input_hook())),
+                            .child(wrapped_field(
+                                &self.field,
+                                "show open",
+                                t,
+                                self.input_hook(),
+                            )),
                     )
                     .child(
                         div()
@@ -1274,8 +1269,13 @@ impl Takt {
                                 t.border_variant
                             })
                             .child(if note_open {
-                                wrapped_field(&self.field, "A note for the task", t, self.input_hook())
-                                    .into_any_element()
+                                wrapped_field(
+                                    &self.field,
+                                    "A note for the task",
+                                    t,
+                                    self.input_hook(),
+                                )
+                                .into_any_element()
                             } else if prompt.note.is_empty() {
                                 div()
                                     .text_color(t.placeholder)
