@@ -3,7 +3,7 @@
 //! `App::commitment_key`'s, and the title row's are the text field's;
 //! everything here can be clicked too.
 
-use super::{Editing, MONO_FONT, TITLE_BAR_HEIGHT, Takt, Tokens, field_text};
+use super::{Editing, MONO_FONT, TITLE_BAR_HEIGHT, Takt, Tokens, field_line};
 use crate::keys::{Press, spell};
 use crate::state::commitment_form::{
     CommitmentField, CommitmentForm, DAY_SHORT, FormKey, PATTERNS, RepeatPattern,
@@ -149,7 +149,7 @@ impl Takt {
                 .border_1()
                 .border_color(t.accent)
                 .bg(t.background)
-                .child(field_text(
+                .child(field_line(
                     &self.field,
                     "What turns up in Today",
                     t,

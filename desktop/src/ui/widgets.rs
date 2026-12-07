@@ -101,6 +101,32 @@ pub(super) fn field_text<V: EntityInputHandler>(
         .into_any_element()
 }
 
+/// [`field_text`] for a one-line box: text longer than the box is clipped
+/// rather than spilling over its neighbours, and while the caret is at the
+/// end the end is shown, so you see what you type. The text is at least the
+/// box's width, so short text stays left-aligned.
+pub(super) fn field_line<V: EntityInputHandler>(
+    field: &TextField,
+    placeholder: &str,
+    t: Tokens,
+    hook: Option<InputHook<V>>,
+) -> AnyElement {
+    let at_end = field.cursor == field.text.len();
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .when(at_end, |d| d.justify_end())
+        .child(
+            div()
+                .flex_none()
+                .min_w_full()
+                .child(field_text(field, placeholder, t, hook)),
+        )
+        .into_any_element()
+}
+
 /// The field as lines that wrap at words, for a box narrower than its
 /// text: the notes editor, the agent's message. Each line is a child of the
 /// element that scrolls them, so the caret's line can be scrolled to.

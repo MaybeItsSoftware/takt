@@ -899,7 +899,8 @@ impl Takt {
                             .py_2()
                             .border_b_1()
                             .border_color(t.border_variant)
-                            .child(field_text(
+                            .flex()
+                            .child(field_line(
                                 &self.overlay.field,
                                 &placeholder,
                                 t,
@@ -1008,27 +1009,12 @@ impl Takt {
             .border_1()
             .border_color(t.accent)
             .bg(t.background)
-            .child(field_text(&self.field, placeholder, t, self.input_hook()))
+            .child(field_line(&self.field, placeholder, t, self.input_hook()))
     }
 
-    /// A one-line field in a row of fixed height. Text longer than the row
-    /// is clipped rather than spilling over its neighbours, and while the
-    /// caret is at the end the end is shown, so you see what you type. The
-    /// text is at least the row's width, so short text stays left-aligned.
+    /// A one-line field in a row of fixed height, clipped as [`field_line`].
     pub(super) fn field_inline(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
-        let at_end = self.field.cursor == self.field.text.len();
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .when(at_end, |d| d.justify_end())
-            .child(
-                div()
-                    .flex_none()
-                    .min_w_full()
-                    .child(field_text(&self.field, placeholder, t, self.input_hook())),
-            )
+        field_line(&self.field, placeholder, t, self.input_hook())
     }
 
     /// A field in a board or matrix card, whose box grows: long text wraps
@@ -1099,7 +1085,7 @@ impl Takt {
                             .py_2()
                             .min_h(px(120.))
                             .font_family(MONO_FONT)
-                            .child(field_text(&self.field, "show open", t, self.input_hook())),
+                            .child(wrapped_field(&self.field, "show open", t, self.input_hook())),
                     )
                     .child(
                         div()
@@ -1288,7 +1274,7 @@ impl Takt {
                                 t.border_variant
                             })
                             .child(if note_open {
-                                field_text(&self.field, "A note for the task", t, self.input_hook())
+                                wrapped_field(&self.field, "A note for the task", t, self.input_hook())
                                     .into_any_element()
                             } else if prompt.note.is_empty() {
                                 div()
