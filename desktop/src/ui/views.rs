@@ -999,7 +999,14 @@ impl Takt {
                     .text_size(px(11.))
                     .text_color(t.placeholder)
                     .hover(|d| d.text_color(t.text))
-                    .child(super::icons::icon(if open { "chevron-down" } else { "chevron-right" }, 11.))
+                    .child(super::icons::icon(
+                        if open {
+                            "chevron-down"
+                        } else {
+                            "chevron-right"
+                        },
+                        11.,
+                    ))
                     .child(format!("Hidden by conditions · {}", today.ruled_out.len()))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.app.toggle_ruled_out();

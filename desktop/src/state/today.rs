@@ -251,7 +251,8 @@ pub fn compute(
             })
         })
         .collect();
-    let ruled_out = ruled_out_by_conditions(&core, &workspace_id, &next.blocked, &daily_by_task, &shown)?;
+    let ruled_out =
+        ruled_out_by_conditions(&core, &workspace_id, &next.blocked, &daily_by_task, &shown)?;
     Ok(Today {
         day,
         dailies,
@@ -559,9 +560,10 @@ impl App {
     pub fn toggle_ruled_out(&mut self) {
         self.today.show_ruled_out = !self.today.show_ruled_out;
         let hidden = !self.today.show_ruled_out
-            && self.selected_task.as_deref().is_some_and(|id| {
-                self.today.ruled_out.iter().any(|row| row.task.id == id)
-            });
+            && self
+                .selected_task
+                .as_deref()
+                .is_some_and(|id| self.today.ruled_out.iter().any(|row| row.task.id == id));
         if hidden {
             self.selected_task = self.today.rows().next().map(|row| row.task.id.clone());
         }

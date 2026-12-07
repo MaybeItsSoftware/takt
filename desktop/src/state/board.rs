@@ -432,7 +432,9 @@ impl App {
             CardPlace::Column(column) => selected
                 .and_then(|task| self.card_in_column(&task.id, column))
                 .and_then(|id| self.task(&id).cloned())
-                .filter(|card| card.parent_task_id == self.rows_root(&list_id) && card.list_id == list_id)
+                .filter(|card| {
+                    card.parent_task_id == self.rows_root(&list_id) && card.list_id == list_id
+                })
                 .map(|card| card.id),
             CardPlace::Quadrant(_) => None,
         };

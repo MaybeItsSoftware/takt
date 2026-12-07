@@ -278,6 +278,11 @@ impl Takt {
                         this.app.expire_lingering();
                     }
                     this.app.tick_reminders();
+                    // Start the day, place habits, make due follow-ups.
+                    if this.app.tick_engines() {
+                        this.rank_today(cx);
+                        cx.notify();
+                    }
                     // A session ended or begun anywhere (a click, the CLI,
                     // another device) shows or puts away the pill.
                     this.sync_pill(cx);
@@ -1656,7 +1661,8 @@ impl Takt {
         }
         if let Some((at, _)) = self.app.new_item_slot() {
             // The new list's name field, wherever it opened.
-            self.sidebar_scroll.scroll_to_item(at, ScrollStrategy::Center);
+            self.sidebar_scroll
+                .scroll_to_item(at, ScrollStrategy::Center);
         } else if let Some(index) = self
             .app
             .sidebar_cursor_row()

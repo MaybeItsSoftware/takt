@@ -23,6 +23,7 @@ pub mod date_edit;
 pub mod details;
 pub mod docks;
 pub mod drag;
+pub mod engines;
 pub mod focus;
 pub mod focus_prompt;
 pub mod forms;
@@ -360,6 +361,9 @@ pub struct App {
     pub message: Option<String>,
     /// The `data_version` last read, to tell another process's write.
     pub seen_version: i64,
+    /// When the background passes last ran (`engines.rs`), so the
+    /// one-second poll runs them every thirty seconds.
+    pub engines_ran_ms: i64,
 }
 
 impl App {
@@ -496,6 +500,7 @@ impl App {
             sidebar_peek: false,
             message: None,
             seen_version,
+            engines_ran_ms: 0,
             prefs,
         }
     }
