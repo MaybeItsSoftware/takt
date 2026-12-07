@@ -696,8 +696,11 @@ impl App {
             self.message = Some("Make a list first.".into());
             return;
         };
+        // The task the list's rows hang from: the one you have entered, else
+        // the list's visible root. A task added to an empty list goes under
+        // it, or it would be filed above the root and never drawn.
         let entered = match &self.scope {
-            Scope::List { entered, .. } => entered.clone(),
+            Scope::List { list_id, .. } => self.rows_root(list_id),
             _ => None,
         };
         let (parent_id, after) = match (placement, selected) {
@@ -763,6 +766,19 @@ impl App {
             parent_id,
             after,
         });
+    }
+
+    /// The task a list's rows hang from as drawn: the one entered, else the
+    /// list's visible root. Top-level rows are its children, so a new one is
+    /// filed under it; filed above it, it would never be drawn.
+    pub fn rows_root(&self, list_id: &str) -> Option<String> {
+        if let Scope::List { list_id: scoped, entered: Some(entered) } = &self.scope
+            && scoped == list_id
+        {
+            return Some(entered.clone());
+        }
+        self.list(list_id)
+            .and_then(|list| list.visible_root_task_id.clone())
     }
 
     /// Puts a task made in Today on today's plan, so it is drawn where it

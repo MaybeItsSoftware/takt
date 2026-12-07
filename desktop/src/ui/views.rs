@@ -280,7 +280,11 @@ impl Takt {
             })
             .children(board.columns.iter().enumerate().map(|(column_ix, column)| {
                 let cards = board.cards.get(column_ix).cloned().unwrap_or_default();
-                let focused = column_ix == board.column && active;
+                // The column the keys act on: tinted, with a stronger rule,
+                // so it shows even with no cards in it. Dimmer while the
+                // keys are elsewhere, so you can still see where you were.
+                let current = column_ix == board.column;
+                let focused = current && active;
                 let renaming = matches!(
                     &self.app.editing,
                     Some(Editing::ColumnName(ColumnName::Rename(id))) if *id == column.id
@@ -301,9 +305,15 @@ impl Takt {
                     .flex()
                     .flex_col()
                     .rounded(px(6.))
-                    .bg(t.surface)
+                    .bg(if current { t.selected } else { t.surface })
+                    .border_color(if focused {
+                        t.focus
+                    } else if current {
+                        t.border
+                    } else {
+                        t.border_variant
+                    })
                     .border_1()
-                    .border_color(if focused { t.focus } else { t.border_variant })
                     .child(
                         div()
                             .px_2()
@@ -316,7 +326,7 @@ impl Takt {
                                 self.field_inline(t, "Column name").into_any_element()
                             } else {
                                 div()
-                                    .text_color(t.muted)
+                                    .text_color(if current { t.text } else { t.muted })
                                     .child(if ruled {
                                         format!("{} ⚙", column.title)
                                     } else {
@@ -374,6 +384,16 @@ impl Takt {
                                         });
                                         if self.drafting(place) && !below {
                                             drawn.push(self.draft_card(t));
+                                        }
+                                        if drawn.is_empty() && focused {
+                                            drawn.push(
+                                                div()
+                                                    .p_2()
+                                                    .text_size(px(12.))
+                                                    .text_color(t.placeholder)
+                                                    .child("Empty. Press Enter to add a card.")
+                                                    .into_any_element(),
+                                            );
                                         }
                                         drawn
                                     }),
@@ -449,7 +469,7 @@ impl Takt {
             .border_color(t.accent)
             .flex()
             .items_center()
-            .child(self.field_inline(t, "New subtask"))
+            .child(self.field_card(t, "New subtask"))
             .into_any_element()
     }
 
@@ -475,7 +495,7 @@ impl Takt {
             .border_color(t.accent)
             .flex()
             .items_center()
-            .child(self.field_inline(t, "New card"))
+            .child(self.field_card(t, "New card"))
             .into_any_element()
     }
 
@@ -594,7 +614,7 @@ impl Takt {
                     )
                     .when(marked, |d| d.child(check(task, t)))
                     .child(if editing {
-                        self.field_inline(t, "Task").into_any_element()
+                        self.field_card(t, "Task").into_any_element()
                     } else {
                         title_greyed(task, self.app.is_greyed(&task.id), t).into_any_element()
                     })
@@ -869,6 +889,7 @@ impl Takt {
             && today.banked_today.is_empty()
             && today.later.is_empty()
             && today.ladder.is_empty()
+            && today.ruled_out.is_empty()
             && draft.is_none()
         {
             return self.empty(t, "Nothing planned or due today.");
@@ -962,11 +983,36 @@ impl Takt {
                 index += 1;
             }
         }
-        if today.blocked_count > 0 {
+        if !today.ruled_out.is_empty() {
+            // Folded by default: open it to work one where you are anyway.
+            let open = today.show_ruled_out;
             rows.push(
-                section(format!("{} ruled out by conditions", today.blocked_count))
+                div()
+                    .id("ruled-out")
+                    .px_3()
+                    .pt_3()
+                    .pb_1()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(t.placeholder)
+                    .hover(|d| d.text_color(t.text))
+                    .child(super::icons::icon(if open { "chevron-down" } else { "chevron-right" }, 11.))
+                    .child(format!("Hidden by conditions · {}", today.ruled_out.len()))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.app.toggle_ruled_out();
+                        cx.notify();
+                    }))
                     .into_any_element(),
             );
+            if open {
+                for row in &today.ruled_out {
+                    rows.push(self.day_row(index, row, t, cx));
+                    index += 1;
+                }
+            }
         }
         div()
             .id("today")

@@ -49,7 +49,14 @@ pub struct Today {
     /// ranked again, so a start arriving or midnight passing shows.
     pub ranked_minute: i64,
     pub ladder_count: u64,
-    pub blocked_count: usize,
+
+    /// Tasks a condition rules out where you are (not dailies, which wait in
+    /// Later), each saying what it needs. Folded away under a heading
+    /// unless `show_ruled_out`, so you can open them and work one anyway.
+    pub ruled_out: Vec<DayRow>,
+    /// Whether the ruled-out tasks are drawn, and walked by the keys. Kept
+    /// when the day is ranked again.
+    pub show_ruled_out: bool,
 }
 
 /// One daily already ticked today, shown in the compact "Banked today" strip.
@@ -101,6 +108,7 @@ impl Today {
             &mut self.dailies,
             &mut self.later,
             &mut self.ladder,
+            &mut self.ruled_out,
         ] {
             section.retain(|row| row.task.status == "open" || !ids.contains(&row.task.id));
         }
@@ -113,6 +121,7 @@ impl Today {
             .chain(self.dailies.iter())
             .chain(self.later.iter())
             .chain(self.ladder.iter())
+            .chain(self.ruled_out.iter().filter(|_| self.show_ruled_out))
     }
 }
 
@@ -242,6 +251,7 @@ pub fn compute(
             })
         })
         .collect();
+    let ruled_out = ruled_out_by_conditions(&core, &workspace_id, &next.blocked, &daily_by_task, &shown)?;
     Ok(Today {
         day,
         dailies,
@@ -251,7 +261,8 @@ pub fn compute(
         banked_today,
         ranked_minute: now / 60_000,
         ladder_count: next.ranked_count,
-        blocked_count: next.blocked.len(),
+        ruled_out,
+        show_ruled_out: false,
     })
 }
 
@@ -336,6 +347,56 @@ fn waiting_on_conditions(
     Ok(groups
         .into_iter()
         .map(|(task, groups)| (task.to_string(), needs_label(groups, &names)))
+        .collect())
+}
+
+/// The tasks, not dailies, that a condition rules out where you are, in the
+/// ranking's order, each explained by what it needs.
+fn ruled_out_by_conditions(
+    core: &CoreWorkspace,
+    workspace_id: &str,
+    blocked: &[takt_core::ranking::Blocked],
+    dailies: &HashMap<String, DailyToday>,
+    shown: &HashSet<String>,
+) -> Result<Vec<DayRow>, String> {
+    let wanted: Vec<(&str, &Vec<Vec<String>>)> = blocked
+        .iter()
+        .filter(|entry| {
+            !dailies.contains_key(&entry.candidate.id) && !shown.contains(&entry.candidate.id)
+        })
+        .filter_map(|entry| {
+            entry.reasons.iter().find_map(|reason| match reason {
+                takt_core::focus::Unavailable::MissingConditions { groups } => {
+                    Some((entry.candidate.id.as_str(), groups))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names: HashMap<String, String> = core
+        .conditions(workspace_id.to_string())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|condition| (condition.id, condition.name))
+        .collect();
+    let mut tasks: HashMap<String, TaskRow> = core
+        .tasks_by_id(wanted.iter().map(|(id, _)| id.to_string()).collect())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|task| (task.id.clone(), task))
+        .collect();
+    Ok(wanted
+        .into_iter()
+        .filter_map(|(id, groups)| {
+            Some(DayRow {
+                task: tasks.remove(id)?,
+                reason: "conditions".into(),
+                explanation: Some(needs_label(groups, &names)),
+            })
+        })
         .collect())
 }
 
@@ -460,6 +521,7 @@ impl App {
                 // stays drawn where it was until its seconds are up, so its
                 // celebration plays and a slip can be undone.
                 today.keep_lingering(&self.today, &self.lingering);
+                today.show_ruled_out = self.today.show_ruled_out;
                 let keep = self
                     .selected_task
                     .as_deref()
@@ -490,6 +552,22 @@ impl App {
         self.today.ranked_minute = minute;
         self.reload_today();
         true
+    }
+
+    /// Opens or folds Today's tasks ruled out by conditions. Folding them
+    /// away with one selected moves the selection to the day's first row.
+    pub fn toggle_ruled_out(&mut self) {
+        self.today.show_ruled_out = !self.today.show_ruled_out;
+        let hidden = !self.today.show_ruled_out
+            && self.selected_task.as_deref().is_some_and(|id| {
+                self.today.ruled_out.iter().any(|row| row.task.id == id)
+            });
+        if hidden {
+            self.selected_task = self.today.rows().next().map(|row| row.task.id.clone());
+        }
+        if self.scope == super::Scope::Today {
+            self.reload_rows();
+        }
     }
 
     /// The rows Today draws, in order: what the keys move through there.

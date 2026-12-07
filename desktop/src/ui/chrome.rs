@@ -299,26 +299,41 @@ impl Takt {
 
     pub(super) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.app.region == Region::Sidebar;
-        let new_item = match &self.app.editing {
-            Some(Editing::NewList { .. }) => Some("New list"),
-            Some(Editing::NewFolder { .. }) => Some("New folder"),
-            _ => None,
-        };
+        // A new list or folder is named in a row of its own, opened under
+        // the list or folder you are in, so it reads as going there.
+        let slot = self.app.new_item_slot();
+        let rows = self.app.sidebar_rows.len() + usize::from(slot.is_some());
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .when_some(new_item, |d, placeholder| {
-                d.child(self.field_row(t, placeholder, 0., true))
-            })
             .child(
                 uniform_list(
                     "sidebar",
-                    self.app.sidebar_rows.len(),
+                    rows,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let slot = this.app.new_item_slot();
                         range
-                            .map(|ix| this.sidebar_row(ix, active, t, cx))
+                            .map(|ix| match slot {
+                                Some((at, depth)) if ix == at => {
+                                    let placeholder = match &this.app.editing {
+                                        Some(Editing::NewFolder { .. }) => "New folder",
+                                        _ => "New list",
+                                    };
+                                    this.field_row(
+                                        t,
+                                        placeholder,
+                                        depth as f32 * SIDEBAR_INDENT,
+                                        true,
+                                    )
+                                    .into_any_element()
+                                }
+                                Some((at, _)) if ix > at => {
+                                    this.sidebar_row(ix - 1, active, t, cx)
+                                }
+                                _ => this.sidebar_row(ix, active, t, cx),
+                            })
                             .collect::<Vec<_>>()
                     }),
                 )
@@ -996,11 +1011,33 @@ impl Takt {
             .child(field_text(&self.field, placeholder, t, self.input_hook()))
     }
 
+    /// A one-line field in a row of fixed height. Text longer than the row
+    /// is clipped rather than spilling over its neighbours, and while the
+    /// caret is at the end the end is shown, so you see what you type. The
+    /// text is at least the row's width, so short text stays left-aligned.
     pub(super) fn field_inline(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
+        let at_end = self.field.cursor == self.field.text.len();
         div()
             .flex_1()
             .min_w_0()
-            .child(field_text(&self.field, placeholder, t, self.input_hook()))
+            .overflow_hidden()
+            .flex()
+            .when(at_end, |d| d.justify_end())
+            .child(
+                div()
+                    .flex_none()
+                    .min_w_full()
+                    .child(field_text(&self.field, placeholder, t, self.input_hook())),
+            )
+    }
+
+    /// A field in a board or matrix card, whose box grows: long text wraps
+    /// onto more lines, as the card's title does once saved.
+    pub(super) fn field_card(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(wrapped_field(&self.field, placeholder, t, self.input_hook()))
     }
 
     /// The rules editor: the rules as lines, what they read as, and every

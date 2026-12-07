@@ -432,7 +432,7 @@ impl App {
             CardPlace::Column(column) => selected
                 .and_then(|task| self.card_in_column(&task.id, column))
                 .and_then(|id| self.task(&id).cloned())
-                .filter(|card| card.parent_task_id.is_none() && card.list_id == list_id)
+                .filter(|card| card.parent_task_id == self.rows_root(&list_id) && card.list_id == list_id)
                 .map(|card| card.id),
             CardPlace::Quadrant(_) => None,
         };
@@ -475,7 +475,7 @@ impl App {
         }
         let new = match self.new_task_from(title, &list_id) {
             Ok(new) => takt_core::tasks::NewTask {
-                parent_task_id: None,
+                parent_task_id: self.rows_root(&list_id),
                 at_top: false,
                 adjacent_task_id: after,
                 ..new
