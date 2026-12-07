@@ -72,6 +72,7 @@ workspace's uppercase UUIDs, not Checkvist's integers:
 | `workspace_task_move` | Reparent (subtree follows, across lists too) and/or reorder by 1-based position | write |
 | `workspace_task_to_list` | Promote a task to a standalone list, optionally in a folder, keeping its subtasks | write |
 | `workspace_task_delete` | Delete a task and its subtree | write |
+| `workspace_task_delete_many` | Delete several tasks (each with its subtree) as one undo step; `dry_run` previews | write |
 | `workspace_task_blocker_add` | Make `task_id` wait on `blocked_by_task_id` (any list) until it is done; a cycle is refused | write |
 | `workspace_task_blocker_remove` | Stop `task_id` waiting on `blocked_by_task_id` | write |
 | `workspace_task_commit` | Commit to `task_id` on a `rule` (`daily` by default): a subtask carrying a habit, in Today on its days until the task is done; `title` defaults to "Work on …", `stacks_missed` keeps a missed day owed | write |
@@ -272,7 +273,7 @@ python3 scripts/mcp_smoke_check.py   # needs a Debug app build
 ```
 
 It drives both spellings above and checks they answer `initialize` and expose
-the same 58 tools — in particular that an old-style invocation, with
+the same 59 tools — in particular that an old-style invocation, with
 credentials in `env`, still reaches a working server. It reads no real data and
 needs no Checkvist credentials.
 

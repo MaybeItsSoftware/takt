@@ -471,6 +471,7 @@ fn tool_title(name: &str) -> Option<&'static str> {
         "workspace_task_move" => "Move a task",
         "workspace_task_to_list" => "Turn a task into a list",
         "workspace_task_delete" => "Delete a task",
+        "workspace_task_delete_many" => "Delete several tasks",
         "workspace_task_dependencies" => "Read a task's blockers",
         "workspace_task_blocker_add" => "Add a blocker",
         "workspace_task_blocker_remove" => "Remove a blocker",
@@ -1048,6 +1049,29 @@ fn workspace_tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": { "task_id": id("From workspace_tasks.") },
                 "required": ["task_id"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "workspace_task_delete_many",
+            "description": "Delete several local tasks, each with its whole subtree, as one step on Takt's Undo menu. Ids that name no task are reported in not_found and the rest still go; a task already removed with one earlier in the batch is reported in already_deleted_with. With dry_run nothing changes and the answer says what would be deleted. At most 200 ids per call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task_ids": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "description": "From workspace_tasks.",
+                    },
+                    "dry_run": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Report what would be deleted, subtasks included, without deleting.",
+                    },
+                },
+                "required": ["task_ids"],
                 "additionalProperties": false,
             },
         }),

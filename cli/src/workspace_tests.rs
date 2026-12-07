@@ -1042,6 +1042,82 @@ fn deleting_takes_the_subtree_by_cascade() {
 // -- the undo journal ---------------------------------------------------------
 
 #[test]
+fn deleting_many_is_one_undo_step_and_reports_what_it_skipped() {
+    let fixture = Fixture::new();
+    let parent = fixture.add(PROJECTS, "Parent", None);
+    let child = fixture.add(PROJECTS, "Child", Some(&parent));
+    let other = fixture.add(PROJECTS, "Other", None);
+    let keep = fixture.add(PROJECTS, "Keep", None);
+
+    let result = fixture.call(
+        "workspace_task_delete_many",
+        json!({ "task_ids": [parent, child, "NOPE", other, other] }),
+    );
+    let deleted: Vec<&str> = result["deleted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| task["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(deleted, vec![parent.as_str(), other.as_str()]);
+    assert_eq!(result["deleted"][0]["subtasks_deleted"], json!(1));
+    assert_eq!(result["not_found"], json!(["NOPE"]));
+    assert_eq!(
+        result["already_deleted_with"],
+        json!([{ "id": child, "with": parent }])
+    );
+    let left: i64 = fixture.scalar("SELECT COUNT(*) FROM tasks WHERE listId = ?1", PROJECTS);
+    assert_eq!(left, 1);
+    let still: i64 = fixture.scalar("SELECT COUNT(*) FROM tasks WHERE id = ?1", &keep);
+    assert_eq!(still, 1);
+
+    let steps: Vec<String> = fixture
+        .journal()
+        .into_iter()
+        .map(|(label, _)| label)
+        .filter(|label| label.starts_with("MCP: Delete"))
+        .collect();
+    assert_eq!(steps, vec!["MCP: Delete 4 Tasks".to_string()]);
+}
+
+#[test]
+fn a_dry_run_delete_changes_nothing() {
+    let fixture = Fixture::new();
+    let parent = fixture.add(PROJECTS, "Parent", None);
+    fixture.add(PROJECTS, "Child", Some(&parent));
+    let before = fixture.journal().len();
+
+    let result = fixture.call(
+        "workspace_task_delete_many",
+        json!({ "task_ids": [parent], "dry_run": true }),
+    );
+    assert_eq!(result["dry_run"], json!(true));
+    assert_eq!(result["deleted"][0]["title"], json!("Parent"));
+    assert_eq!(result["deleted"][0]["subtasks_deleted"], json!(1));
+    let left: i64 = fixture.scalar("SELECT COUNT(*) FROM tasks WHERE listId = ?1", PROJECTS);
+    assert_eq!(left, 2);
+    assert_eq!(fixture.journal().len(), before, "no undo step for a dry run");
+}
+
+#[test]
+fn deleting_many_refuses_an_empty_or_oversized_batch() {
+    let fixture = Fixture::new();
+    assert!(
+        fixture
+            .try_call("workspace_task_delete_many", json!({ "task_ids": [] }))
+            .is_err()
+    );
+    let ids: Vec<String> = (0..=crate::workspace_tasks::MAX_BATCH_DELETE)
+        .map(|n| format!("T{n}"))
+        .collect();
+    assert!(
+        fixture
+            .try_call("workspace_task_delete_many", json!({ "task_ids": ids }))
+            .is_err()
+    );
+}
+
+#[test]
 fn each_write_is_one_labelled_undo_step() {
     let fixture = Fixture::new();
     let id = fixture.call(
@@ -1869,6 +1945,8 @@ fn the_ws_subcommands_resolve_to_the_workspace_tools() {
             "workspace_task_move",
         ),
         (&["ws", "rm", "T"][..], "workspace_task_delete"),
+        (&["ws", "rm", "T", "U"][..], "workspace_task_delete_many"),
+        (&["ws", "rm", "--dry-run", "T"][..], "workspace_task_delete_many"),
         (&["ws", "deps", "T"][..], "workspace_task_dependencies"),
         (&["ws", "new-folder", "F"][..], "workspace_folder_create"),
         (&["ws", "new-list", "L"][..], "workspace_list_create"),

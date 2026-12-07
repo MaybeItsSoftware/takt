@@ -549,6 +549,25 @@ impl Tools {
                 ))
             }
 
+            "workspace_task_delete_many" => {
+                let task_ids = as_string_list(arguments.get("task_ids"))?
+                    .ok_or_else(|| ToolError::new("Missing required argument: task_ids"))?;
+                let dry_run = as_bool(arguments.get("dry_run"), false)?;
+                let payload = self.workspace.delete_tasks(&task_ids, dry_run)?;
+                let count = payload["deleted"].as_array().map_or(0, Vec::len);
+                let missing = payload["not_found"].as_array().map_or(0, Vec::len);
+                let noun = if count == 1 { "task" } else { "tasks" };
+                let mut title = if dry_run {
+                    format!("Would delete {count} {noun} (nothing changed)")
+                } else {
+                    format!("Deleted {count} {noun}")
+                };
+                if missing > 0 {
+                    title.push_str(&format!(", {missing} not found"));
+                }
+                Ok(outcome(title, payload))
+            }
+
             "workspace_task_dependencies" => {
                 let task_id = required_string(arguments, "task_id")?;
                 let payload = self.workspace.task_dependencies(&task_id)?;

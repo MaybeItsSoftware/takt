@@ -22,7 +22,7 @@
 //! `App`.
 
 use super::Takt;
-use super::widgets::{field_text, key_hint, primary_fading, secondary_fading};
+use super::widgets::{field_line, key_hint, primary_fading, secondary_fading};
 use crate::keys::{Press, spell};
 use crate::platform::window_move;
 use crate::state::App;
@@ -1259,7 +1259,8 @@ impl Render for FocusPanel {
                                 .rounded(px(4.))
                                 .border_1()
                                 .border_color(t.border_variant)
-                                .child(field_text(field, "Find a list\u{2026}", t, hook.clone())),
+                                .flex()
+                                .child(field_line(field, "Find a list\u{2026}", t, hook.clone())),
                         )
                         .child(
                             div()
@@ -1446,7 +1447,7 @@ impl Render for FocusPanel {
                                                 .child(name),
                                         )
                                     })
-                                    .child(div().flex_1().min_w_0().child(field_text(
+                                    .child(div().flex_1().min_w_0().flex().child(field_line(
                                         field,
                                         &placeholder,
                                         t,

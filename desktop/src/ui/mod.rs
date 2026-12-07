@@ -1654,7 +1654,10 @@ impl Takt {
                 handle.scroll_to_item(card);
             }
         }
-        if let Some(index) = self
+        if let Some((at, _)) = self.app.new_item_slot() {
+            // The new list's name field, wherever it opened.
+            self.sidebar_scroll.scroll_to_item(at, ScrollStrategy::Center);
+        } else if let Some(index) = self
             .app
             .sidebar_cursor_row()
             .and_then(|row| self.app.sidebar_rows.iter().position(|r| r.id == row.id))
