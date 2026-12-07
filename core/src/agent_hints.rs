@@ -111,7 +111,7 @@ fn build(tool: &str, input: &Map<String, Value>, hint: &mut Hint) -> Option<()> 
         "task_invalidate" => {
             hint.key("taskInvalidate");
         }
-        "task_delete" | "workspace_task_delete" => {
+        "task_delete" | "workspace_task_delete" | "workspace_task_delete_many" => {
             hint.key("taskDelete");
         }
         "list_create" | "workspace_list_create" => {

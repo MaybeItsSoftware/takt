@@ -599,8 +599,14 @@ pub enum WsCommand {
         #[arg(long, conflicts_with_all = ["conditions", "nothing"])]
         off: bool,
     },
-    /// Delete a task and its subtree.
-    Rm { task_id: String },
+    /// Delete tasks, each with its subtree. Several ids are one undo step.
+    Rm {
+        #[arg(required = true, num_args = 1.., value_name = "TASK_ID")]
+        task_ids: Vec<String>,
+        /// Say what would be deleted without deleting.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Filter lists — Today, Everything and your own — with their rules.
     Filters,
     /// The tasks a filter list shows, by id or name.
@@ -1433,9 +1439,17 @@ fn resolve_workspace(
             }
             "workspace_day_start_set"
         }
-        WsCommand::Rm { task_id } => {
-            arguments.insert("task_id".into(), json!(task_id));
-            "workspace_task_delete"
+        WsCommand::Rm { task_ids, dry_run } => {
+            if let ([task_id], false) = (task_ids.as_slice(), *dry_run) {
+                arguments.insert("task_id".into(), json!(task_id));
+                "workspace_task_delete"
+            } else {
+                arguments.insert("task_ids".into(), json!(task_ids));
+                if *dry_run {
+                    arguments.insert("dry_run".into(), json!(true));
+                }
+                "workspace_task_delete_many"
+            }
         }
         WsCommand::NewFolder { name, parent } => {
             arguments.insert("name".into(), json!(name.join(" ")));

@@ -111,6 +111,7 @@ public struct AgentToolSummary: Equatable, Sendable {
     "workspace_task_move": "Move a task",
     "workspace_task_to_list": "Turn a task into its own list",
     "workspace_task_delete": "Delete a task and everything under it",
+    "workspace_task_delete_many": "Delete several tasks and everything under them",
     "workspace_folder_create": "Create a folder",
     "workspace_list_create": "Create a list",
     "workspace_list_move": "Move a list",
@@ -132,7 +133,9 @@ public struct AgentToolSummary: Equatable, Sendable {
     "agent_instructions_set": "Save standing instructions for the agent",
   ]
 
-  private static let destructiveTools: Set<String> = ["workspace_task_delete", "task_delete"]
+  private static let destructiveTools: Set<String> = [
+    "workspace_task_delete", "workspace_task_delete_many", "task_delete",
+  ]
 
   /// Keys that say which thing a call is about rather than what it changes.
   private static let subjectKeys: Set<String> = ["task_id", "daily_id"]

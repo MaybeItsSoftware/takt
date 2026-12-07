@@ -58,6 +58,7 @@ pub const WRITE_TOOLS: &[&str] = &[
     "workspace_task_move",
     "workspace_task_to_list",
     "workspace_task_delete",
+    "workspace_task_delete_many",
     "workspace_task_blocker_add",
     "workspace_task_blocker_remove",
     "workspace_task_commit",
