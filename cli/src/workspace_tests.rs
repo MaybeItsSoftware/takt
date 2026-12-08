@@ -1096,7 +1096,11 @@ fn a_dry_run_delete_changes_nothing() {
     assert_eq!(result["deleted"][0]["subtasks_deleted"], json!(1));
     let left: i64 = fixture.scalar("SELECT COUNT(*) FROM tasks WHERE listId = ?1", PROJECTS);
     assert_eq!(left, 2);
-    assert_eq!(fixture.journal().len(), before, "no undo step for a dry run");
+    assert_eq!(
+        fixture.journal().len(),
+        before,
+        "no undo step for a dry run"
+    );
 }
 
 #[test]
@@ -1946,7 +1950,10 @@ fn the_ws_subcommands_resolve_to_the_workspace_tools() {
         ),
         (&["ws", "rm", "T"][..], "workspace_task_delete"),
         (&["ws", "rm", "T", "U"][..], "workspace_task_delete_many"),
-        (&["ws", "rm", "--dry-run", "T"][..], "workspace_task_delete_many"),
+        (
+            &["ws", "rm", "--dry-run", "T"][..],
+            "workspace_task_delete_many",
+        ),
         (&["ws", "deps", "T"][..], "workspace_task_dependencies"),
         (&["ws", "new-folder", "F"][..], "workspace_folder_create"),
         (&["ws", "new-list", "L"][..], "workspace_list_create"),
@@ -2885,4 +2892,50 @@ fn a_task_done_three_times_completes_on_the_third_and_shows_its_count() {
         )
         .unwrap_err();
     assert!(error.contains("times must be"), "{error}");
+}
+
+#[test]
+fn an_automation_is_created_listed_turned_off_and_deleted_each_as_one_step() {
+    let fixture = Fixture::new();
+    let task = fixture.add(INBOX, "Write USTM for 10 minutes", None);
+    let steps = fixture.journal().len();
+    let created = fixture.call(
+        "automation_create",
+        json!({
+            "name": "USTM to 45 minutes",
+            "when": { "at": "2099-12-16T00:00" },
+            "then": [{ "task_update": { "task": task, "title": "Write USTM for 45 minutes" } }],
+        }),
+    );
+    let id = created["id"].as_str().expect("id").to_string();
+    assert_eq!(created["mode"], json!("once"));
+    assert_eq!(created["next_at"], json!("2099-12-16T00:00"));
+    assert_eq!(created["enabled"], json!(true));
+    assert_eq!(fixture.journal().len(), steps + 1);
+
+    let listed = fixture.call("automation_list", json!({}));
+    assert_eq!(listed["count"], json!(1));
+
+    let off = fixture.call(
+        "automation_update",
+        json!({ "automation_id": id, "enabled": false }),
+    );
+    assert_eq!(off["enabled"], json!(false));
+    assert_eq!(off["next_at"], json!(null));
+
+    let refused = fixture
+        .try_call(
+            "automation_create",
+            json!({ "name": "x", "when": { "at": "2099-01-01" },
+                    "then": [{ "task_update": { "task": "nope", "title": "y" } }] }),
+        )
+        .unwrap_err();
+    assert_eq!(refused, "No task with id nope.");
+
+    fixture.call("automation_delete", json!({ "automation_id": id }));
+    assert_eq!(
+        fixture.call("automation_list", json!({}))["count"],
+        json!(0)
+    );
+    assert_eq!(fixture.journal().len(), steps + 3);
 }

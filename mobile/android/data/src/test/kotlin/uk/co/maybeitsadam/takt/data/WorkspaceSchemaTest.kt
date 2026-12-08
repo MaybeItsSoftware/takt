@@ -61,7 +61,7 @@ class WorkspaceSchemaTest {
             assertTrue("missing: ${expected - present}", present.containsAll(expected))
 
             val migrations = workspace.database.read { it.strings("SELECT identifier FROM grdb_migrations") }
-            assertEquals(43, migrations.size)
+            assertEquals(44, migrations.size)
             assertTrue("v17_sync" in migrations)
             assertTrue("v18_themes_and_preferences" in migrations)
             assertTrue("v19_habit_options" in migrations)
@@ -89,6 +89,7 @@ class WorkspaceSchemaTest {
             assertTrue("v41_device_and_list_conditions" in migrations)
             assertTrue("v42_task_times" in migrations)
             assertTrue("v43_daily_lenses_and_metrics" in migrations)
+            assertTrue("v44_automations" in migrations)
             assertEquals(listOf(0L to 0L), workspace.database.read { db ->
                 db.query("SELECT recording, applying FROM sync_control") { it.long("recording") to it.long("applying") }
             })
@@ -105,7 +106,7 @@ class WorkspaceSchemaTest {
         val count = reopened.read { it.long("SELECT COUNT(*) FROM grdb_migrations WHERE identifier = 'v17_sync'") }
         assertEquals(1L, count)
         // The sync triggers are the core's, installed once each.
-        assertEquals(60L, reopened.read {
+        assertEquals(66L, reopened.read {
             it.long("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'sync_outbox_%' AND type = 'trigger'")
         })
         reopened.close()
@@ -116,7 +117,19 @@ class WorkspaceSchemaTest {
     // install that lacks one migration lacks every later one too, since they
     // only ever apply in order, so each rewind takes the later ones off first.
 
+    private fun rewindV44(connection: SQLiteConnection) {
+        for (table in listOf("automations", "automation_firings")) {
+            for (op in listOf("insert", "update", "delete")) {
+                connection.execSQL("DROP TRIGGER IF EXISTS change_log_${table}_$op")
+                connection.execSQL("DROP TRIGGER IF EXISTS sync_outbox_${table}_$op")
+            }
+            connection.execSQL("DROP TABLE $table")
+        }
+        connection.execSQL("DELETE FROM grdb_migrations WHERE identifier = 'v44_automations'")
+    }
+
     private fun rewindV43(connection: SQLiteConnection) {
+        rewindV44(connection)
         for (table in listOf("dailies", "daily_contributions")) {
             for (op in listOf("insert", "update", "delete")) {
                 connection.execSQL("DROP TRIGGER IF EXISTS change_log_${table}_$op")
@@ -449,8 +462,8 @@ class WorkspaceSchemaTest {
         try {
             assertEquals(expected, upgraded.read { schema(it) })
             val migrations = upgraded.read { it.strings("SELECT identifier FROM grdb_migrations") }
-            assertEquals(43, migrations.size)
-            assertEquals(43, migrations.toSet().size)
+            assertEquals(44, migrations.size)
+            assertEquals(44, migrations.toSet().size)
         } finally {
             upgraded.close()
             dir.deleteRecursively()

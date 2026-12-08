@@ -35,7 +35,8 @@ pub struct AgentKeyHint {
 /// The write tools nothing in the desktop app does the same as from the
 /// keyboard: the dailies live in their own list on the phones and the menu
 /// bar, a blocker is removed from the inspector, and a filter list is
-/// deleted from the sidebar's context menu.
+/// deleted from the sidebar's context menu. Automations have no editor in
+/// the app yet.
 pub const TOOLS_WITHOUT_KEYS: &[&str] = &[
     "daily_add",
     "daily_update",
@@ -43,6 +44,9 @@ pub const TOOLS_WITHOUT_KEYS: &[&str] = &[
     "daily_metric_record",
     "workspace_task_blocker_remove",
     "workspace_filter_list_delete",
+    "automation_create",
+    "automation_update",
+    "automation_delete",
 ];
 
 /// The longest a typed value is quoted in a hint before it is cut short.

@@ -131,6 +131,9 @@ public struct AgentToolSummary: Equatable, Sendable {
     "daily_update": "Change a daily",
     "daily_tick": "Tick a daily",
     "agent_instructions_set": "Save standing instructions for the agent",
+    "automation_create": "Make an automation",
+    "automation_update": "Change an automation",
+    "automation_delete": "Delete an automation",
   ]
 
   private static let destructiveTools: Set<String> = [

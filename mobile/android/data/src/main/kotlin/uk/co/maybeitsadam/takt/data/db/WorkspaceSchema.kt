@@ -26,6 +26,8 @@ object WorkspaceSchema {
         "filter_lists" to "id",
         // `v25_agent_instructions`.
         "agent_instructions" to "scope",
+        // `v44_automations`. Not its firings: undoing a firing keeps its record.
+        "automations" to "id",
     )
 
     /** Every synced table and its key, parents first. */
@@ -54,6 +56,9 @@ object WorkspaceSchema {
         "focus_contexts" to "workspaceId",
         // `v30_google_calendar`: a task's calendar event (docs/google-calendar.md).
         "calendar_event_links" to "taskId",
+        // `v44_automations`: rules Takt runs itself, and each time one fired.
+        "automations" to "id",
+        "automation_firings" to "id",
     )
 
     fun syncKey(table: String): String? = syncedTables.firstOrNull { it.first == table }?.second

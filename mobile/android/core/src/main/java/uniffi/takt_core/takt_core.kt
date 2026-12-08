@@ -1343,6 +1343,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_assign_task(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_automations_json(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_begin_sync(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_blocked_task_ids(
@@ -1502,6 +1504,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_takt_core_checksum_method_coreworkspace_prioritised_lists(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_rebase_focus_clock(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_reconcile_automations(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_reconcile_habits(
     ): Int
@@ -1917,6 +1921,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_assign_task(`ptr`: Long,`taskId`: RustBuffer.ByValue,`assigneeAccountId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_takt_core_fn_method_coreworkspace_automations_json(`ptr`: Long,`workspaceId`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_begin_sync(`ptr`: Long,`deviceId`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_blocked_task_ids(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2077,6 +2083,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_rebase_focus_clock(`ptr`: Long,`id`: RustBuffer.ByValue,`elapsedSeconds`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_takt_core_fn_method_coreworkspace_reconcile_automations(`ptr`: Long,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_reconcile_habits(`ptr`: Long,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_reconcile_waiting_follow_ups(`ptr`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3804,6 +3812,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_assign_task() and 0xFFFF) != 7755) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_automations_json() and 0xFFFF) != 16436) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_begin_sync() and 0xFFFF) != 42313) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4042,6 +4053,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_rebase_focus_clock() and 0xFFFF) != 28872) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_reconcile_automations() and 0xFFFF) != 5815) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_reconcile_habits() and 0xFFFF) != 20214) {
@@ -5791,6 +5805,12 @@ public interface CoreWorkspaceInterface {
     fun `assignTask`(`taskId`: kotlin.String, `assigneeAccountId`: kotlin.String?, `nowMs`: kotlin.Long)
     
     /**
+     * Every automation in `workspace_id` as JSON, with when each next fires
+     * and what it has done, for a list.
+     */
+    fun `automationsJson`(`workspaceId`: kotlin.String, `nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.String
+    
+    /**
      * Pairs the store with a sync server.
      */
     fun `beginSync`(`deviceId`: kotlin.String, `serverUrl`: kotlin.String)
@@ -6222,6 +6242,13 @@ public interface CoreWorkspaceInterface {
      * Resets a running block's clock after the system clock jumped.
      */
     fun `rebaseFocusClock`(`id`: kotlin.String, `elapsedSeconds`: kotlin.Long, `nowMs`: kotlin.Long)
+    
+    /**
+     * Fires every automation whose time has come, each as its own undo
+     * step, and turns off any that can no longer run; returns whether
+     * anything changed. A read when nothing is due (`automations.rs`).
+     */
+    fun `reconcileAutomations`(`nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.Boolean
     
     /**
      * Applies every placed habit's options for `now`, outside the undo
@@ -8595,6 +8622,27 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Every automation in `workspace_id` as JSON, with when each next fires
+     * and what it has done, for a list.
+     */
+    @Throws(CoreException::class)override fun `automationsJson`(`workspaceId`: kotlin.String, `nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_automations_json(
+        it,
+        
+        FfiConverterString.lower(`workspaceId`),
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterString.lower(`zone`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Pairs the store with a sync server.
      */
     @Throws(CoreException::class)override fun `beginSync`(`deviceId`: kotlin.String, `serverUrl`: kotlin.String)
@@ -10153,6 +10201,27 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 }
     }
     
+    
+
+    
+    /**
+     * Fires every automation whose time has come, each as its own undo
+     * step, and turns off any that can no longer run; returns whether
+     * anything changed. A read when nothing is due (`automations.rs`).
+     */
+    @Throws(CoreException::class)override fun `reconcileAutomations`(`nowMs`: kotlin.Long, `zone`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_reconcile_automations(
+        it,
+        
+        FfiConverterLong.lower(`nowMs`),
+        FfiConverterString.lower(`zone`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -25546,6 +25615,22 @@ sealed class CoreException: kotlin.Exception() {
             get() = "id=${ `id` }"
     }
     
+    class MissingAutomation(
+        
+        val `id`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "id=${ `id` }"
+    }
+    
+    class InvalidAutomation(
+        
+        val `detail`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "detail=${ `detail` }"
+    }
+    
     class InvalidFilter(
         
         val `detail`: kotlin.String
@@ -25698,29 +25783,35 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             25 -> CoreException.MissingFilterList(
                 FfiConverterString.read(buf),
                 )
-            26 -> CoreException.InvalidFilter(
+            26 -> CoreException.MissingAutomation(
                 FfiConverterString.read(buf),
                 )
-            27 -> CoreException.File(
+            27 -> CoreException.InvalidAutomation(
                 FfiConverterString.read(buf),
                 )
-            28 -> CoreException.ColumnRefused(
+            28 -> CoreException.InvalidFilter(
                 FfiConverterString.read(buf),
                 )
-            29 -> CoreException.InvalidRecurrence(
+            29 -> CoreException.File(
                 FfiConverterString.read(buf),
                 )
-            30 -> CoreException.Checkvist(
+            30 -> CoreException.ColumnRefused(
                 FfiConverterString.read(buf),
                 )
-            31 -> CoreException.InvalidEstimate()
-            32 -> CoreException.InvalidFollowUpRepeat(
+            31 -> CoreException.InvalidRecurrence(
+                FfiConverterString.read(buf),
+                )
+            32 -> CoreException.Checkvist(
+                FfiConverterString.read(buf),
+                )
+            33 -> CoreException.InvalidEstimate()
+            34 -> CoreException.InvalidFollowUpRepeat(
                 FfiConverterUInt.read(buf),
                 )
-            33 -> CoreException.GoogleCalendar(
+            35 -> CoreException.GoogleCalendar(
                 FfiConverterString.read(buf),
                 )
-            34 -> CoreException.InvalidMetric(
+            36 -> CoreException.InvalidMetric(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
@@ -25837,6 +25928,16 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterString.allocationSize(value.`id`)
+            )
+            is CoreException.MissingAutomation -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+            is CoreException.InvalidAutomation -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
             )
             is CoreException.InvalidFilter -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -25996,47 +26097,57 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
-            is CoreException.InvalidFilter -> {
+            is CoreException.MissingAutomation -> {
                 buf.putInt(26)
-                FfiConverterString.write(value.`detail`, buf)
+                FfiConverterString.write(value.`id`, buf)
                 Unit
             }
-            is CoreException.File -> {
+            is CoreException.InvalidAutomation -> {
                 buf.putInt(27)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is CoreException.ColumnRefused -> {
+            is CoreException.InvalidFilter -> {
                 buf.putInt(28)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is CoreException.InvalidRecurrence -> {
+            is CoreException.File -> {
                 buf.putInt(29)
-                FfiConverterString.write(value.`rule`, buf)
+                FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is CoreException.Checkvist -> {
+            is CoreException.ColumnRefused -> {
                 buf.putInt(30)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
-            is CoreException.InvalidEstimate -> {
+            is CoreException.InvalidRecurrence -> {
                 buf.putInt(31)
+                FfiConverterString.write(value.`rule`, buf)
+                Unit
+            }
+            is CoreException.Checkvist -> {
+                buf.putInt(32)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is CoreException.InvalidEstimate -> {
+                buf.putInt(33)
                 Unit
             }
             is CoreException.InvalidFollowUpRepeat -> {
-                buf.putInt(32)
+                buf.putInt(34)
                 FfiConverterUInt.write(value.`days`, buf)
                 Unit
             }
             is CoreException.GoogleCalendar -> {
-                buf.putInt(33)
+                buf.putInt(35)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
             is CoreException.InvalidMetric -> {
-                buf.putInt(34)
+                buf.putInt(36)
                 FfiConverterString.write(value.`detail`, buf)
                 Unit
             }

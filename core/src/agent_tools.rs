@@ -33,6 +33,7 @@ pub const READ_ONLY_TOOLS: &[&str] = &[
     "workspace_board_columns",
     "workspace_conditions",
     "agent_instructions_get",
+    "automation_list",
 ];
 
 /// Every other tool the server declares. Each goes through the approval card.
@@ -79,6 +80,9 @@ pub const WRITE_TOOLS: &[&str] = &[
     "workspace_context_set",
     "workspace_day_start_set",
     "agent_instructions_set",
+    "automation_create",
+    "automation_update",
+    "automation_delete",
 ];
 
 /// [`READ_ONLY_TOOLS`], for the apps.

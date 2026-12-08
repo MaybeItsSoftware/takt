@@ -56,6 +56,7 @@ pub fn take_last_step() -> Option<String> {
     LAST_STEP.with(|step| step.borrow_mut().take())
 }
 
+mod automations;
 mod board;
 mod conditions;
 mod dailies;
