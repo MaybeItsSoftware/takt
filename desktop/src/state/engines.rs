@@ -1,11 +1,13 @@
 //! The background passes the core leaves to whichever app is open, as
 //! Android's foreground engines run them (`ForegroundEngines.kt`): start the
 //! day once it has changed, put each placed habit in its column for today,
-//! and make every follow-up that has come due. Each pass reads before it
-//! writes, so a tick with nothing due never takes the writer.
+//! make every follow-up that has come due, and fire each automation whose
+//! time has come (`automations.rs`). Each pass reads before it writes, so a
+//! tick with nothing due never takes the writer.
 //!
-//! None of them is an undo step. When one changes something the sidebar,
-//! the board and Today all read the workspace again.
+//! Only an automation's firing is an undo step ("Automation: <name>"): it
+//! can change what you already had. When any pass changes something the
+//! sidebar, the board, Today and Undo all read the workspace again.
 
 use super::App;
 use super::store::now_ms;
@@ -41,11 +43,12 @@ impl App {
                 "start the day",
                 core.apply_day_start(self.store.workspace_id.clone(), now, zone.clone()),
             ),
-            ("place habits", core.reconcile_habits(now, zone)),
+            ("place habits", core.reconcile_habits(now, zone.clone())),
             (
                 "make due follow-ups",
                 core.reconcile_waiting_follow_ups(now),
             ),
+            ("run automations", core.reconcile_automations(now, zone)),
         ];
         let mut changed = false;
         for (what, outcome) in passes {

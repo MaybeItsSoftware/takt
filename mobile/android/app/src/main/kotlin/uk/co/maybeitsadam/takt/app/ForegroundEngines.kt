@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uk.co.maybeitsadam.takt.data.workspace.reconcileAutomations
 import uk.co.maybeitsadam.takt.data.workspace.reconcileHabits
 import uk.co.maybeitsadam.takt.data.workspace.reconcileWaitingFollowUps
 import uk.co.maybeitsadam.takt.data.workspace.startDayIfDue
@@ -79,6 +80,13 @@ class ForegroundEngines(private val container: AppContainer) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Couldn't make due follow-ups", error)
+                }
+                try {
+                    repository.reconcileAutomations()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Couldn't run automations", error)
                 }
                 delay(INTERVAL_MILLIS)
             }

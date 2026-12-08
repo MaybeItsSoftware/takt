@@ -24,6 +24,8 @@ pub const JOURNALLED_TABLES: &[(&str, &str)] = &[
     ("kanban_boards", "id"),
     ("filter_lists", "id"),
     ("agent_instructions", "scope"),
+    // `v44_automations`. Not its firings: undoing a firing keeps its record.
+    ("automations", "id"),
 ];
 
 /// Every synced table and its key, parents first.
@@ -52,6 +54,10 @@ pub const SYNCED_TABLES: &[(&str, &str)] = &[
     ("focus_contexts", "workspaceId"),
     // `v30_google_calendar`: a task's event. Names no row by foreign key.
     ("calendar_event_links", "taskId"),
+    // `v44_automations`: after `workspaces`. Firings name their automation
+    // by column only, so their place is free.
+    ("automations", "id"),
+    ("automation_firings", "id"),
 ];
 
 /// Synced tables whose every change pushes the whole row rather than the

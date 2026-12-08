@@ -1,6 +1,15 @@
 # Automations
 
-Status: proposed, 7 December 2026. Nothing here is built yet.
+Status: steps 0 to 4 and 6 built, 8 December 2026; step 5 (the desktop
+inspector line, view and form) is next, then ramps. The code is
+`core/src/automations.rs`; the agent's tools are in docs/mcp-server.md.
+
+As built, the first version differs from the design below in small ways:
+`task_completed` scopes are ids (`task`, `under`, `in_list`, `in_folder`),
+not names; there is no `endsAt` or `undoneAt`, since a firing key that
+includes the completion time already lets a re-completed task fire again;
+and a `once` counts as done when it has a firing, rather than by a stored
+`doneAt`, so undoing a firing cannot make it fire twice.
 
 ## Why
 
@@ -224,12 +233,14 @@ With these, "from the 16th make it 45 minutes" becomes one approved
    the inspector line.
 7. **Later**: streaks and metrics, ramps, condition triggers, notify, checks.
 
-## Open questions
+## Decided
 
-- **Is a 7-day limit right for a late `once`?** It could ask every time it is
-  late at all instead.
-- **Placeholders**: is the small `{task.…}` set enough, or should
-  `task_create` also copy notes and links from the trigger task?
-- **Ramps before streaks?** A ramp is the most useful later item, and could
-  move into the first version as its own action, built on day counts, before
-  general streak triggers exist.
+7 December 2026:
+
+- **A `once` more than 7 days late does not fire unseen.** It is disabled
+  with the reason "Missed on <date>"; enabling it again fires it on the next
+  pass.
+- **The `{task.…}` set stays small** (`title`, `id`, `parent`, `list`) for
+  now.
+- **Ramps come before streak triggers**, as the first item after the first
+  version.

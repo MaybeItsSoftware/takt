@@ -12,6 +12,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use crate::CoreError;
+use crate::automations;
 use crate::board::{self, BoardRead};
 use crate::commitments::{self, Commitment, CommitmentDraft};
 use crate::conditions;
@@ -1288,6 +1289,35 @@ impl CoreWorkspace {
         zone: String,
     ) -> Result<u32, CoreError> {
         commitments::missed(&self.read(), &commitment_task_id, now_ms, &zone)
+    }
+
+    /// Fires every automation whose time has come, each as its own undo
+    /// step, and turns off any that can no longer run; returns whether
+    /// anything changed. A read when nothing is due (`automations.rs`).
+    pub fn reconcile_automations(&self, now_ms: i64, zone: String) -> Result<bool, CoreError> {
+        {
+            let connection = self.read();
+            if !automations::any_due(&connection, &zone, now_ms)? {
+                return Ok(false);
+            }
+        }
+        automations::reconcile(&mut self.lock(), &zone, now_ms)
+    }
+
+    /// Every automation in `workspace_id` as JSON, with when each next fires
+    /// and what it has done, for a list.
+    pub fn automations_json(
+        &self,
+        workspace_id: String,
+        now_ms: i64,
+        zone: String,
+    ) -> Result<String, CoreError> {
+        let connection = self.read();
+        let rows: Vec<serde_json::Value> = automations::list(&connection, Some(&workspace_id))?
+            .iter()
+            .map(|automation| automation.to_json(&connection, &zone, now_ms))
+            .collect();
+        Ok(serde_json::Value::Array(rows).to_string())
     }
 
     /// Applies every placed habit's options for `now`, outside the undo

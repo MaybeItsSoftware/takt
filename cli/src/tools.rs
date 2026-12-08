@@ -664,6 +664,54 @@ impl Tools {
                 ))
             }
 
+            "automation_list" => {
+                let payload = self.workspace.automations()?;
+                Ok(outcome(
+                    format!("Automations ({})", payload["count"]),
+                    payload,
+                ))
+            }
+
+            "automation_create" => {
+                let mut definition = serde_json::Map::new();
+                for key in ["name", "mode", "when", "then"] {
+                    if let Some(value) = arguments.get(key) {
+                        definition.insert(key.into(), value.clone());
+                    }
+                }
+                let payload = self
+                    .workspace
+                    .create_automation(&Value::Object(definition))?;
+                let next = payload["next_at"]
+                    .as_str()
+                    .map(|at| format!(", next {at}"))
+                    .unwrap_or_default();
+                Ok(outcome(format!("Automation created{next}"), payload))
+            }
+
+            "automation_update" => {
+                let id = required_string(arguments, "automation_id")?;
+                let mut edit = serde_json::Map::new();
+                for key in ["name", "mode", "when", "then", "enabled"] {
+                    if let Some(value) = arguments.get(key) {
+                        edit.insert(key.into(), value.clone());
+                    }
+                }
+                Ok(outcome(
+                    "Automation updated",
+                    self.workspace
+                        .update_automation(id.trim(), &Value::Object(edit))?,
+                ))
+            }
+
+            "automation_delete" => {
+                let id = required_string(arguments, "automation_id")?;
+                Ok(outcome(
+                    "Automation deleted",
+                    self.workspace.delete_automation(id.trim())?,
+                ))
+            }
+
             "workspace_board_columns" => {
                 let payload = self
                     .workspace

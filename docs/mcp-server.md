@@ -17,7 +17,7 @@ Takt ships an MCP stdio server so an AI assistant can work directly with your Ch
 
 ## What It Can Do
 
-The server exposes 51 MCP tools, in three groups.
+The server exposes 63 MCP tools, in three groups.
 
 **Checkvist tools** — these reach the Checkvist API directly, so they work
 whether or not the app is running:
@@ -88,6 +88,10 @@ workspace's uppercase UUIDs, not Checkvist's integers:
 | `workspace_filter_list_create` | Create a filter list from a name, optional icon, `match` (all/any), `show` (open/done/all) and `rules` (`{field, op, value}`; the description lists the vocabulary) | write |
 | `workspace_filter_list_update` | Change a filter list's name, icon, match, show or rules (replaced whole); the built-ins are refused | write |
 | `workspace_filter_list_delete` | Delete a filter list; no task changes | write |
+| `automation_list` | Automations (rules Takt runs itself): each with its trigger, actions, mode, whether it is on and why not, `next_at` and how often it has fired | read |
+| `automation_create` | Make an automation: `when` (`at` a local time, optionally `every_days`, or `task_completed` in a task, subtree, list or folder) and `then` (`daily_set`, `task_create`, `task_update`). The apps fire it, each firing one undo step "Automation: <name>"; see docs/automations-plan.md | write |
+| `automation_update` | Change an automation's name, mode, trigger or actions, or turn it on or off | write |
+| `automation_delete` | Delete an automation; what it already did stays | write |
 | `workspace_folder_create` | Create a folder, optionally inside another | write |
 | `workspace_list_create` | Create a list, optionally in a folder | write |
 | `workspace_list_move` | Move a list into a folder, or to the top level | write |
@@ -273,7 +277,7 @@ python3 scripts/mcp_smoke_check.py   # needs a Debug app build
 ```
 
 It drives both spellings above and checks they answer `initialize` and expose
-the same 59 tools — in particular that an old-style invocation, with
+the same 63 tools — in particular that an old-style invocation, with
 credentials in `env`, still reaches a working server. It reads no real data and
 needs no Checkvist credentials.
 

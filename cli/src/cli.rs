@@ -634,6 +634,29 @@ pub enum WsCommand {
     },
     /// Delete a filter list. No task changes.
     FilterRm { filter_list_id: String },
+    /// Automations, with when each next fires.
+    Auto,
+    /// Make an automation from its JSON: {"name", "when", "then", "mode"?}.
+    /// See `automation_create` in docs/mcp-server.md for the shapes.
+    AutoNew {
+        #[arg(value_name = "JSON")]
+        definition: String,
+    },
+    /// Change an automation: a JSON edit, and/or turn it on or off.
+    AutoEdit {
+        automation_id: String,
+        /// Any of {"name", "mode", "when", "then"}, as JSON.
+        #[arg(long, value_name = "JSON")]
+        change: Option<String>,
+        /// Turn it on, clearing why it was off.
+        #[arg(long, conflicts_with = "off")]
+        on: bool,
+        /// Turn it off.
+        #[arg(long)]
+        off: bool,
+    },
+    /// Delete an automation. What it already did stays.
+    AutoRm { automation_id: String },
     /// Create a folder.
     NewFolder {
         #[arg(required = true, num_args = 1.., value_name = "NAME")]
@@ -1576,6 +1599,31 @@ fn resolve_workspace(
             arguments.insert("filter_list_id".into(), json!(filter_list_id));
             "workspace_filter_list_delete"
         }
+        WsCommand::Auto => "automation_list",
+        WsCommand::AutoNew { definition } => {
+            let definition = json_object(definition, "The automation")?;
+            arguments.extend(definition);
+            "automation_create"
+        }
+        WsCommand::AutoEdit {
+            automation_id,
+            change,
+            on,
+            off,
+        } => {
+            arguments.insert("automation_id".into(), json!(automation_id));
+            if let Some(change) = change {
+                arguments.extend(json_object(change, "--change")?);
+            }
+            if *on || *off {
+                arguments.insert("enabled".into(), json!(*on));
+            }
+            "automation_update"
+        }
+        WsCommand::AutoRm { automation_id } => {
+            arguments.insert("automation_id".into(), json!(automation_id));
+            "automation_delete"
+        }
     })
 }
 
@@ -1718,6 +1766,12 @@ pub fn render(tool: &str, outcome: &ToolOutcome, as_json: bool) {
             render_filter_list(payload)
         }
         "workspace_filter_list_tasks" => render_filter_list_tasks(payload),
+        "automation_list" => {
+            for automation in payload["automations"].as_array().into_iter().flatten() {
+                render_automation(automation);
+            }
+        }
+        "automation_create" | "automation_update" => render_automation(payload),
         "agent_instructions_get" if payload["scope"] == json!("task") => {
             render_instruction(payload)
         }
@@ -2530,6 +2584,40 @@ fn render_workspace_dependencies(payload: &Value) {
 }
 
 /// Name, id and the core's one-line reading of the rules.
+/// `text` as a JSON object, or why not.
+fn json_object(text: &str, what: &str) -> Result<Map<String, Value>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(object)) => Ok(object),
+        Ok(_) => Err(ToolError::new(format!("{what} must be a JSON object."))),
+        Err(error) => Err(ToolError::new(format!("{what} is not JSON: {error}"))),
+    }
+}
+
+fn render_automation(automation: &Value) {
+    if automation.get("id").is_none() {
+        return render_fallback(automation);
+    }
+    let state = if automation["enabled"] == json!(false) {
+        "  (off)"
+    } else if automation["done"] == json!(true) {
+        "  (done)"
+    } else {
+        ""
+    };
+    println!(
+        "  {}{state}  {}",
+        text_of(&automation["name"]),
+        text_of(&automation["id"])
+    );
+    println!("      {}", text_of(&automation["summary"]));
+    if let Some(next) = automation["next_at"].as_str() {
+        println!("      next {next}");
+    }
+    if let Some(reason) = automation["disabled_reason"].as_str() {
+        println!("      {reason}");
+    }
+}
+
 fn render_filter_list(filter: &Value) {
     if filter.get("id").is_none() {
         return render_fallback(filter);
