@@ -789,7 +789,22 @@ fn declared_tools() -> Vec<Value> {
                     "metric_goal": { "type": ["number", "null"] },
                     "metric_source": {
                         "type": ["object", "null"],
-                        "description": "Metric provider binding: { provider, target?, auto_complete? }.",
+                        "description": "Metric provider binding: { provider, target?, auto_complete? }. null removes it.",
+                        "properties": {
+                            "provider": {
+                                "type": "string",
+                                "description": "obsidian_words, markdown_words, beat_words, beat_pages, google_doc_words, google_doc_pages, apple_pages_words, apple_pages_pages, external or manual.",
+                            },
+                            "target": {
+                                "type": "string",
+                                "description": "URL or file path; left out, the task's first matching external link is used.",
+                            },
+                            "auto_complete": {
+                                "type": "boolean",
+                                "description": "Tick the daily when the daily target is reached (default false).",
+                            },
+                        },
+                        "required": ["provider"],
                     },
                 },
                 "required": ["daily_id"],

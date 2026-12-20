@@ -51,8 +51,11 @@ server.
    stdio server's (`mcp::respond`), shared through `mcp::ToolHost`. The
    hosted server offers the tools that need only the synced workspace
    (`host.rs`): every `workspace_*` tool, `agent_instructions_get`/`_set`,
-   `focus_status` and `focus_history`. It doesn't offer the Checkvist tools
-   or the dailies and day-log tools, which read the Mac's own files.
+   `focus_status`, `focus_history`, and the dailies tools (`dailies_list`,
+   `daily_add`, `daily_update`, `daily_tick`, `daily_metric_record`), which
+   use the workspace's synced `dailies` table. It doesn't offer the Checkvist
+   tools, `task_metadata`/`task_matrix_set` or the day log
+   (`daily_log_fetch`), which read the Mac's own files.
 
 A failed push after a write doesn't undo the write. The answer says the
 change hasn't reached the other devices yet, and the next call's cycle sends

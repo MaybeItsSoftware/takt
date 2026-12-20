@@ -1,11 +1,11 @@
 //! The tools the hosted server offers, and what a call does around them.
 //!
 //! It offers the tools that need only the synced workspace: everything that
-//! starts `workspace_`, the agent instructions and the focus reads. Not the
+//! starts `workspace_`, the agent instructions, the focus reads and the
+//! dailies (which live in the workspace's synced `dailies` table). Not the
 //! Checkvist tools (there is no Checkvist key here) nor the ones that read
-//! or write the Mac's own files — dailies through `LocalState`, the day log,
-//! Checkvist task metadata — since those files live on the Mac and nowhere
-//! else. Everything offered is the stdio server's own declaration, word for
+//! or write the Mac's own files — the day log and Checkvist task metadata —
+//! since those files live on the Mac and nowhere else. Everything offered is the stdio server's own declaration, word for
 //! word, so the two can't drift.
 
 use super::accounts::{Accounts, SyncFail};
@@ -18,7 +18,15 @@ pub fn offered(name: &str) -> bool {
     name.starts_with("workspace_")
         || matches!(
             name,
-            "agent_instructions_get" | "agent_instructions_set" | "focus_status" | "focus_history"
+            "agent_instructions_get"
+                | "agent_instructions_set"
+                | "focus_status"
+                | "focus_history"
+                | "dailies_list"
+                | "daily_add"
+                | "daily_update"
+                | "daily_tick"
+                | "daily_metric_record"
         )
 }
 
@@ -289,17 +297,15 @@ mod tests {
             "agent_instructions_get",
             "agent_instructions_set",
             "focus_status",
+            "dailies_list",
+            "daily_add",
+            "daily_update",
+            "daily_tick",
+            "daily_metric_record",
         ] {
             assert!(names.contains(wanted), "{wanted} is offered");
         }
-        for withheld in [
-            "task_add",
-            "task_lists",
-            "dailies_list",
-            "daily_tick",
-            "daily_log_fetch",
-            "task_metadata",
-        ] {
+        for withheld in ["task_add", "task_lists", "daily_log_fetch", "task_metadata"] {
             assert!(!names.contains(withheld), "{withheld} is not offered");
         }
     }
