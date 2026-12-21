@@ -57,14 +57,19 @@ final class SyncEndpointsTests: XCTestCase {
       server: "http://localhost:8080", supabaseURL: "http://127.0.0.1:54321/auth/v1", supabaseKey: "eyJhbGciOi.x.y")
     XCTAssertEqual(pasted.serverURL.absoluteString, "http://localhost:8080")
     XCTAssertEqual(pasted.supabaseURL.absoluteString, "http://127.0.0.1:54321")
+
+    let gotrue = try SyncEndpoints.resolve(
+      server: "sync.example.com", supabaseURL: "https://auth.example.com/auth/v1/", supabaseKey: "")
+    XCTAssertEqual(gotrue.serverURL.absoluteString, "https://sync.example.com")
+    XCTAssertEqual(gotrue.supabaseURL.absoluteString, "https://auth.example.com")
+    XCTAssertEqual(gotrue.supabaseKey, "takt-public")
   }
 
   func testWhatCantBeUsedSaysWhy() {
     let cases: [(String, String, String, String)] = [
       ("ftp://sync.example.com", "", "", "sync server address"),
-      ("", "https://abc.supabase.co", "", "publishable key"),
       ("", "", "sb_publishable_own", "URL as well"),
-      ("", "ftp://abc", "sb_publishable_own", "Supabase URL isn't"),
+      ("", "ftp://abc", "sb_publishable_own", "auth server URL isn't"),
       ("", "https://abc.supabase.co", "sb_secret_oops", "secret key"),
       ("", "https://abc.supabase.co", "sb_publishable own", "space"),
     ]
