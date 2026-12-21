@@ -44,8 +44,8 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
-    /// Checks the Supabase access token on every request.
-    pub verifier: Arc<auth::Verifier>,
+    /// Checks the access token on every request across all configured auth issuers.
+    pub verifier: Arc<auth::MultiVerifier>,
     /// Deletes Supabase users; `None` without the project's secret key, when
     /// deleting an account says it isn't set up.
     pub admin: Option<Arc<dyn devices::AccountAdmin>>,

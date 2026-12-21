@@ -44,12 +44,17 @@ struct Claims {
     role: Option<String>,
 }
 
-/// Checks Supabase access tokens.
+#[derive(Debug, Deserialize)]
+struct IssuerClaim {
+    iss: String,
+}
+
+/// Checks access tokens from a single GoTrue / Supabase Auth issuer.
 ///
-/// New Supabase projects sign tokens with an asymmetric key (ES256 or RS256)
-/// and publish the public half at `/auth/v1/.well-known/jwks.json`; older
-/// ones sign with a shared HS256 secret. Both are accepted, so rotating the
-/// project from one to the other doesn't lock anyone out.
+/// Asymmetric keys (ES256 or RS256) are fetched from
+/// `/auth/v1/.well-known/jwks.json`; HS256 tokens are checked against an
+/// optional shared secret. Both are accepted so an issuer can sign with
+/// either or rotate between them without locking anyone out.
 pub struct Verifier {
     issuer: String,
     jwks_url: Option<String>,
@@ -64,11 +69,20 @@ pub struct Verifier {
 /// How soon an unknown key id may trigger another fetch of the key set.
 const REFETCH_AFTER: Duration = Duration::from_secs(30);
 
+fn normalise_base(url: &str) -> &str {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed
+        .strip_suffix("/auth/v1")
+        .map(|base| base.trim_end_matches('/'))
+        .unwrap_or(trimmed)
+}
+
 impl Verifier {
-    /// For a project at `supabase_url` (`https://<ref>.supabase.co`).
-    pub fn for_project(supabase_url: &str, legacy_secret: Option<&str>) -> Self {
-        let base = supabase_url.trim_end_matches('/');
-        let mut verifier = Self::new(format!("{base}/auth/v1"), legacy_secret);
+    /// For an auth server at `base_url` (e.g. `https://<ref>.supabase.co` or
+    /// `https://auth.example.com`).
+    pub fn for_project(base_url: &str, hs256_secret: Option<&str>) -> Self {
+        let base = normalise_base(base_url);
+        let mut verifier = Self::new(format!("{base}/auth/v1"), hs256_secret);
         verifier.jwks_url = Some(format!("{base}/auth/v1/.well-known/jwks.json"));
         verifier
     }
@@ -83,6 +97,11 @@ impl Verifier {
         let verifier = Self::new(issuer.to_owned(), None);
         verifier.load(jwks)?;
         Ok(verifier)
+    }
+
+    /// The `iss` claim this verifier trusts.
+    pub fn issuer(&self) -> &str {
+        &self.issuer
     }
 
     fn new(issuer: String, secret: Option<&str>) -> Self {
@@ -186,6 +205,95 @@ impl Verifier {
         let account = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
         Ok((account, claims.email))
     }
+}
+
+/// Checks access tokens across one or more trusted issuers.
+///
+/// Routes each incoming JWT by its unverified `iss` claim to the matching
+/// [`Verifier`], which then checks the signature, audience, role and expiry.
+/// Unknown or malformed issuers return `401` immediately without triggering
+/// any JWKS fetch.
+pub struct MultiVerifier {
+    issuers: HashMap<String, Verifier>,
+}
+
+impl MultiVerifier {
+    pub fn new(verifiers: impl IntoIterator<Item = Verifier>) -> Self {
+        let issuers = verifiers
+            .into_iter()
+            .map(|verifier| (verifier.issuer().to_owned(), verifier))
+            .collect();
+        MultiVerifier { issuers }
+    }
+
+    /// For one or more auth base URLs (e.g. from `AUTH_URLS` or
+    /// `SUPABASE_URL`), sharing an optional HS256 secret.
+    pub fn for_projects(auth_urls: &[String], hs256_secret: Option<&str>) -> Self {
+        Self::new(
+            auth_urls
+                .iter()
+                .map(|url| Verifier::for_project(url, hs256_secret)),
+        )
+    }
+
+    pub fn from_single(verifier: Verifier) -> Self {
+        Self::new([verifier])
+    }
+
+    pub fn issuers(&self) -> Vec<&str> {
+        let mut list: Vec<&str> = self.issuers.keys().map(String::as_str).collect();
+        list.sort_unstable();
+        list
+    }
+
+    pub async fn verify(&self, token: &str) -> Result<(Uuid, Option<String>)> {
+        let issuer = unverified_issuer(token).ok_or(AppError::Unauthorized)?;
+        let verifier = self.issuers.get(&issuer).ok_or(AppError::Unauthorized)?;
+        verifier.verify(token).await
+    }
+}
+
+/// Reads the unverified `iss` claim from a compact JWS so [`MultiVerifier`]
+/// can pick the right [`Verifier`] before touching any keys or network.
+/// The selected verifier still checks the signature and `iss` cryptographically.
+fn unverified_issuer(token: &str) -> Option<String> {
+    let mut parts = token.split('.');
+    let _header = parts.next()?;
+    let payload = parts.next()?;
+    let _sig = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let bytes = decode_base64url(payload)?;
+    serde_json::from_slice::<IssuerClaim>(&bytes)
+        .ok()
+        .map(|claims| claims.iss)
+}
+
+fn decode_base64url(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for byte in input.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let val = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+        }
+    }
+    Some(out)
 }
 
 pub fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -322,5 +430,118 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
         };
         assert!(verifier.verify(&sign(b"s3cret")).await.is_ok());
         assert!(verifier.verify(&sign(b"wrong")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn multi_verifier_routes_by_issuer_and_refuses_cross_issuer_tokens() {
+        const GOTRUE_ISSUER: &str = "https://auth.takt.maybeitssoftware.co.uk/auth/v1";
+        const UNKNOWN_ISSUER: &str = "https://evil.example/auth/v1";
+        let multi = MultiVerifier::new([
+            Verifier::with_jwks(ISSUER, &jwks()).expect("jwks"),
+            Verifier::with_secret(GOTRUE_ISSUER, "gotrue-secret"),
+        ]);
+
+        let hs256 = |issuer: &str, secret: &[u8]| {
+            encode(
+                &Header::new(Algorithm::HS256),
+                &claims(issuer, "authenticated", 600),
+                &EncodingKey::from_secret(secret),
+            )
+            .expect("token")
+        };
+
+        // Both issuers are accepted concurrently for the same user UUID.
+        let (acc_a, email_a) = multi
+            .verify(&es256("k1", &claims(ISSUER, "authenticated", 600)))
+            .await
+            .expect("supabase es256 accepted");
+        let (acc_b, email_b) = multi
+            .verify(&hs256(GOTRUE_ISSUER, b"gotrue-secret"))
+            .await
+            .expect("gotrue hs256 accepted");
+        assert_eq!(acc_a.to_string(), USER);
+        assert_eq!(acc_a, acc_b);
+        assert_eq!(email_a, email_b);
+
+        // Cross-issuer keys, unknown issuers, missing iss, and garbage are refused.
+        let no_iss = encode(
+            &Header::new(Algorithm::HS256),
+            &json!({"sub": USER, "role": "authenticated", "aud": "authenticated",
+                    "exp": chrono::Utc::now().timestamp() + 600}),
+            &EncodingKey::from_secret(b"gotrue-secret"),
+        )
+        .expect("token");
+        for bad in [
+            hs256(ISSUER, b"gotrue-secret"),
+            es256("k1", &claims(GOTRUE_ISSUER, "authenticated", 600)),
+            hs256(UNKNOWN_ISSUER, b"gotrue-secret"),
+            es256("k1", &claims(UNKNOWN_ISSUER, "authenticated", 600)),
+            no_iss,
+            "not.a.jwt".to_owned(),
+        ] {
+            assert!(
+                matches!(multi.verify(&bad).await, Err(AppError::Unauthorized)),
+                "expected 401 for {bad}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_issuer_is_refused_without_fetching_jwks() {
+        use axum::Router;
+        use axum::routing::get;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&fetches);
+        let app = Router::new().route(
+            "/auth/v1/.well-known/jwks.json",
+            get(move || {
+                let counter = Arc::clone(&counter);
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    jwks()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let base = format!("http://{addr}");
+        let known_issuer = format!("{base}/auth/v1");
+        let multi = MultiVerifier::for_projects(&[base], None);
+
+        // Unknown issuer with an unseen kid: refused immediately, zero HTTP requests.
+        let foreign = es256(
+            "unseen-kid",
+            &claims("https://stranger.example/auth/v1", "authenticated", 600),
+        );
+        assert!(matches!(
+            multi.verify(&foreign).await,
+            Err(AppError::Unauthorized)
+        ));
+        assert!(matches!(
+            multi.verify("garbage").await,
+            Err(AppError::Unauthorized)
+        ));
+        assert_eq!(
+            fetches.load(Ordering::SeqCst),
+            0,
+            "unknown issuers must never trigger a JWKS fetch"
+        );
+
+        // A valid token for the configured issuer does fetch and verify.
+        let valid = es256("k1", &claims(&known_issuer, "authenticated", 600));
+        let (account, _) = multi.verify(&valid).await.expect("valid");
+        assert_eq!(account.to_string(), USER);
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+
+        server.abort();
     }
 }

@@ -1,7 +1,7 @@
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use std::time::Duration;
-use takt_sync_server::auth::Verifier;
+use takt_sync_server::auth::MultiVerifier;
 use takt_sync_server::config::Config;
 use takt_sync_server::devices::{AccountAdmin, SupabaseAdmin};
 use takt_sync_server::{AppState, MIGRATOR, notify, realtime, router};
@@ -19,13 +19,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = Config::from_env()?;
-    let verifier = Arc::new(Verifier::for_project(
-        &config.supabase_url,
-        config.supabase_jwt_secret.as_deref(),
+    let verifier = Arc::new(MultiVerifier::for_projects(
+        &config.auth_urls,
+        config.auth_jwt_secret.as_deref(),
     ));
+    tracing::info!(issuers = ?verifier.issuers(), "auth issuers configured");
     let admin = match config.supabase_secret_key {
         Some(key) => {
-            Some(Arc::new(SupabaseAdmin::new(&config.supabase_url, key)) as Arc<dyn AccountAdmin>)
+            let admin_url = config
+                .supabase_url
+                .as_deref()
+                .unwrap_or(&config.auth_urls[0]);
+            Some(Arc::new(SupabaseAdmin::new(admin_url, key)) as Arc<dyn AccountAdmin>)
         }
         None => {
             tracing::warn!("deleting accounts is off: set SUPABASE_SECRET_KEY");
