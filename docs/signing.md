@@ -6,7 +6,7 @@
 > chooses) and distributed by `scripts/build_desktop_dmg.sh`, which uses the
 > same Developer ID certificate and `priority-notary` profile described below.
 
-Team: **DEMOPOL LABS LIMITED** — Team ID `6NQNU5YSC2`.
+Team: **MaybeItsSoftware Ltd** (formerly Demopol Labs Limited; older certificates still carry the old name) — Team ID `6NQNU5YSC2`.
 
 ## What is configured
 
@@ -76,7 +76,7 @@ The installed certificates are `Apple Distribution` and
 distributed from a website needs `Developer ID Application`, which is a
 different certificate type and is not present.
 
-Xcode → Settings → Accounts → sign in → select the DEMOPOL LABS team →
+Xcode → Settings → Accounts → sign in → select the MaybeItsSoftware Ltd team →
 **Manage Certificates…** → **+** → **Developer ID Application**.
 
 Only the Account Holder can create one, and there is a hard limit of five per
