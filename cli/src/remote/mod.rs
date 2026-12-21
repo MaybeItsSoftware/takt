@@ -46,9 +46,12 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub port: u16,
-    /// `https://<ref>.supabase.co`, the project whose accounts are served.
-    pub supabase_url: String,
-    /// The legacy HS256 secret, for a project still on it (and the tests).
+    /// Auth server base URL (e.g. `https://auth.example.com` or
+    /// `https://<ref>.supabase.co`), from `AUTH_URL` falling back to
+    /// `SUPABASE_URL`.
+    pub auth_url: String,
+    /// Optional HS256 JWT secret (e.g. `GOTRUE_JWT_SECRET` or legacy Supabase
+    /// secret), from `AUTH_JWT_SECRET` falling back to `SUPABASE_JWT_SECRET`.
     pub jwt_secret: Option<String>,
     /// The sync server, e.g. `https://api.takt.maybeitssoftware.co.uk`.
     pub sync_url: String,
@@ -66,20 +69,29 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Config, String> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    pub(crate) fn from_lookup<F>(lookup: F) -> Result<Config, String>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
         let var = |key: &str| {
-            std::env::var(key)
-                .ok()
+            lookup(key)
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty())
         };
         let required = |key: &str| var(key).ok_or_else(|| format!("{key} is required"));
+        let auth_url = var("AUTH_URL")
+            .or_else(|| var("SUPABASE_URL"))
+            .ok_or_else(|| "AUTH_URL (or SUPABASE_URL) is required".to_owned())?;
         Ok(Config {
             port: var("PORT")
                 .map(|port| port.parse().map_err(|_| "PORT is not a port".to_owned()))
                 .transpose()?
                 .unwrap_or(8080),
-            supabase_url: required("SUPABASE_URL")?,
-            jwt_secret: var("SUPABASE_JWT_SECRET"),
+            auth_url,
+            jwt_secret: var("AUTH_JWT_SECRET").or_else(|| var("SUPABASE_JWT_SECRET")),
             sync_url: required("SYNC_SERVER_URL")?,
             public_url: var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
             data_dir: var("DATA_DIR")
@@ -114,7 +126,7 @@ pub fn log(severity: &str, message: &str) {
 }
 
 pub fn state(config: Config) -> Arc<AppState> {
-    let verifier = Verifier::for_project(&config.supabase_url, config.jwt_secret.as_deref());
+    let verifier = Verifier::for_project(&config.auth_url, config.jwt_secret.as_deref());
     let accounts = Accounts::new(
         config.data_dir.clone(),
         SyncServer {
@@ -166,11 +178,11 @@ fn base_url(state: &AppState, headers: &HeaderMap) -> String {
 }
 
 /// RFC 9728: what this resource is and who issues its tokens.
-pub fn resource_metadata(base: &str, supabase_url: &str) -> Value {
+pub fn resource_metadata(base: &str, auth_url: &str) -> Value {
     json!({
         "resource": format!("{base}/mcp"),
         "resource_name": "Takt",
-        "authorization_servers": [format!("{}/auth/v1", supabase_url.trim_end_matches('/'))],
+        "authorization_servers": [format!("{}/auth/v1", auth::normalise_base(auth_url))],
         "bearer_methods_supported": ["header"],
         "scopes_supported": ["openid", "email", "profile", "offline_access"],
         "resource_documentation": "https://takt.maybeitssoftware.co.uk/",
@@ -181,7 +193,7 @@ async fn protected_resource(State(state): State<Arc<AppState>>, headers: HeaderM
     let base = base_url(&state, &headers);
     (
         [(header::CACHE_CONTROL, "public, max-age=3600")],
-        axum::Json(resource_metadata(&base, &state.config.supabase_url)),
+        axum::Json(resource_metadata(&base, &state.config.auth_url)),
     )
         .into_response()
 }
@@ -359,6 +371,46 @@ fn answer_all(host: &impl crate::mcp::ToolHost, message: &Value) -> Option<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    fn config_from(pairs: &[(&str, &str)]) -> Result<Config, String> {
+        let map: HashMap<&str, String> = pairs.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
+        Config::from_lookup(|key| map.get(key).cloned())
+    }
+
+    #[test]
+    fn auth_url_works_and_takes_precedence_over_supabase_url() {
+        let cfg = config_from(&[
+            ("AUTH_URL", "https://auth.takt.example"),
+            ("SUPABASE_URL", "https://ref.supabase.co"),
+            ("AUTH_JWT_SECRET", "new-secret"),
+            ("SUPABASE_JWT_SECRET", "old-secret"),
+            ("SYNC_SERVER_URL", "http://takt-sync:8080"),
+        ])
+        .expect("config");
+        assert_eq!(cfg.auth_url, "https://auth.takt.example");
+        assert_eq!(cfg.jwt_secret.as_deref(), Some("new-secret"));
+    }
+
+    #[test]
+    fn supabase_url_and_secret_remain_fallbacks() {
+        let cfg = config_from(&[
+            ("AUTH_URL", "   "),
+            ("SUPABASE_URL", "https://ref.supabase.co"),
+            ("SUPABASE_JWT_SECRET", "legacy-secret"),
+            ("SYNC_SERVER_URL", "http://takt-sync:8080"),
+        ])
+        .expect("config");
+        assert_eq!(cfg.auth_url, "https://ref.supabase.co");
+        assert_eq!(cfg.jwt_secret.as_deref(), Some("legacy-secret"));
+    }
+
+    #[test]
+    fn missing_both_auth_url_and_supabase_url_fails() {
+        let err = config_from(&[("SYNC_SERVER_URL", "http://takt-sync:8080")]).unwrap_err();
+        assert!(err.contains("AUTH_URL"));
+        assert!(err.contains("SUPABASE_URL"));
+    }
 
     #[test]
     fn the_metadata_names_the_projects_auth_server_and_this_resource() {
@@ -367,6 +419,14 @@ mod tests {
         assert_eq!(
             metadata["authorization_servers"],
             json!(["https://ref.supabase.co/auth/v1"])
+        );
+        let gotrue = resource_metadata(
+            "https://mcp.example",
+            "https://auth.takt.maybeitssoftware.co.uk/auth/v1/",
+        );
+        assert_eq!(
+            gotrue["authorization_servers"],
+            json!(["https://auth.takt.maybeitssoftware.co.uk/auth/v1"])
         );
     }
 
