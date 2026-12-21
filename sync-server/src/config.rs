@@ -1,5 +1,14 @@
 use std::env;
 
+/// Credentials for deleting accounts (`POST /v1/account/delete`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdminConfig {
+    /// Standalone GoTrue: mints a short-lived HS256 `service_role` JWT per call.
+    Jwt { url: String, secret: String },
+    /// Hosted Supabase: sends a static key in `apikey` and `Authorization: Bearer`.
+    StaticKey { url: String, key: String },
+}
+
 /// The process's settings, all from the environment.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -12,11 +21,9 @@ pub struct Config {
     /// Optional HS256 JWT secret for auth servers signing with a shared secret.
     /// From `AUTH_JWT_SECRET`, falling back to `SUPABASE_JWT_SECRET`.
     pub auth_jwt_secret: Option<String>,
-    /// `SUPABASE_URL` when set, kept as the default target for
-    /// `SUPABASE_SECRET_KEY`.
-    pub supabase_url: Option<String>,
-    /// The project's secret API key, needed only to delete accounts.
-    pub supabase_secret_key: Option<String>,
+    /// Admin credentials for deleting accounts, or `None` when account deletion
+    /// is not configured.
+    pub admin: Option<AdminConfig>,
 }
 
 fn normalise_base_url(raw: &str) -> &str {
@@ -79,14 +86,26 @@ impl Config {
                 .map_err(|_| ConfigError::BadPort(value))?,
             None => 8080,
         };
+        let auth_admin_url =
+            non_empty("AUTH_ADMIN_URL").map(|url| normalise_base_url(&url).to_owned());
+        let admin = if let Some(secret) = non_empty("AUTH_ADMIN_JWT_SECRET") {
+            let url = auth_admin_url.unwrap_or_else(|| auth_urls[0].clone());
+            Some(AdminConfig::Jwt { url, secret })
+        } else if let Some(key) = non_empty("SUPABASE_SECRET_KEY") {
+            let url = auth_admin_url
+                .or(supabase_url)
+                .unwrap_or_else(|| auth_urls[0].clone());
+            Some(AdminConfig::StaticKey { url, key })
+        } else {
+            None
+        };
         Ok(Config {
             database_url,
             port,
             auth_urls,
             auth_jwt_secret: non_empty("AUTH_JWT_SECRET")
                 .or_else(|| non_empty("SUPABASE_JWT_SECRET")),
-            supabase_url,
-            supabase_secret_key: non_empty("SUPABASE_SECRET_KEY"),
+            admin,
         })
     }
 }
@@ -112,8 +131,65 @@ mod tests {
         .expect("config");
         assert_eq!(cfg.auth_urls, vec!["https://ref.supabase.co"]);
         assert_eq!(cfg.auth_jwt_secret.as_deref(), Some("legacy-secret"));
-        assert_eq!(cfg.supabase_secret_key.as_deref(), Some("sb_secret_123"));
+        assert_eq!(
+            cfg.admin,
+            Some(AdminConfig::StaticKey {
+                url: "https://ref.supabase.co".into(),
+                key: "sb_secret_123".into(),
+            })
+        );
         assert_eq!(cfg.port, 8080);
+    }
+
+    #[test]
+    fn auth_admin_jwt_secret_selects_minted_jwt_mode() {
+        let cfg = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            (
+                "AUTH_URLS",
+                "https://auth.takt.example,https://ref.supabase.co",
+            ),
+            ("AUTH_ADMIN_URL", "https://auth.takt.example/auth/v1/"),
+            ("AUTH_ADMIN_JWT_SECRET", "gotrue-secret"),
+            ("SUPABASE_SECRET_KEY", "sb_secret_ignored"),
+        ])
+        .expect("config");
+        assert_eq!(
+            cfg.admin,
+            Some(AdminConfig::Jwt {
+                url: "https://auth.takt.example".into(),
+                secret: "gotrue-secret".into(),
+            })
+        );
+
+        // Without AUTH_ADMIN_URL, falls back to the first URL in AUTH_URLS.
+        let cfg = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            (
+                "AUTH_URLS",
+                "https://auth.takt.example,https://ref.supabase.co",
+            ),
+            ("AUTH_ADMIN_JWT_SECRET", "gotrue-secret"),
+        ])
+        .expect("config");
+        assert_eq!(
+            cfg.admin,
+            Some(AdminConfig::Jwt {
+                url: "https://auth.takt.example".into(),
+                secret: "gotrue-secret".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn no_admin_secret_disables_account_deletion() {
+        let cfg = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            ("AUTH_URLS", "https://auth.takt.example"),
+            ("AUTH_ADMIN_URL", "https://auth.takt.example"),
+        ])
+        .expect("config");
+        assert_eq!(cfg.admin, None);
     }
 
     #[test]
