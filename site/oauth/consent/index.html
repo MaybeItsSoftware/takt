@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--
   The consent step of connecting an AI assistant to Takt (docs/remote-mcp.md).
-  Supabase's OAuth 2.1 server sends the browser here with ?authorization_id=…
-  (the project's "Authorization path", relative to its Site URL). The user
+  Takt's OAuth 2.1 auth server sends the browser here with ?authorization_id=…
+  (the server's "Authorization path", relative to its Site URL). The user
   signs in with their Takt account if they aren't already, sees which
   assistant is asking, and allows or denies it; supabase-js then sends the
   browser back to the assistant with a code or a refusal.
@@ -552,9 +552,10 @@
 <script type="module">
   import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
-  // The project the apps sign in with; the publishable key is meant to ship.
-  const SUPABASE_URL = "https://rsckzmldfpfjdrvulwke.supabase.co";
-  const SUPABASE_KEY = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U";
+  // Takt's self-hosted GoTrue auth server; standalone GoTrue ignores the
+  // apikey header, so a non-empty public placeholder is sent.
+  const SUPABASE_URL = "https://auth.takt.maybeitssoftware.co.uk";
+  const SUPABASE_KEY = "takt-public";
   // Kept across a Google or Apple round trip, so the redirect back is this
   // page's bare address, one exact entry in the project's redirect list.
   const PENDING = "takt.oauth.authorization_id";
