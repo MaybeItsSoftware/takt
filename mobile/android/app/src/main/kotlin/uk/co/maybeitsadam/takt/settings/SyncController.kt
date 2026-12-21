@@ -235,7 +235,12 @@ class SyncController(private val container: AppContainer) {
                 if (server != hint.serverURL) credentialStore.saveSignedOut(hint.copy(serverURL = server))
             }
             credentialStore.endpoints?.let { chosen ->
-                val moved = chosen.copy(serverURL = current(chosen.serverURL))
+                val movedServer = chosen.copy(serverURL = current(chosen.serverURL))
+                val moved = if (hostOf(movedServer.supabaseURL).equals(SupabaseAccounts.LEGACY_HOSTED_AUTH_HOST, ignoreCase = true)) {
+                    movedServer.copy(supabaseURL = hostedEndpoints.supabaseURL, supabaseKey = hostedEndpoints.supabaseKey)
+                } else {
+                    movedServer
+                }
                 if (moved != chosen) credentialStore.endpoints = moved.takeIf { it != hostedEndpoints }
             }
             credentialStore.pendingServer?.let { pending ->

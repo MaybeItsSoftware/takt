@@ -3,6 +3,7 @@ package uk.co.maybeitsadam.takt.settings
 import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Base64
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,6 +112,28 @@ class SupabaseMessagesTest {
         assertEquals("There's already an account for that email. Sign in instead.", SupabaseAccounts.describe("user_already_exists", "User already registered"))
         assertEquals("Signups not allowed for this instance.", SupabaseAccounts.describe("signup_disabled", "Signups not allowed for this instance"))
         assertEquals("Something_odd.", SupabaseAccounts.describe("something_odd", null))
+    }
+
+    @Test
+    fun retiredHostedSessionsAreDetectedWithoutAffectingSelfHostedOnes() {
+        fun jwt(iss: String): String {
+            val enc = Base64.getUrlEncoder().withoutPadding()
+            val header = enc.encodeToString("""{"alg":"ES256"}""".toByteArray(Charsets.UTF_8))
+            val payload = enc.encodeToString("""{"iss":"$iss"}""".toByteArray(Charsets.UTF_8))
+            return "$header.$payload.sig"
+        }
+
+        val oldToken = jwt("https://rsckzmldfpfjdrvulwke.supabase.co/auth/v1")
+        assertTrue(SupabaseAccounts.isRetiredHostedSession(oldToken, "https://auth.takt.maybeitssoftware.co.uk"))
+        assertFalse(SupabaseAccounts.isRetiredHostedSession(oldToken, "https://rsckzmldfpfjdrvulwke.supabase.co"))
+
+        val currentToken = jwt("https://auth.takt.maybeitssoftware.co.uk/auth/v1")
+        assertFalse(SupabaseAccounts.isRetiredHostedSession(currentToken, "https://auth.takt.maybeitssoftware.co.uk"))
+
+        val selfHostedToken = jwt("https://auth.example.com/auth/v1")
+        assertFalse(SupabaseAccounts.isRetiredHostedSession(selfHostedToken, "https://auth.example.com"))
+
+        assertFalse(SupabaseAccounts.isRetiredHostedSession("not-a-jwt", "https://auth.takt.maybeitssoftware.co.uk"))
     }
 }
 

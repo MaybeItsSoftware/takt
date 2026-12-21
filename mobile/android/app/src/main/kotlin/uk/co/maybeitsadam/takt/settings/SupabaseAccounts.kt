@@ -18,11 +18,15 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.exceptions.RestException
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.IOException
+import java.net.URI
 import java.time.Instant
+import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import uk.co.maybeitsadam.takt.core.SyncEndpoints
 import uk.co.maybeitsadam.takt.data.sync.AccessToken
 import uk.co.maybeitsadam.takt.data.sync.RefreshingAccessTokens
@@ -58,7 +62,7 @@ class SupabaseAccounts(private val store: SyncCredentialStore, val project: Sync
             alwaysAutoRefresh = false
             autoLoadFromStorage = true
             enableLifecycleCallbacks = false
-            sessionManager = SealedSessionManager(store)
+            sessionManager = SealedSessionManager(store, project.supabaseURL)
             defaultExternalAuthAction = ExternalAuthAction.CustomTabs()
         }
     }
@@ -87,7 +91,7 @@ class SupabaseAccounts(private val store: SyncCredentialStore, val project: Sync
                 forget()
                 throw SyncException.Unauthorized()
             }
-            throw IOException("Supabase answered ${error.statusCode} while refreshing the session.", error)
+            throw IOException("Auth server answered ${error.statusCode} while refreshing the session.", error)
         } catch (error: IllegalStateException) {
             // No session, or no refresh token in it.
             throw SyncException.Unauthorized()
@@ -167,12 +171,34 @@ class SupabaseAccounts(private val store: SyncCredentialStore, val project: Sync
         const val REDIRECT_SCHEME = "takt"
         const val REDIRECT_HOST = "auth-callback"
         const val REDIRECT_URL = "$REDIRECT_SCHEME://$REDIRECT_HOST"
+        internal const val LEGACY_HOSTED_AUTH_HOST = "rsckzmldfpfjdrvulwke.supabase.co"
 
         fun isRedirect(uri: Uri?): Boolean = uri?.scheme == REDIRECT_SCHEME && uri.host == REDIRECT_HOST
 
+        /**
+         * Whether [accessToken] is a JWT issued by the retired hosted Supabase
+         * project while this build targets another auth host. Returns false for
+         * non-JWT tokens or if this build still targets that host.
+         */
+        internal fun isRetiredHostedSession(accessToken: String, authURL: String): Boolean {
+            val currentHost = runCatching { URI(authURL).host }.getOrNull()
+            if (currentHost.equals(LEGACY_HOSTED_AUTH_HOST, ignoreCase = true)) return false
+            val issuer = jwtIssuer(accessToken) ?: return false
+            val issuerHost = runCatching { URI(issuer).host }.getOrNull() ?: return false
+            return issuerHost.equals(LEGACY_HOSTED_AUTH_HOST, ignoreCase = true)
+        }
+
+        private fun jwtIssuer(token: String): String? {
+            val parts = token.split('.')
+            if (parts.size < 2) return null
+            val payload = runCatching { Base64.getUrlDecoder().decode(parts[1]) }.getOrNull() ?: return null
+            val obj = runCatching { Json.parseToJsonElement(payload.toString(Charsets.UTF_8)).jsonObject }.getOrNull() ?: return null
+            return (obj["iss"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        }
+
         private fun UserSession.toAccessToken() = AccessToken(accessToken, Instant.ofEpochMilli(expiresAt.toEpochMilliseconds()))
 
-        /** What to show for a Supabase Auth failure, or null when it isn't one. */
+        /** What to show for an auth failure, or null when it isn't one. */
         fun message(error: Throwable): String? = when (error) {
             is AuthWeakPasswordException ->
                 "Choose a stronger password" + error.reasons.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = ": ").orEmpty() + "."
@@ -181,19 +207,19 @@ class SupabaseAccounts(private val store: SyncCredentialStore, val project: Sync
             else -> null
         }
 
-        /** Supabase's message for an error code, in the app's words where it has some. */
+        /** The auth server's message for an error code, in the app's words where it has some. */
         internal fun describe(code: String?, description: String?): String = when (code) {
             "invalid_credentials" -> "Wrong email or password."
             "email_not_confirmed" -> "Confirm your email first: open the link we sent you."
             "user_already_exists", "email_exists" -> "There's already an account for that email. Sign in instead."
             "over_email_send_rate_limit", "over_request_rate_limit" -> "Too many tries. Wait a minute, then try again."
-            else -> SyncException.sentence(description?.takeIf { it.isNotBlank() } ?: code ?: "Supabase refused that")
+            else -> SyncException.sentence(description?.takeIf { it.isNotBlank() } ?: code ?: "The auth server refused that")
         }
     }
 }
 
-/** Keeps Supabase's session sealed in the [SyncCredentialStore], instead of in plain preferences. */
-private class SealedSessionManager(private val store: SyncCredentialStore) : SessionManager {
+/** Keeps the auth session sealed in the [SyncCredentialStore], instead of in plain preferences. */
+private class SealedSessionManager(private val store: SyncCredentialStore, private val authURL: String) : SessionManager {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     override suspend fun saveSession(session: UserSession) = withContext(Dispatchers.IO) {
@@ -202,7 +228,12 @@ private class SealedSessionManager(private val store: SyncCredentialStore) : Ses
 
     override suspend fun loadSession(): UserSession = withContext(Dispatchers.IO) {
         val text = store.loadSession() ?: throw NoSessionFoundException()
-        json.decodeFromString(UserSession.serializer(), text)
+        val session = json.decodeFromString(UserSession.serializer(), text)
+        if (SupabaseAccounts.isRetiredHostedSession(session.accessToken, authURL)) {
+            store.clearSession()
+            throw NoSessionFoundException()
+        }
+        session
     }
 
     override suspend fun deleteSession() = withContext(Dispatchers.IO) { store.clearSession() }

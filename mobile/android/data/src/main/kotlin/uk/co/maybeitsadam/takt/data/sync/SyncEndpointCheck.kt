@@ -34,16 +34,16 @@ class SyncEndpointCheck(private val client: OkHttpClient = defaultClient) {
     }
 
     private suspend fun checkSupabase(project: String, key: String) {
-        val base = project.toHttpUrlOrNull() ?: throw SyncEndpointProblem("The Supabase URL isn't a web address.")
+        val base = project.toHttpUrlOrNull() ?: throw SyncEndpointProblem("The auth server URL isn't a web address.")
         val url = base.newBuilder().addPathSegments("auth/v1/settings").build()
         val request = Request.Builder().url(url).header("apikey", key).get().build()
-        val (status, body) = fetch(request) { "Couldn't reach the Supabase project at ${base.host}: $it" }
+        val (status, body) = fetch(request) { "Couldn't reach the auth server at ${base.host}: $it" }
         when (status) {
             200 -> if (!syncBodyIsJsonObject(body)) {
-                throw SyncEndpointProblem("${base.host} answered, but not as a Supabase project would. Check the URL.")
+                throw SyncEndpointProblem("${base.host} answered, but not as an auth server would. Check the URL.")
             }
-            401, 403 -> throw SyncEndpointProblem("Supabase refused that key. Use the project's publishable (or anon) key.")
-            else -> throw SyncEndpointProblem("${base.host} answered $status to /auth/v1/settings. Check that the URL is the project's own.")
+            401, 403 -> throw SyncEndpointProblem("The auth server refused that key. Use the project's publishable (or anon) key.")
+            else -> throw SyncEndpointProblem("${base.host} answered $status to /auth/v1/settings. Check that the URL is the auth server's own.")
         }
     }
 

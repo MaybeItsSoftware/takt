@@ -686,16 +686,16 @@ private fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: Signed
                     Modifier.testTag("sync_server_field"), KeyboardType.Uri,
                 )
                 Field(
-                    supabaseUrl, { supabaseUrl = it; sync.clearSignInError() }, "Supabase URL (https://<project>.supabase.co)",
+                    supabaseUrl, { supabaseUrl = it; sync.clearSignInError() }, "Auth server URL (https://auth.example.com)",
                     Modifier.testTag("sync_supabase_url_field"), KeyboardType.Uri,
                 )
                 Field(
-                    supabaseKey, { supabaseKey = it; sync.clearSignInError() }, "Supabase publishable key",
+                    supabaseKey, { supabaseKey = it; sync.clearSignInError() }, "API key (optional for self-hosted GoTrue)",
                     Modifier.testTag("sync_supabase_key_field"), KeyboardType.Ascii,
                 )
                 Text(
-                    "For a server you run yourself, and the Supabase project it trusts for accounts. " +
-                        "Leave a field blank to use Takt's. Changing them signs this device out.",
+                    "For a server you run yourself, and the auth server it trusts for accounts. " +
+                        "Leave a field blank to use Takt's (or leave the API key blank if your auth server doesn't need one). Changing them signs this device out.",
                     style = TaktTheme.type.small, color = TaktTheme.colors.mutedText,
                 )
                 PButton("Check", enabled = !signingIn, modifier = Modifier.testTag("sync_check_server")) {
