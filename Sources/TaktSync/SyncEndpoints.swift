@@ -51,7 +51,7 @@ public struct SyncEndpoints: Codable, Equatable, Sendable {
       throw SyncError.invalid("The sync server address isn't a web address.")
     }
     guard let project = URL(string: resolved.supabaseUrl) else {
-      throw SyncError.invalid("The Supabase URL isn't a web address.")
+      throw SyncError.invalid("The auth server URL isn't a web address.")
     }
     return SyncEndpoints(serverURL: server, supabaseURL: project, supabaseKey: resolved.supabaseKey)
   }
@@ -63,8 +63,15 @@ public struct SyncEndpoints: Codable, Equatable, Sendable {
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     serverURL = SyncServer.current(try container.decode(URL.self, forKey: .serverURL))
-    supabaseURL = try container.decode(URL.self, forKey: .supabaseURL)
-    supabaseKey = try container.decode(String.self, forKey: .supabaseKey)
+    let decodedAuthURL = try container.decode(URL.self, forKey: .supabaseURL)
+    let decodedAuthKey = try container.decode(String.self, forKey: .supabaseKey)
+    if SyncServer.legacySupabaseURLs.contains(decodedAuthURL) {
+      supabaseURL = SyncServer.supabaseURL
+      supabaseKey = SyncServer.supabasePublishableKey
+    } else {
+      supabaseURL = decodedAuthURL
+      supabaseKey = decodedAuthKey
+    }
   }
 }
 
@@ -97,18 +104,18 @@ public enum SyncEndpointCheck {
     request.setValue(key, forHTTPHeaderField: "apikey")
     let host = project.host() ?? project.absoluteString
     let (data, status) = try await fetch(request, session: session) { reason in
-      "Couldn't reach the Supabase project at \(host): \(reason)"
+      "Couldn't reach the auth server at \(host): \(reason)"
     }
     switch status {
     case 200:
       guard syncBodyIsJsonObject(body: String(decoding: data, as: UTF8.self)) else {
-        throw SyncError.invalid("\(host) answered, but not as a Supabase project would. Check the URL.")
+        throw SyncError.invalid("\(host) answered, but not as an auth server would. Check the URL.")
       }
     case 401, 403:
-      throw SyncError.invalid("Supabase refused that key. Use the project's publishable (or anon) key.")
+      throw SyncError.invalid("The auth server refused that key. Use the project's publishable (or anon) key.")
     default:
       throw SyncError.invalid(
-        "\(host) answered \(status) to /auth/v1/settings. Check that the URL is the project's own.")
+        "\(host) answered \(status) to /auth/v1/settings. Check that the URL is the auth server's own.")
     }
   }
 
