@@ -105,7 +105,8 @@ platform :ios do
       # not exist". A network, auth or server failure is raised as itself
       # rather than taken for a new app and sent notes Apple then refuses.
       raise unless e.message == "No data" || e.message =~ /does not exist|NOT_FOUND/i
-      { notes: "Takt works fully without an account: sync is optional and off until you sign in under Settings → Sync." }
+      # The same notes as are pasted by hand later (docs/app-review-notes.txt).
+      { notes: File.read(File.join(ROOT, "..", "..", "docs", "app-review-notes.txt")).strip }
     end
 
     upload_to_app_store(

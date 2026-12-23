@@ -108,7 +108,21 @@ to sync; that's still "collected" for Apple's purposes.
 **Sign-in for review:** App Review needs a working account.
 `scripts/review_account.sh` creates `appreview@maybeitssoftware.co.uk` with a
 password (confirmed, so it never needs mail) and prints the password; put it
-under App Review Information.
+under App Review Information → Sign-In Information. Give the account a `comp`
+entitlement (`docs/sync.md`) so the reviewer can sync without buying Takt Sync;
+the notes say it has one.
+
+**Review notes:** App Review held 1.0 on 17 November 2026 under guideline 2.1
+(Information Needed) and asked for six things. Paste
+[`app-review-notes.txt`](app-review-notes.txt) whole into App Review
+Information → Notes. It answers them in Apple's order. For item 1, record the
+screen on a physical iPhone running the latest iOS, from launch: add and
+complete a task, a Focus session, Settings → Sync → sign in with the review
+account, the Takt Sync purchase sheet (Sandbox), and Delete account. Attach the
+recording under App Review Information → Attachment. CI runs
+`scripts/check_app_review_notes.py`, which fails if the notes drop one of the
+six, pass 4000 characters, hold a password, or quote a label the iPhone app no
+longer shows. Change the notes when you rename one.
 
 **Account deletion:** Settings → Sync → Delete account (guideline 5.1.1(v)).
 
