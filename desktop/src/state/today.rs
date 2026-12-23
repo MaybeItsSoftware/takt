@@ -9,6 +9,7 @@ use super::App;
 use super::store::now_ms;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use takt_core::daily_progress::{DailyLens, DailyProgressSnapshot};
 use takt_core::focus::FocusContext;
 use takt_core::records::TaskRow;
 use takt_core::workspace::CoreWorkspace;
@@ -41,20 +42,40 @@ pub struct Today {
     /// Each daily due today, by its task: ticking that task logs the day
     /// rather than finishing it.
     pub daily_by_task: HashMap<String, DailyToday>,
+    /// Dailies already banked today, so evening completions stay visibly banked
+    /// instead of vanishing.
+    pub banked_today: Vec<BankedDaily>,
     /// The minute this was ranked in: when the clock moves on, the day is
     /// ranked again, so a start arriving or midnight passing shows.
     pub ranked_minute: i64,
     pub ladder_count: u64,
-    pub blocked_count: usize,
+
+    /// Tasks a condition rules out where you are (not dailies, which wait in
+    /// Later), each saying what it needs. Folded away under a heading
+    /// unless `show_ruled_out`, so you can open them and work one anyway.
+    pub ruled_out: Vec<DayRow>,
+    /// Whether the ruled-out tasks are drawn, and walked by the keys. Kept
+    /// when the day is ranked again.
+    pub show_ruled_out: bool,
+}
+
+/// One daily already ticked today, shown in the compact "Banked today" strip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BankedDaily {
+    pub task_id: String,
+    pub title: String,
+    pub summary: String,
 }
 
 /// A daily due today: which it is, and whether today is ticked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DailyToday {
     pub daily_id: String,
     pub done: bool,
     /// Today's ticks toward a daily done several times a day.
     pub times_done: i64,
+    /// Multi-horizon progress (`Build` / `Sustain`, Today / Week / Month / Goal).
+    pub progress: Option<DailyProgressSnapshot>,
 }
 
 impl Today {
@@ -87,6 +108,7 @@ impl Today {
             &mut self.dailies,
             &mut self.later,
             &mut self.ladder,
+            &mut self.ruled_out,
         ] {
             section.retain(|row| row.task.status == "open" || !ids.contains(&row.task.id));
         }
@@ -99,6 +121,7 @@ impl Today {
             .chain(self.dailies.iter())
             .chain(self.later.iter())
             .chain(self.ladder.iter())
+            .chain(self.ruled_out.iter().filter(|_| self.show_ruled_out))
     }
 }
 
@@ -145,6 +168,13 @@ pub fn compute(
     let owed = core
         .dailies_on(now, zone.clone())
         .map_err(|e| e.to_string())?;
+    let owed_ids: Vec<String> = owed.iter().map(|d| d.daily.id.clone()).collect();
+    let progress_by_daily: HashMap<String, DailyProgressSnapshot> = core
+        .daily_progress_snapshots(owed_ids, now, zone.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|snap| (snap.daily_id.clone(), snap))
+        .collect();
     let daily_by_task: HashMap<String, DailyToday> = owed
         .iter()
         .map(|daily| {
@@ -157,8 +187,29 @@ pub fn compute(
                         .as_ref()
                         .is_some_and(|c| c.completed_at_ms.is_some()),
                     times_done: daily.contribution.as_ref().map_or(0, |c| c.times_done),
+                    progress: progress_by_daily.get(&daily.daily.id).cloned(),
                 },
             )
+        })
+        .collect();
+    let banked_today: Vec<BankedDaily> = owed
+        .iter()
+        .filter(|daily| {
+            daily
+                .contribution
+                .as_ref()
+                .is_some_and(|c| c.completed_at_ms.is_some())
+        })
+        .map(|daily| {
+            let summary = progress_by_daily
+                .get(&daily.daily.id)
+                .map(banked_summary)
+                .unwrap_or_default();
+            BankedDaily {
+                task_id: daily.task.id.clone(),
+                title: daily.task.title.clone(),
+                summary,
+            }
         })
         .collect();
     let done_today = |id: &str| daily_by_task.get(id).is_some_and(|d| d.done);
@@ -200,16 +251,65 @@ pub fn compute(
             })
         })
         .collect();
+    let ruled_out =
+        ruled_out_by_conditions(&core, &workspace_id, &next.blocked, &daily_by_task, &shown)?;
     Ok(Today {
         day,
         dailies,
         later,
         ladder,
         daily_by_task,
+        banked_today,
         ranked_minute: now / 60_000,
         ladder_count: next.ranked_count,
-        blocked_count: next.blocked.len(),
+        ruled_out,
+        show_ruled_out: false,
     })
+}
+
+/// Short label for the "Banked today" footer strip.
+pub fn banked_summary(snap: &DailyProgressSnapshot) -> String {
+    match snap.lens {
+        DailyLens::Sustain => format!("{}%", (snap.signal_now * 100.0).round() as i64),
+        DailyLens::Build => {
+            if let Some(delta) = snap.today.metric_done.filter(|d| *d > 0.0) {
+                let unit = short_unit(snap.metric_unit.as_deref());
+                format!("+{}{unit}", format_metric_number(delta))
+            } else if snap.total_sessions > 0 {
+                format!("#{}", snap.total_sessions)
+            } else {
+                String::new()
+            }
+        }
+    }
+}
+
+/// Compact human number for words/pages chips: `14300` → `14.3k`, `1.5` → `1.5`, `200` → `200`.
+pub fn format_metric_number(value: f64) -> String {
+    let abs = value.abs();
+    if abs >= 10_000.0 {
+        let k = value / 1000.0;
+        let rounded = (k * 10.0).round() / 10.0;
+        if (rounded - rounded.round()).abs() < 1e-6 {
+            format!("{}k", rounded.round() as i64)
+        } else {
+            format!("{rounded:.1}k")
+        }
+    } else if (value - value.round()).abs() < 0.05 {
+        format!("{}", value.round() as i64)
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+pub fn short_unit(unit: Option<&str>) -> &'static str {
+    match unit.map(|u| u.trim().to_ascii_lowercase()).as_deref() {
+        Some("words" | "word" | "w") => "w",
+        Some("pages" | "page" | "p") => "p",
+        Some("minutes" | "minute" | "min" | "m") => "m",
+        Some("lines" | "line") => "L",
+        _ => "",
+    }
 }
 
 /// The day, the dailies and Later.
@@ -248,6 +348,56 @@ fn waiting_on_conditions(
     Ok(groups
         .into_iter()
         .map(|(task, groups)| (task.to_string(), needs_label(groups, &names)))
+        .collect())
+}
+
+/// The tasks, not dailies, that a condition rules out where you are, in the
+/// ranking's order, each explained by what it needs.
+fn ruled_out_by_conditions(
+    core: &CoreWorkspace,
+    workspace_id: &str,
+    blocked: &[takt_core::ranking::Blocked],
+    dailies: &HashMap<String, DailyToday>,
+    shown: &HashSet<String>,
+) -> Result<Vec<DayRow>, String> {
+    let wanted: Vec<(&str, &Vec<Vec<String>>)> = blocked
+        .iter()
+        .filter(|entry| {
+            !dailies.contains_key(&entry.candidate.id) && !shown.contains(&entry.candidate.id)
+        })
+        .filter_map(|entry| {
+            entry.reasons.iter().find_map(|reason| match reason {
+                takt_core::focus::Unavailable::MissingConditions { groups } => {
+                    Some((entry.candidate.id.as_str(), groups))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names: HashMap<String, String> = core
+        .conditions(workspace_id.to_string())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|condition| (condition.id, condition.name))
+        .collect();
+    let mut tasks: HashMap<String, TaskRow> = core
+        .tasks_by_id(wanted.iter().map(|(id, _)| id.to_string()).collect())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|task| (task.id.clone(), task))
+        .collect();
+    Ok(wanted
+        .into_iter()
+        .filter_map(|(id, groups)| {
+            Some(DayRow {
+                task: tasks.remove(id)?,
+                reason: "conditions".into(),
+                explanation: Some(needs_label(groups, &names)),
+            })
+        })
         .collect())
 }
 
@@ -372,6 +522,7 @@ impl App {
                 // stays drawn where it was until its seconds are up, so its
                 // celebration plays and a slip can be undone.
                 today.keep_lingering(&self.today, &self.lingering);
+                today.show_ruled_out = self.today.show_ruled_out;
                 let keep = self
                     .selected_task
                     .as_deref()
@@ -402,6 +553,23 @@ impl App {
         self.today.ranked_minute = minute;
         self.reload_today();
         true
+    }
+
+    /// Opens or folds Today's tasks ruled out by conditions. Folding them
+    /// away with one selected moves the selection to the day's first row.
+    pub fn toggle_ruled_out(&mut self) {
+        self.today.show_ruled_out = !self.today.show_ruled_out;
+        let hidden = !self.today.show_ruled_out
+            && self
+                .selected_task
+                .as_deref()
+                .is_some_and(|id| self.today.ruled_out.iter().any(|row| row.task.id == id));
+        if hidden {
+            self.selected_task = self.today.rows().next().map(|row| row.task.id.clone());
+        }
+        if self.scope == super::Scope::Today {
+            self.reload_rows();
+        }
     }
 
     /// The rows Today draws, in order: what the keys move through there.

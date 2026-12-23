@@ -9,7 +9,7 @@
 //! address, a shortcut being recorded) come up over it while it is in front.
 
 use super::icons::icon;
-use super::widgets::{field_text, spinner};
+use super::widgets::{field_line, spinner};
 use super::{MONO_FONT, Takt, Tokens};
 use crate::platform::hotkeys::Hotkey;
 use crate::state::Editing;
@@ -686,7 +686,7 @@ impl Takt {
                         .border_color(t.accent)
                         .bg(t.background)
                         .child(icon("search", 14.).text_color(t.muted))
-                        .child(div().flex_1().min_w_0().overflow_hidden().child(field_text(
+                        .child(div().flex_1().min_w_0().flex().child(field_line(
                             &self.settings_field,
                             "Search settings…",
                             t,
@@ -1257,7 +1257,7 @@ impl Takt {
                         .border_b_1()
                         .border_color(t.border_variant)
                         .child(icon("search", 12.).text_color(t.muted))
-                        .child(div().flex_1().min_w_0().overflow_hidden().child(field_text(
+                        .child(div().flex_1().min_w_0().flex().child(field_line(
                             &self.settings_menu.field,
                             "Filter…",
                             t,

@@ -56,6 +56,10 @@ pub enum CoreError {
     DependencyCycle,
     #[error("No filter list with id {id}.")]
     MissingFilterList { id: String },
+    #[error("No automation with id {id}.")]
+    MissingAutomation { id: String },
+    #[error("{detail}")]
+    InvalidAutomation { detail: String },
     #[error("{detail}")]
     InvalidFilter { detail: String },
     #[error("{detail}")]
@@ -82,6 +86,9 @@ pub enum CoreError {
     /// (`google_calendar.rs`).
     #[error("{detail}")]
     GoogleCalendar { detail: String },
+    /// Invalid daily progress / metric input (`daily_progress.rs`).
+    #[error("{detail}")]
+    InvalidMetric { detail: String },
 }
 
 impl From<rusqlite::Error> for CoreError {

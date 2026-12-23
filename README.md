@@ -115,7 +115,7 @@ So none of it is reachable only by something you already have to know.
 | `tc` | Hide or show completed tasks — a completed task stays put for three seconds and then leaves the list; `tc` shows them all again |
 | `bu` | Bury the task: it starts tomorrow, so until then it sinks, greyed and subtasks and all, to the **Buried** section below its blocked siblings in the outline, on the board and in the matrix — and Today picks it up the morning it arrives. `start <value>` buries it until any other time; `clear start` digs it up |
 | `tl` | Hide or show buried tasks — anything whose start is still to come. Shown by default; `tl` hides them, with their subtasks. A filter list with a start-date rule always shows what it matches, and jumping to a buried task from search shows them again |
-| `gf` | Time the task inline: a clock counts up on its row and in the status bar, with no set length, no break, no focus pill and no question at the end — Finish or Stop logs the time. With a block running, queue the task behind it |
+| `gf` | Time the task inline: a clock counts up on its row and in the status bar, with no set length, no break, no focus pill and no question at the end — `gf` again stops it and logs the time while leaving the task open, and Finish completes it. With another block running, queue the task behind it |
 | `gm` | Start focus mode on the task: a timer with the focus pill and the panel's queue, which asks how it went when it ends. With a block running, queue the task behind it. Mac only |
 | `gp` | Start a pomodoro on the task, in focus mode: a block of the suggested length (25 minutes unless the task's estimate says otherwise), with a break offered at its end. With a block running, queue the task behind it. Mac only |
 | `Cmd+Shift+Return` | Finish the running focus block — completes its task and asks how it went, as Done does. Works from anywhere in the window, inside a field too |
@@ -147,7 +147,7 @@ So none of it is reachable only by something you already have to know.
 | `Cmd+Shift+{` / `Cmd+Shift+}`, or `[` / `]` | In a dock, its previous / next tab — Inspector and Conditions on the right, Done and Timeline below — with the keyboard brought along (Zed's previous / next tab; on a task pane the same chords change list). `Ctrl+Tab` leaves it for the next region |
 | `oo` / `Cmd+Alt+I` | List settings |
 | `Cmd+Z` / `Cmd+Shift+Z`, or `Ctrl+Z` / `Ctrl+Shift+Z`, or `uu` | Undo / redo |
-| `Cmd+Shift+P` / `Cmd+K` | The command palette — everything the workspace can do, and its key |
+| `/` / `Cmd+K` | The command palette — everything the workspace can do, and its key |
 | `Cmd+/` | The same commands, grouped as a reference |
 | `Esc` | Cancel what you are typing, or leave the surface you are in |
 
@@ -457,7 +457,7 @@ dock under them — so none of it is reachable only by a key you have to already
 | `Up` / `Down` (or `j` / `k`) | Move between cards, and through the subtasks of an open one |
 | `Right` / `l` | Open a card to show its subtasks, then step into them — on one with none, go to the inspector |
 | `Left` / `h` | Fold an open card, or step from a subtask up to its card — at the top of the day, back to the list in the sidebar |
-| `gf` / `gm` / `gp` (window), `Return` / `p` (panel) | Time the card inline / start focus mode / a pomodoro on the card you are on, or queue it behind the one running |
+| `gf` / `gm` / `gp` (window), `Return` / `p` (panel) | Time the card inline (`gf` again stops it, leaving it open) / start focus mode / a pomodoro on the card you are on, or queue it behind another running one |
 | `Space` / `x` | Tick the card off without running a block — on the running card, finish it |
 | `Return` | Add a task — on a subtask, the next subtask under the same card (in the panel, from what you typed) |
 | `Ctrl+T` | Plan the card for today, or take it off — an overdue or dated card becomes one you placed |
@@ -667,9 +667,12 @@ for now; what they do there reaches the phones through sync.
 
 `⌃⌥⇧⌘F` summons the focus panel over whatever app you are in, and pressing
 it again puts the panel away; `Esc` does too. Up behind another app's
-window, it is brought forward instead. While a block runs and only the pill
-is up, the hotkey gives the pill the keyboard rather than growing it (see
-below). It is the one hotkey for starting, finding and adding tasks:
+window, it is brought forward instead. It never brings the main window with
+it: the app you were in stays in front, and only the panel takes the
+keyboard. While anything runs — an inline `gf` timer too, which has no
+pill of its own — the hotkey is for the one-line pill instead (see below):
+it gives the pill the keyboard, again hides the pill, and again brings it
+back. It is the one hotkey for starting, finding and adding tasks:
 Quick Add has no hotkey of its own any more. The status item's menu, `Cmd+8`
 and the app menu's Quick Add open it too. Rebind or disable the hotkey in
 Settings → Keyboard.
@@ -680,6 +683,12 @@ pill elsewhere), and putting it away while a block runs shrinks it back into
 the pill. Starting a block from the panel does the same. With nothing
 running it appears and goes at once. With Reduce Motion on, nothing
 animates.
+
+With nothing running it opens on **Suggested for now**: the top three of
+the day, in Today's order, with a line saying how many more there are.
+Moving past the third (or clicking that line) lists the whole day. The
+footer names only the keys that start, find or add, and hide; `?` shows
+every key, and again goes back to the few.
 
 While a block runs its top line is the pill's own: the running task, its
 clock and the pill's buttons, with collapse in place of expand. It opens on
@@ -710,14 +719,15 @@ them out:
 | Key | Action |
 | --- | --- |
 | `j` / `k`, `↓` / `↑` | Move through the queue |
-| `Return` / `p` | Start a timer / a pomodoro on the highlighted task, or while a block runs queue it as one |
+| `Return`, `/` or `n` | Type, to find or add a task |
+| `t` / `p` | Start a timer / a pomodoro on the highlighted task, or while a block runs queue it as one |
 | `o` | Open the highlighted task (or with none, the running one) in the main window, which takes the keyboard |
 | `Space` | Pause or resume the running block (on a break, back to work) |
 | `d` | Finish the block, completing its task, and ask how it went |
 | `s` | Stop: the time so far is logged and the task stays open |
 | `Cmd+Backspace` | Delete the highlighted task |
-| `/` or `n` | Type, to find or add a task |
 | `Cmd+V` | Paste into the field, to find or add what was copied, as if `/` came first |
+| `?` | Every key in the footer, or back to the few |
 | `Esc` | Hide the panel: back to the pill while a block runs |
 
 While the block's "how did it go?" question is up, the keys answer it
@@ -743,15 +753,19 @@ Once it is answered, `Return` goes on from the top of what is next.
 
 Starting any block, a timer or a pomodoro, puts up **the focus pill**: a small
 strip at the top centre of the main display with the task's title and its
-clock, counting up for a timer and down for a pomodoro or a break, and three
-buttons: pause or resume, finish, and expand into the focus panel. It floats
+clock, counting up for a timer and down for a pomodoro or a break, and four
+buttons: pause or resume, finish, expand into the focus panel, and `×` to stop
+the block and close the pill (logging the time so far and leaving the task
+open). It floats
 over every app without taking the keyboard from the one you are in. Drag it
 anywhere. It goes when the session ends. Turn it off with **Show the focus
 pill while a block runs** in Settings → Focus.
 
 The panel's hotkey with only the pill up gives the pill the keyboard, on
-finish, while the app you are in stays in front; pressing it again hands
-the keyboard back:
+finish, while the app you are in stays in front; pressing it again hides
+the pill and hands the keyboard back, and a third press brings the pill
+back with the keyboard. `Esc` hands the keyboard back and leaves the pill
+up:
 
 | Key | Action |
 | --- | --- |
@@ -760,6 +774,7 @@ the keyboard back:
 | `Space` or `p` | Pause or resume (on a break, back to work) |
 | `d` | Finish: complete the task, and the panel asks how it went |
 | `e` | Expand into the focus panel |
+| `s` | Stop the block and close the pill (logs time so far, task stays open) |
 | `Esc` | Hand the keyboard back |
 
 ## Command palette

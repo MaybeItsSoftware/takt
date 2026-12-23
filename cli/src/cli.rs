@@ -303,6 +303,24 @@ pub enum DailyCommand {
         /// Move it to this place in the dailies' order, 1 being first.
         #[arg(long, value_name = "N")]
         position: Option<i64>,
+        /// Progress lens: build or sustain.
+        #[arg(long, value_name = "LENS")]
+        lens: Option<String>,
+        /// Metric unit (e.g. words, pages).
+        #[arg(long, value_name = "UNIT")]
+        unit: Option<String>,
+        /// Daily metric target (e.g. 200 words or 1 page).
+        #[arg(long, value_name = "N")]
+        daily_target: Option<f64>,
+        /// Weekly metric target.
+        #[arg(long, value_name = "N")]
+        weekly_target: Option<f64>,
+        /// Monthly metric target.
+        #[arg(long, value_name = "N")]
+        monthly_target: Option<f64>,
+        /// Overall goal target (e.g. 50000 words or 110 pages).
+        #[arg(long, value_name = "N")]
+        goal: Option<f64>,
     },
     /// Tick a daily for today.
     Tick {
@@ -310,6 +328,19 @@ pub enum DailyCommand {
         /// Un-tick it instead.
         #[arg(long)]
         off: bool,
+    },
+    /// Record a word count, page count, or other metric reading for today.
+    Metric {
+        daily_id: String,
+        /// Cumulative reading (e.g. total words or current page number).
+        #[arg(long, value_name = "N")]
+        value: Option<f64>,
+        /// Amount added today (e.g. 200 words or 5 pages).
+        #[arg(long, value_name = "N")]
+        delta: Option<f64>,
+        /// Optional short note / breadcrumb for today.
+        #[arg(long, value_name = "TEXT")]
+        note: Option<String>,
     },
 }
 
@@ -568,8 +599,14 @@ pub enum WsCommand {
         #[arg(long, conflicts_with_all = ["conditions", "nothing"])]
         off: bool,
     },
-    /// Delete a task and its subtree.
-    Rm { task_id: String },
+    /// Delete tasks, each with its subtree. Several ids are one undo step.
+    Rm {
+        #[arg(required = true, num_args = 1.., value_name = "TASK_ID")]
+        task_ids: Vec<String>,
+        /// Say what would be deleted without deleting.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Filter lists — Today, Everything and your own — with their rules.
     Filters,
     /// The tasks a filter list shows, by id or name.
@@ -597,6 +634,29 @@ pub enum WsCommand {
     },
     /// Delete a filter list. No task changes.
     FilterRm { filter_list_id: String },
+    /// Automations, with when each next fires.
+    Auto,
+    /// Make an automation from its JSON: {"name", "when", "then", "mode"?}.
+    /// See `automation_create` in docs/mcp-server.md for the shapes.
+    AutoNew {
+        #[arg(value_name = "JSON")]
+        definition: String,
+    },
+    /// Change an automation: a JSON edit, and/or turn it on or off.
+    AutoEdit {
+        automation_id: String,
+        /// Any of {"name", "mode", "when", "then"}, as JSON.
+        #[arg(long, value_name = "JSON")]
+        change: Option<String>,
+        /// Turn it on, clearing why it was off.
+        #[arg(long, conflicts_with = "off")]
+        on: bool,
+        /// Turn it off.
+        #[arg(long)]
+        off: bool,
+    },
+    /// Delete an automation. What it already did stays.
+    AutoRm { automation_id: String },
     /// Create a folder.
     NewFolder {
         #[arg(required = true, num_args = 1.., value_name = "NAME")]
@@ -1065,6 +1125,12 @@ pub fn resolve(cli: &Cli) -> Result<(String, Map<String, Value>)> {
                 archive,
                 unarchive,
                 position,
+                lens,
+                unit,
+                daily_target,
+                weekly_target,
+                monthly_target,
+                goal,
             } => {
                 arguments.insert("daily_id".into(), json!(daily_id));
                 insert_if_some(&mut arguments, "title", title.as_deref());
@@ -1080,12 +1146,42 @@ pub fn resolve(cli: &Cli) -> Result<(String, Map<String, Value>)> {
                 if let Some(position) = position {
                     arguments.insert("position".into(), json!(position));
                 }
+                insert_if_some(&mut arguments, "lens", lens.as_deref());
+                insert_if_some(&mut arguments, "metric_unit", unit.as_deref());
+                if let Some(v) = daily_target {
+                    arguments.insert("metric_daily_target".into(), json!(v));
+                }
+                if let Some(v) = weekly_target {
+                    arguments.insert("metric_weekly_target".into(), json!(v));
+                }
+                if let Some(v) = monthly_target {
+                    arguments.insert("metric_monthly_target".into(), json!(v));
+                }
+                if let Some(v) = goal {
+                    arguments.insert("metric_goal".into(), json!(v));
+                }
                 "daily_update"
             }
             DailyCommand::Tick { daily_id, off } => {
                 arguments.insert("daily_id".into(), json!(daily_id));
                 arguments.insert("done".into(), json!(!off));
                 "daily_tick"
+            }
+            DailyCommand::Metric {
+                daily_id,
+                value,
+                delta,
+                note,
+            } => {
+                arguments.insert("daily_id".into(), json!(daily_id));
+                if let Some(v) = value {
+                    arguments.insert("value".into(), json!(v));
+                }
+                if let Some(d) = delta {
+                    arguments.insert("delta".into(), json!(d));
+                }
+                insert_if_some(&mut arguments, "note", note.as_deref());
+                "daily_metric_record"
             }
         },
 
@@ -1366,9 +1462,17 @@ fn resolve_workspace(
             }
             "workspace_day_start_set"
         }
-        WsCommand::Rm { task_id } => {
-            arguments.insert("task_id".into(), json!(task_id));
-            "workspace_task_delete"
+        WsCommand::Rm { task_ids, dry_run } => {
+            if let ([task_id], false) = (task_ids.as_slice(), *dry_run) {
+                arguments.insert("task_id".into(), json!(task_id));
+                "workspace_task_delete"
+            } else {
+                arguments.insert("task_ids".into(), json!(task_ids));
+                if *dry_run {
+                    arguments.insert("dry_run".into(), json!(true));
+                }
+                "workspace_task_delete_many"
+            }
         }
         WsCommand::NewFolder { name, parent } => {
             arguments.insert("name".into(), json!(name.join(" ")));
@@ -1495,6 +1599,31 @@ fn resolve_workspace(
             arguments.insert("filter_list_id".into(), json!(filter_list_id));
             "workspace_filter_list_delete"
         }
+        WsCommand::Auto => "automation_list",
+        WsCommand::AutoNew { definition } => {
+            let definition = json_object(definition, "The automation")?;
+            arguments.extend(definition);
+            "automation_create"
+        }
+        WsCommand::AutoEdit {
+            automation_id,
+            change,
+            on,
+            off,
+        } => {
+            arguments.insert("automation_id".into(), json!(automation_id));
+            if let Some(change) = change {
+                arguments.extend(json_object(change, "--change")?);
+            }
+            if *on || *off {
+                arguments.insert("enabled".into(), json!(*on));
+            }
+            "automation_update"
+        }
+        WsCommand::AutoRm { automation_id } => {
+            arguments.insert("automation_id".into(), json!(automation_id));
+            "automation_delete"
+        }
     })
 }
 
@@ -1564,6 +1693,7 @@ pub fn render(tool: &str, outcome: &ToolOutcome, as_json: bool) {
         "task_matrix_set" => render_matrix_set(payload),
         "daily_add" | "daily_update" => render_daily(payload),
         "daily_tick" => render_tick(payload),
+        "daily_metric_record" => render_daily_metric(payload),
         "focus_status" => render_focus(payload),
         "focus_history" => render_focused(payload),
         "workspace_tree" => render_workspace_tree(payload),
@@ -1636,6 +1766,12 @@ pub fn render(tool: &str, outcome: &ToolOutcome, as_json: bool) {
             render_filter_list(payload)
         }
         "workspace_filter_list_tasks" => render_filter_list_tasks(payload),
+        "automation_list" => {
+            for automation in payload["automations"].as_array().into_iter().flatten() {
+                render_automation(automation);
+            }
+        }
+        "automation_create" | "automation_update" => render_automation(payload),
         "agent_instructions_get" if payload["scope"] == json!("task") => {
             render_instruction(payload)
         }
@@ -1912,7 +2048,56 @@ fn render_dailies(payload: &Value) {
         let title = daily.get("title").and_then(Value::as_str).unwrap_or("");
         let schedule = daily.get("schedule").and_then(Value::as_str).unwrap_or("");
         let id = daily.get("id").and_then(Value::as_str).unwrap_or("");
-        println!("  {marker} {title:<32}  {schedule:<16}  {id}");
+        let lens = daily.get("lens").and_then(Value::as_str).unwrap_or("build");
+        let extra = if lens == "sustain" {
+            match (
+                daily.get("signal_now").and_then(Value::as_f64),
+                daily.get("signal_if_done").and_then(Value::as_f64),
+            ) {
+                (Some(now), Some(next)) if next > now => format!("  {now:.0}%→{next:.0}%"),
+                (Some(now), _) => format!("  {now:.0}%"),
+                _ => String::new(),
+            }
+        } else if let Some(delta) = daily
+            .pointer("/today/metric_done")
+            .and_then(Value::as_f64)
+            .filter(|d| *d > 0.0)
+        {
+            let unit = daily
+                .get("metric_unit")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let ready = if daily.get("ready_to_bank") == Some(&Value::Bool(true)) {
+                " ✓"
+            } else {
+                ""
+            };
+            format!("  +{delta} {unit}{ready}")
+        } else if let Some(total) = daily.get("total_sessions").and_then(Value::as_i64)
+            && total > 0
+        {
+            format!("  #{total}")
+        } else {
+            String::new()
+        };
+        println!("  {marker} {title:<32}  {schedule:<16}  {id}{extra}");
+    }
+}
+
+fn render_daily_metric(payload: &Value) {
+    let title = payload.get("title").and_then(Value::as_str).unwrap_or("");
+    let unit = payload.get("unit").and_then(Value::as_str).unwrap_or("");
+    let delta = payload.get("metric_delta").and_then(Value::as_f64);
+    let value = payload.get("metric_value").and_then(Value::as_f64);
+    println!("  {title}");
+    if let Some(d) = delta {
+        println!("  today  +{d} {unit}");
+    }
+    if let Some(v) = value {
+        println!("  total  {v} {unit}");
+    }
+    if payload.get("ready_to_bank") == Some(&Value::Bool(true)) {
+        println!("  status ready to bank");
     }
 }
 
@@ -2399,6 +2584,40 @@ fn render_workspace_dependencies(payload: &Value) {
 }
 
 /// Name, id and the core's one-line reading of the rules.
+/// `text` as a JSON object, or why not.
+fn json_object(text: &str, what: &str) -> Result<Map<String, Value>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(object)) => Ok(object),
+        Ok(_) => Err(ToolError::new(format!("{what} must be a JSON object."))),
+        Err(error) => Err(ToolError::new(format!("{what} is not JSON: {error}"))),
+    }
+}
+
+fn render_automation(automation: &Value) {
+    if automation.get("id").is_none() {
+        return render_fallback(automation);
+    }
+    let state = if automation["enabled"] == json!(false) {
+        "  (off)"
+    } else if automation["done"] == json!(true) {
+        "  (done)"
+    } else {
+        ""
+    };
+    println!(
+        "  {}{state}  {}",
+        text_of(&automation["name"]),
+        text_of(&automation["id"])
+    );
+    println!("      {}", text_of(&automation["summary"]));
+    if let Some(next) = automation["next_at"].as_str() {
+        println!("      next {next}");
+    }
+    if let Some(reason) = automation["disabled_reason"].as_str() {
+        println!("      {reason}");
+    }
+}
+
 fn render_filter_list(filter: &Value) {
     if filter.get("id").is_none() {
         return render_fallback(filter);

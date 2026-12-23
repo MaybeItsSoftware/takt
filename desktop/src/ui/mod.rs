@@ -11,6 +11,7 @@ mod celebrate;
 mod chrome;
 mod commitment;
 mod dock;
+mod fading_text;
 pub mod icons;
 mod link_preview;
 mod log_time;
@@ -111,6 +112,12 @@ pub struct Takt {
     /// The focus pill, while a block runs, and whether one is on its way.
     pill: Option<gpui::WindowHandle<pill::FocusPill>>,
     pill_opening: bool,
+    /// Summoned by the hotkey while hidden: once it opens, the pill takes
+    /// the keyboard, to hand it back to this app (when one was in front).
+    pill_keyboard_from: Option<Option<i32>>,
+    /// The session the hotkey asked the pill up for, though it would not
+    /// be up by itself: an inline timer (`gf`), or the pill turned off.
+    pill_summoned_session: Option<String>,
     /// Where the pill last was, so the panel grows out of it and it comes
     /// back there.
     pill_at: Option<gpui::Bounds<gpui::Pixels>>,
@@ -236,6 +243,8 @@ impl Takt {
             panel_return_to: None,
             pill: None,
             pill_opening: false,
+            pill_keyboard_from: None,
+            pill_summoned_session: None,
             pill_at: None,
             main: None,
             settings_window: None,
@@ -269,10 +278,19 @@ impl Takt {
                         this.app.expire_lingering();
                     }
                     this.app.tick_reminders();
+                    // Start the day, place habits, make due follow-ups.
+                    if this.app.tick_engines() {
+                        this.rank_today(cx);
+                        cx.notify();
+                    }
                     // A session ended or begun anywhere (a click, the CLI,
                     // another device) shows or puts away the pill.
                     this.sync_pill(cx);
                     if this.poll_notes_editor() {
+                        cx.notify();
+                    }
+                    if this.app.poll_metrics(false) {
+                        this.rank_today(cx);
                         cx.notify();
                     }
                     if this.app.check_external_writes() {
@@ -363,11 +381,14 @@ impl Takt {
         use crate::platform::Event;
         match event {
             Event::ShowWindow => self.show_main_window(cx),
-            // The one hotkey shows the panel, or puts it away when it is up.
-            // Up but behind another app's window, it is brought forward
-            // and given the keyboard instead.
-            // With only the pill up, it takes the keyboard, and a second
-            // press hands the keyboard back; its expand button grows it.
+            // The one hotkey shows the mini player, or puts it away when it
+            // is up and has the keyboard, and never brings the main window
+            // with it. Up but without the keyboard, it is given the
+            // keyboard instead.
+            // While a block runs the mini player is the pill, one line: the
+            // hotkey gives it the keyboard, a second press hides it (and
+            // hands the keyboard back), and a third brings it back with the
+            // keyboard. Its expand button grows it into the panel.
             Event::FocusPanel => {
                 if !self.panel_open(cx)
                     && let Some(pill) = self.pill.filter(|_| self.pill_open(cx))
@@ -376,13 +397,18 @@ impl Takt {
                         .update(cx, |pill, window, _| pill.has_keyboard(window))
                         .unwrap_or(false);
                     if keyed {
-                        // Again: the keyboard goes back where it was.
+                        // Again: the keyboard goes back where it was, and
+                        // the pill goes until the hotkey brings it back.
+                        self.app.pill_dismissed_session =
+                            self.app.focus_session.as_ref().map(|s| s.id.clone());
+                        self.pill_summoned_session = None;
                         cx.defer(move |cx| {
                             let _ = pill.update(cx, |pill, _, cx| {
                                 pill.give_back();
                                 cx.notify();
                             });
                         });
+                        self.sync_pill(cx);
                     } else {
                         let back = crate::platform::frontmost_other_app();
                         cx.defer(move |cx| {
@@ -392,6 +418,19 @@ impl Takt {
                             });
                         });
                     }
+                    return;
+                }
+                // Something is running but the pill isn't up (hidden, an
+                // inline timer, or the pill turned off): the pill, one line,
+                // with the keyboard, rather than the whole panel.
+                if !self.panel_open(cx)
+                    && !self.pill_open(cx)
+                    && let Some(session) = self.app.focus_session.as_ref()
+                {
+                    self.app.pill_dismissed_session = None;
+                    self.pill_summoned_session = Some(session.id.clone());
+                    self.pill_keyboard_from = Some(crate::platform::frontmost_other_app());
+                    self.sync_pill(cx);
                     return;
                 }
                 let active = self.panel.as_ref().and_then(|handle| {
@@ -623,7 +662,6 @@ impl Takt {
                     }
                     window.activate_window();
                 });
-                cx.activate(true);
             }
         }
         self.sync_pill(cx);
@@ -634,10 +672,7 @@ impl Takt {
     /// entity, and closing runs `window_closed`, which does too.
     pub fn sync_pill(&mut self, cx: &mut Context<Self>) {
         // The panel is the pill grown larger: one or the other, not both.
-        let wanted = self.app.focus_session.is_some()
-            && self.app.prefs.focus_panel
-            && !self.app.focus_is_inline()
-            && !self.panel_open(cx);
+        let wanted = self.pill_belongs() && !self.panel_open(cx);
         let open = self.pill.is_some_and(|handle| {
             cx.windows()
                 .iter()
@@ -652,10 +687,17 @@ impl Takt {
             cx.defer(move |cx| {
                 let at = takt.read(cx).pill_at;
                 let handle = pill::open(takt.clone(), at, cx);
-                takt.update(cx, |this, _| {
+                let keyboard = takt.update(cx, |this, _| {
                     this.pill = handle;
                     this.pill_opening = false;
+                    this.pill_keyboard_from.take()
                 });
+                if let (Some(handle), Some(back)) = (handle, keyboard) {
+                    let _ = handle.update(cx, |pill, window, cx| {
+                        pill.take_keyboard(back, window);
+                        cx.notify();
+                    });
+                }
             });
         } else if !wanted && let Some(handle) = self.pill.take() {
             if let Ok(at) = handle.update(cx, |_, window, _| window.bounds()) {
@@ -665,6 +707,20 @@ impl Takt {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });
         }
+    }
+
+    /// Whether the pill belongs up, the panel aside: a block runs, and
+    /// either it is focus mode with the pill on, or the hotkey asked for it;
+    /// and it wasn't hidden.
+    pub fn pill_belongs(&self) -> bool {
+        let app = &self.app;
+        let Some(session) = app.focus_session.as_ref() else {
+            return false;
+        };
+        let id = Some(session.id.as_str());
+        let dismissed = app.pill_dismissed_session.as_deref() == id;
+        let summoned = self.pill_summoned_session.as_deref() == id;
+        !dismissed && (summoned || (app.prefs.focus_panel && !app.focus_is_inline()))
     }
 
     fn pill_open(&self, cx: &mut Context<Self>) -> bool {
@@ -1110,12 +1166,9 @@ impl Takt {
         }
     }
 
-    /// A fresh overlay: its field empty, or holding an edit's word.
+    /// A fresh overlay: its field empty, ready for typing.
     fn open_overlay_field(&mut self) {
         self.overlay.reset();
-        if let Some(prefill) = self.app.palette_prefill.take() {
-            self.overlay.field = TextField::new(&prefill);
-        }
         self.overlay.refresh(&self.app);
     }
 
@@ -1189,6 +1242,7 @@ impl Takt {
             FieldKey::Ignored => {
                 // ⌘K from search opens the palette over it, as Zed's does.
                 if let Some(key) = spell(&Press::from_keystroke(keystroke))
+                    && crate::keys::is_chord(&key)
                     && let Some(command) = self.app.bindings.command(&key, self.app.surface())
                     && command.id.starts_with("go")
                     && matches!(
@@ -1605,7 +1659,11 @@ impl Takt {
                 handle.scroll_to_item(card);
             }
         }
-        if let Some(index) = self
+        if let Some((at, _)) = self.app.new_item_slot() {
+            // The new list's name field, wherever it opened.
+            self.sidebar_scroll
+                .scroll_to_item(at, ScrollStrategy::Center);
+        } else if let Some(index) = self
             .app
             .sidebar_cursor_row()
             .and_then(|row| self.app.sidebar_rows.iter().position(|r| r.id == row.id))

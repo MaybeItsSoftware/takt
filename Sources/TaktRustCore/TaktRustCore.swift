@@ -1578,6 +1578,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func createTaskRequiring(task: NewTask, requirementGroups: [[String]], nowMs: Int64, zone: String) throws  -> String
     
     /**
+     * Computes multi-horizon progress snapshots (`Build` / `Sustain` lenses,
+     * Today / This Week / This Month / Goal) for the requested dailies.
+     */
+    func dailyProgressSnapshots(dailyIds: [String], nowMs: Int64, zone: String) throws  -> [DailyProgressSnapshot]
+    
+    /**
      * SQLite's `data_version` on this handle's connection: it moves when
      * another connection commits (the CLI, another process) and never for
      * this handle's own writes, so a client that writes only through the
@@ -1910,6 +1916,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func reconcileWaitingFollowUps(nowMs: Int64) throws  -> Bool
     
     /**
+     * Records an external or manual metric reading for today as one
+     * "Record Daily Metric" step.
+     */
+    func recordDailyMetric(dailyId: String, value: Double?, delta: Double?, note: String?, nowMs: Int64, zone: String) throws  -> MetricRecordOutcome
+    
+    /**
      * Keeps the space the server answered sharing a list or accepting an
      * invite with (`POST /v1/spaces`, `POST /v1/invites/<code>/accept`).
      * The next push sends a newly shared list's rows to it; the next pull
@@ -2055,6 +2067,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func setConditionProvides(id: String, providedIds: [String], nowMs: Int64) throws  -> Bool
     
     /**
+     * Updates a daily's lens, sustain settings, targets, and metric source as
+     * one "Update Daily Progress" step.
+     */
+    func setDailyProgressConfig(dailyId: String, config: DailyProgressConfig, nowMs: Int64) throws 
+    
+    /**
      * Makes an item a task or a nested list.
      */
     func setItemKind(id: String, kind: String, nowMs: Int64) throws 
@@ -2164,6 +2182,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
      * Android's badges.
      */
     func sidebarIndexWithOpenCounts(listIds: [String]) throws  -> SidebarIndex
+    
+    /**
+     * Skips today's (or the currently owed) instance of a task's active daily
+     * without deleting or archiving the daily, as one "Skip Daily" step.
+     */
+    func skipDailyToday(taskId: String, nowMs: Int64, zone: String) throws  -> Bool
     
     /**
      * Starts a focus session on a task, or returns the one running.
@@ -4027,6 +4051,22 @@ open func createTaskRequiring(task: NewTask, requirementGroups: [[String]], nowM
 }
     
     /**
+     * Computes multi-horizon progress snapshots (`Build` / `Sustain` lenses,
+     * Today / This Week / This Month / Goal) for the requested dailies.
+     */
+open func dailyProgressSnapshots(dailyIds: [String], nowMs: Int64, zone: String)throws  -> [DailyProgressSnapshot]  {
+    return try  FfiConverterSequenceTypeDailyProgressSnapshot.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_daily_progress_snapshots(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(dailyIds),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(zone),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * SQLite's `data_version` on this handle's connection: it moves when
      * another connection commits (the CLI, another process) and never for
      * this handle's own writes, so a client that writes only through the
@@ -4913,6 +4953,25 @@ open func reconcileWaitingFollowUps(nowMs: Int64)throws  -> Bool  {
 }
     
     /**
+     * Records an external or manual metric reading for today as one
+     * "Record Daily Metric" step.
+     */
+open func recordDailyMetric(dailyId: String, value: Double?, delta: Double?, note: String?, nowMs: Int64, zone: String)throws  -> MetricRecordOutcome  {
+    return try  FfiConverterTypeMetricRecordOutcome_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_record_daily_metric(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(dailyId),
+        FfiConverterOptionDouble.lower(value),
+        FfiConverterOptionDouble.lower(delta),
+        FfiConverterOptionString.lower(note),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(zone),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Keeps the space the server answered sharing a list or accepting an
      * invite with (`POST /v1/spaces`, `POST /v1/invites/<code>/accept`).
      * The next push sends a newly shared list's rows to it; the next pull
@@ -5308,6 +5367,21 @@ open func setConditionProvides(id: String, providedIds: [String], nowMs: Int64)t
 }
     
     /**
+     * Updates a daily's lens, sustain settings, targets, and metric source as
+     * one "Update Daily Progress" step.
+     */
+open func setDailyProgressConfig(dailyId: String, config: DailyProgressConfig, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_set_daily_progress_config(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(dailyId),
+        FfiConverterTypeDailyProgressConfig_lower(config),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Makes an item a task or a nested list.
      */
 open func setItemKind(id: String, kind: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -5595,6 +5669,22 @@ open func sidebarIndexWithOpenCounts(listIds: [String])throws  -> SidebarIndex  
     uniffi_takt_core_fn_method_coreworkspace_sidebar_index_with_open_counts(
             self.uniffiCloneHandle(),
         FfiConverterSequenceString.lower(listIds),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Skips today's (or the currently owed) instance of a task's active daily
+     * without deleting or archiving the daily, as one "Skip Daily" step.
+     */
+open func skipDailyToday(taskId: String, nowMs: Int64, zone: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_skip_daily_today(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(taskId),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(zone),uniffiCallStatus
     )
 })
 }
@@ -8963,6 +9053,9 @@ public struct ContributionRow: Equatable, Hashable {
      * The day's ticks toward its task's `times_target` (v42).
      */
     public var timesDone: Int64
+    public var metricValue: Double?
+    public var metricDelta: Double?
+    public var note: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8973,7 +9066,7 @@ public struct ContributionRow: Equatable, Hashable {
          */skippedAtMs: Int64?, 
         /**
          * The day's ticks toward its task's `times_target` (v42).
-         */timesDone: Int64) {
+         */timesDone: Int64, metricValue: Double? = nil, metricDelta: Double? = nil, note: String? = nil) {
         self.id = id
         self.dailyId = dailyId
         self.taskId = taskId
@@ -8983,6 +9076,9 @@ public struct ContributionRow: Equatable, Hashable {
         self.createdAtMs = createdAtMs
         self.skippedAtMs = skippedAtMs
         self.timesDone = timesDone
+        self.metricValue = metricValue
+        self.metricDelta = metricDelta
+        self.note = note
     }
 
     
@@ -9009,7 +9105,10 @@ public struct FfiConverterTypeContributionRow: FfiConverterRustBuffer {
                 completedAtMs: FfiConverterOptionInt64.read(from: &buf), 
                 createdAtMs: FfiConverterInt64.read(from: &buf), 
                 skippedAtMs: FfiConverterOptionInt64.read(from: &buf), 
-                timesDone: FfiConverterInt64.read(from: &buf)
+                timesDone: FfiConverterInt64.read(from: &buf), 
+                metricValue: FfiConverterOptionDouble.read(from: &buf), 
+                metricDelta: FfiConverterOptionDouble.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -9023,6 +9122,9 @@ public struct FfiConverterTypeContributionRow: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.createdAtMs, into: &buf)
         FfiConverterOptionInt64.write(value.skippedAtMs, into: &buf)
         FfiConverterInt64.write(value.timesDone, into: &buf)
+        FfiConverterOptionDouble.write(value.metricValue, into: &buf)
+        FfiConverterOptionDouble.write(value.metricDelta, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
     }
 }
 
@@ -11444,6 +11546,311 @@ public func FfiConverterTypeDailyEdit_lower(_ value: DailyEdit) -> RustBuffer {
 
 
 /**
+ * Partial update to a daily's lens, block, targets, and metric source.
+ * Fields whose `set_*` flag is `false` keep their stored value.
+ */
+public struct DailyProgressConfig: Equatable, Hashable {
+    public var lens: DailyLens?
+    public var setHalfLife: Bool
+    public var halfLifeHours: Int64?
+    public var setBlock: Bool
+    public var blockDays: Int64?
+    public var blockTarget: Int64?
+    public var setMetricUnit: Bool
+    public var metricUnit: String?
+    public var setMetricDailyTarget: Bool
+    public var metricDailyTarget: Double?
+    public var setMetricWeeklyTarget: Bool
+    public var metricWeeklyTarget: Double?
+    public var setMetricMonthlyTarget: Bool
+    public var metricMonthlyTarget: Double?
+    public var setMetricGoal: Bool
+    public var metricGoal: Double?
+    public var setMetricSource: Bool
+    public var metricSourceJson: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(lens: DailyLens?, setHalfLife: Bool, halfLifeHours: Int64?, setBlock: Bool, blockDays: Int64?, blockTarget: Int64?, setMetricUnit: Bool, metricUnit: String?, setMetricDailyTarget: Bool, metricDailyTarget: Double?, setMetricWeeklyTarget: Bool, metricWeeklyTarget: Double?, setMetricMonthlyTarget: Bool, metricMonthlyTarget: Double?, setMetricGoal: Bool, metricGoal: Double?, setMetricSource: Bool, metricSourceJson: String?) {
+        self.lens = lens
+        self.setHalfLife = setHalfLife
+        self.halfLifeHours = halfLifeHours
+        self.setBlock = setBlock
+        self.blockDays = blockDays
+        self.blockTarget = blockTarget
+        self.setMetricUnit = setMetricUnit
+        self.metricUnit = metricUnit
+        self.setMetricDailyTarget = setMetricDailyTarget
+        self.metricDailyTarget = metricDailyTarget
+        self.setMetricWeeklyTarget = setMetricWeeklyTarget
+        self.metricWeeklyTarget = metricWeeklyTarget
+        self.setMetricMonthlyTarget = setMetricMonthlyTarget
+        self.metricMonthlyTarget = metricMonthlyTarget
+        self.setMetricGoal = setMetricGoal
+        self.metricGoal = metricGoal
+        self.setMetricSource = setMetricSource
+        self.metricSourceJson = metricSourceJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DailyProgressConfig: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDailyProgressConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DailyProgressConfig {
+        return
+            try DailyProgressConfig(
+                lens: FfiConverterOptionTypeDailyLens.read(from: &buf), 
+                setHalfLife: FfiConverterBool.read(from: &buf), 
+                halfLifeHours: FfiConverterOptionInt64.read(from: &buf), 
+                setBlock: FfiConverterBool.read(from: &buf), 
+                blockDays: FfiConverterOptionInt64.read(from: &buf), 
+                blockTarget: FfiConverterOptionInt64.read(from: &buf), 
+                setMetricUnit: FfiConverterBool.read(from: &buf), 
+                metricUnit: FfiConverterOptionString.read(from: &buf), 
+                setMetricDailyTarget: FfiConverterBool.read(from: &buf), 
+                metricDailyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                setMetricWeeklyTarget: FfiConverterBool.read(from: &buf), 
+                metricWeeklyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                setMetricMonthlyTarget: FfiConverterBool.read(from: &buf), 
+                metricMonthlyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                setMetricGoal: FfiConverterBool.read(from: &buf), 
+                metricGoal: FfiConverterOptionDouble.read(from: &buf), 
+                setMetricSource: FfiConverterBool.read(from: &buf), 
+                metricSourceJson: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DailyProgressConfig, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeDailyLens.write(value.lens, into: &buf)
+        FfiConverterBool.write(value.setHalfLife, into: &buf)
+        FfiConverterOptionInt64.write(value.halfLifeHours, into: &buf)
+        FfiConverterBool.write(value.setBlock, into: &buf)
+        FfiConverterOptionInt64.write(value.blockDays, into: &buf)
+        FfiConverterOptionInt64.write(value.blockTarget, into: &buf)
+        FfiConverterBool.write(value.setMetricUnit, into: &buf)
+        FfiConverterOptionString.write(value.metricUnit, into: &buf)
+        FfiConverterBool.write(value.setMetricDailyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricDailyTarget, into: &buf)
+        FfiConverterBool.write(value.setMetricWeeklyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricWeeklyTarget, into: &buf)
+        FfiConverterBool.write(value.setMetricMonthlyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricMonthlyTarget, into: &buf)
+        FfiConverterBool.write(value.setMetricGoal, into: &buf)
+        FfiConverterOptionDouble.write(value.metricGoal, into: &buf)
+        FfiConverterBool.write(value.setMetricSource, into: &buf)
+        FfiConverterOptionString.write(value.metricSourceJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyProgressConfig_lift(_ buf: RustBuffer) throws -> DailyProgressConfig {
+    return try FfiConverterTypeDailyProgressConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyProgressConfig_lower(_ value: DailyProgressConfig) -> RustBuffer {
+    return FfiConverterTypeDailyProgressConfig.lower(value)
+}
+
+
+/**
+ * Computed progress snapshot for one daily at a point in time.
+ */
+public struct DailyProgressSnapshot: Equatable, Hashable {
+    public var dailyId: String
+    public var lens: DailyLens
+    public var halfLifeHours: Int64
+    public var metricUnit: String?
+    public var metricSourceJson: String?
+    public var today: HorizonProgress
+    public var thisWeek: HorizonProgress
+    public var thisMonth: HorizonProgress
+    /**
+     * True when `this_week` / `this_month` use rolling 7-day / 30-day windows
+     * (Sustain and pure session-rhythm dailies, matching the 7-day squares).
+     * False when they use calendar Mon–Sun / calendar month (Build dailies
+     * with quantitative targets/goals).
+     */
+    public var rollingHorizons: Bool
+    public var totalSessions: Int64
+    public var totalSeconds: Int64
+    public var latestMetricValue: Double?
+    public var metricGoal: Double?
+    /**
+     * Last 14 calendar days ending today, oldest first:
+     * `0` = empty, `1` = completed, `2` = skipped.
+     */
+    public var recentBricks: Data
+    /**
+     * True when today's metric delta has reached `metric_daily_target` and
+     * today has not been ticked yet.
+     */
+    public var readyToBank: Bool
+    /**
+     * Current `Sustain` equilibrium in `[0.0, 1.0]`.
+     */
+    public var signalNow: Double
+    /**
+     * Projected `Sustain` equilibrium in `[0.0, 1.0]` if ticked right now.
+     */
+    public var signalIfDone: Double
+    /**
+     * Days since the most recent completed day (`0` = today, `1` = yesterday).
+     */
+    public var daysSinceLast: Int64?
+    public var blockDone: Int64?
+    public var blockTarget: Int64?
+    public var blockDaysLeft: Int64?
+    public var todayNote: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(dailyId: String, lens: DailyLens, halfLifeHours: Int64, metricUnit: String?, metricSourceJson: String?, today: HorizonProgress, thisWeek: HorizonProgress, thisMonth: HorizonProgress, 
+        /**
+         * True when `this_week` / `this_month` use rolling 7-day / 30-day windows
+         * (Sustain and pure session-rhythm dailies, matching the 7-day squares).
+         * False when they use calendar Mon–Sun / calendar month (Build dailies
+         * with quantitative targets/goals).
+         */rollingHorizons: Bool = false, totalSessions: Int64, totalSeconds: Int64, latestMetricValue: Double?, metricGoal: Double?, 
+        /**
+         * Last 14 calendar days ending today, oldest first:
+         * `0` = empty, `1` = completed, `2` = skipped.
+         */recentBricks: Data, 
+        /**
+         * True when today's metric delta has reached `metric_daily_target` and
+         * today has not been ticked yet.
+         */readyToBank: Bool, 
+        /**
+         * Current `Sustain` equilibrium in `[0.0, 1.0]`.
+         */signalNow: Double, 
+        /**
+         * Projected `Sustain` equilibrium in `[0.0, 1.0]` if ticked right now.
+         */signalIfDone: Double, 
+        /**
+         * Days since the most recent completed day (`0` = today, `1` = yesterday).
+         */daysSinceLast: Int64?, blockDone: Int64?, blockTarget: Int64?, blockDaysLeft: Int64?, todayNote: String?) {
+        self.dailyId = dailyId
+        self.lens = lens
+        self.halfLifeHours = halfLifeHours
+        self.metricUnit = metricUnit
+        self.metricSourceJson = metricSourceJson
+        self.today = today
+        self.thisWeek = thisWeek
+        self.thisMonth = thisMonth
+        self.rollingHorizons = rollingHorizons
+        self.totalSessions = totalSessions
+        self.totalSeconds = totalSeconds
+        self.latestMetricValue = latestMetricValue
+        self.metricGoal = metricGoal
+        self.recentBricks = recentBricks
+        self.readyToBank = readyToBank
+        self.signalNow = signalNow
+        self.signalIfDone = signalIfDone
+        self.daysSinceLast = daysSinceLast
+        self.blockDone = blockDone
+        self.blockTarget = blockTarget
+        self.blockDaysLeft = blockDaysLeft
+        self.todayNote = todayNote
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DailyProgressSnapshot: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDailyProgressSnapshot: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DailyProgressSnapshot {
+        return
+            try DailyProgressSnapshot(
+                dailyId: FfiConverterString.read(from: &buf), 
+                lens: FfiConverterTypeDailyLens.read(from: &buf), 
+                halfLifeHours: FfiConverterInt64.read(from: &buf), 
+                metricUnit: FfiConverterOptionString.read(from: &buf), 
+                metricSourceJson: FfiConverterOptionString.read(from: &buf), 
+                today: FfiConverterTypeHorizonProgress.read(from: &buf), 
+                thisWeek: FfiConverterTypeHorizonProgress.read(from: &buf), 
+                thisMonth: FfiConverterTypeHorizonProgress.read(from: &buf), 
+                rollingHorizons: FfiConverterBool.read(from: &buf), 
+                totalSessions: FfiConverterInt64.read(from: &buf), 
+                totalSeconds: FfiConverterInt64.read(from: &buf), 
+                latestMetricValue: FfiConverterOptionDouble.read(from: &buf), 
+                metricGoal: FfiConverterOptionDouble.read(from: &buf), 
+                recentBricks: FfiConverterData.read(from: &buf), 
+                readyToBank: FfiConverterBool.read(from: &buf), 
+                signalNow: FfiConverterDouble.read(from: &buf), 
+                signalIfDone: FfiConverterDouble.read(from: &buf), 
+                daysSinceLast: FfiConverterOptionInt64.read(from: &buf), 
+                blockDone: FfiConverterOptionInt64.read(from: &buf), 
+                blockTarget: FfiConverterOptionInt64.read(from: &buf), 
+                blockDaysLeft: FfiConverterOptionInt64.read(from: &buf), 
+                todayNote: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DailyProgressSnapshot, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.dailyId, into: &buf)
+        FfiConverterTypeDailyLens.write(value.lens, into: &buf)
+        FfiConverterInt64.write(value.halfLifeHours, into: &buf)
+        FfiConverterOptionString.write(value.metricUnit, into: &buf)
+        FfiConverterOptionString.write(value.metricSourceJson, into: &buf)
+        FfiConverterTypeHorizonProgress.write(value.today, into: &buf)
+        FfiConverterTypeHorizonProgress.write(value.thisWeek, into: &buf)
+        FfiConverterTypeHorizonProgress.write(value.thisMonth, into: &buf)
+        FfiConverterBool.write(value.rollingHorizons, into: &buf)
+        FfiConverterInt64.write(value.totalSessions, into: &buf)
+        FfiConverterInt64.write(value.totalSeconds, into: &buf)
+        FfiConverterOptionDouble.write(value.latestMetricValue, into: &buf)
+        FfiConverterOptionDouble.write(value.metricGoal, into: &buf)
+        FfiConverterData.write(value.recentBricks, into: &buf)
+        FfiConverterBool.write(value.readyToBank, into: &buf)
+        FfiConverterDouble.write(value.signalNow, into: &buf)
+        FfiConverterDouble.write(value.signalIfDone, into: &buf)
+        FfiConverterOptionInt64.write(value.daysSinceLast, into: &buf)
+        FfiConverterOptionInt64.write(value.blockDone, into: &buf)
+        FfiConverterOptionInt64.write(value.blockTarget, into: &buf)
+        FfiConverterOptionInt64.write(value.blockDaysLeft, into: &buf)
+        FfiConverterOptionString.write(value.todayNote, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyProgressSnapshot_lift(_ buf: RustBuffer) throws -> DailyProgressSnapshot {
+    return try FfiConverterTypeDailyProgressSnapshot.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyProgressSnapshot_lower(_ value: DailyProgressSnapshot) -> RustBuffer {
+    return FfiConverterTypeDailyProgressSnapshot.lower(value)
+}
+
+
+/**
  * A row of `dailies`. `WorkspaceDaily`.
  */
 public struct DailyRow: Equatable, Hashable {
@@ -11463,10 +11870,20 @@ public struct DailyRow: Equatable, Hashable {
     public var dropsAtDayEnd: Bool
     public var expiryRule: String
     public var expiresAtMs: Int64?
+    public var lens: String
+    public var halfLifeHours: Int64?
+    public var blockDays: Int64?
+    public var blockTarget: Int64?
+    public var metricUnit: String?
+    public var metricDailyTarget: Double?
+    public var metricWeeklyTarget: Double?
+    public var metricMonthlyTarget: Double?
+    public var metricGoal: Double?
+    public var metricSourceJson: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, taskId: String, activeWeekdaysMask: Int64, intervalDays: Int64?, intervalAnchorMs: Int64?, targetSeconds: Int64?, sortOrder: Int64, archivedAtMs: Int64?, legacyDailyId: String?, createdAtMs: Int64, updatedAtMs: Int64, sourceTaskId: String?, placementColumn: String?, dropsAtDayEnd: Bool, expiryRule: String, expiresAtMs: Int64?) {
+    public init(id: String, taskId: String, activeWeekdaysMask: Int64, intervalDays: Int64?, intervalAnchorMs: Int64?, targetSeconds: Int64?, sortOrder: Int64, archivedAtMs: Int64?, legacyDailyId: String?, createdAtMs: Int64, updatedAtMs: Int64, sourceTaskId: String?, placementColumn: String?, dropsAtDayEnd: Bool, expiryRule: String, expiresAtMs: Int64?, lens: String = "build", halfLifeHours: Int64? = nil, blockDays: Int64? = nil, blockTarget: Int64? = nil, metricUnit: String? = nil, metricDailyTarget: Double? = nil, metricWeeklyTarget: Double? = nil, metricMonthlyTarget: Double? = nil, metricGoal: Double? = nil, metricSourceJson: String? = nil) {
         self.id = id
         self.taskId = taskId
         self.activeWeekdaysMask = activeWeekdaysMask
@@ -11483,6 +11900,16 @@ public struct DailyRow: Equatable, Hashable {
         self.dropsAtDayEnd = dropsAtDayEnd
         self.expiryRule = expiryRule
         self.expiresAtMs = expiresAtMs
+        self.lens = lens
+        self.halfLifeHours = halfLifeHours
+        self.blockDays = blockDays
+        self.blockTarget = blockTarget
+        self.metricUnit = metricUnit
+        self.metricDailyTarget = metricDailyTarget
+        self.metricWeeklyTarget = metricWeeklyTarget
+        self.metricMonthlyTarget = metricMonthlyTarget
+        self.metricGoal = metricGoal
+        self.metricSourceJson = metricSourceJson
     }
 
     
@@ -11516,7 +11943,17 @@ public struct FfiConverterTypeDailyRow: FfiConverterRustBuffer {
                 placementColumn: FfiConverterOptionString.read(from: &buf), 
                 dropsAtDayEnd: FfiConverterBool.read(from: &buf), 
                 expiryRule: FfiConverterString.read(from: &buf), 
-                expiresAtMs: FfiConverterOptionInt64.read(from: &buf)
+                expiresAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                lens: FfiConverterString.read(from: &buf), 
+                halfLifeHours: FfiConverterOptionInt64.read(from: &buf), 
+                blockDays: FfiConverterOptionInt64.read(from: &buf), 
+                blockTarget: FfiConverterOptionInt64.read(from: &buf), 
+                metricUnit: FfiConverterOptionString.read(from: &buf), 
+                metricDailyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                metricWeeklyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                metricMonthlyTarget: FfiConverterOptionDouble.read(from: &buf), 
+                metricGoal: FfiConverterOptionDouble.read(from: &buf), 
+                metricSourceJson: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -11537,6 +11974,16 @@ public struct FfiConverterTypeDailyRow: FfiConverterRustBuffer {
         FfiConverterBool.write(value.dropsAtDayEnd, into: &buf)
         FfiConverterString.write(value.expiryRule, into: &buf)
         FfiConverterOptionInt64.write(value.expiresAtMs, into: &buf)
+        FfiConverterString.write(value.lens, into: &buf)
+        FfiConverterOptionInt64.write(value.halfLifeHours, into: &buf)
+        FfiConverterOptionInt64.write(value.blockDays, into: &buf)
+        FfiConverterOptionInt64.write(value.blockTarget, into: &buf)
+        FfiConverterOptionString.write(value.metricUnit, into: &buf)
+        FfiConverterOptionDouble.write(value.metricDailyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricWeeklyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricMonthlyTarget, into: &buf)
+        FfiConverterOptionDouble.write(value.metricGoal, into: &buf)
+        FfiConverterOptionString.write(value.metricSourceJson, into: &buf)
     }
 }
 
@@ -15352,6 +15799,87 @@ public func FfiConverterTypeHistoryTarget_lower(_ value: HistoryTarget) -> RustB
 
 
 /**
+ * Progress within one calendar horizon (`Today`, `This Week`, `This Month`).
+ */
+public struct HorizonProgress: Equatable, Hashable {
+    public var sessionsDone: Int64
+    public var sessionsScheduled: Int64
+    public var secondsLogged: Int64
+    /**
+     * Sum of `metricDelta` logged in this horizon when the daily tracks a metric.
+     */
+    public var metricDone: Double?
+    /**
+     * Explicit target for this horizon, or derived from `metric_daily_target * sessions_scheduled`.
+     */
+    public var metricTarget: Double?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionsDone: Int64, sessionsScheduled: Int64, secondsLogged: Int64, 
+        /**
+         * Sum of `metricDelta` logged in this horizon when the daily tracks a metric.
+         */metricDone: Double?, 
+        /**
+         * Explicit target for this horizon, or derived from `metric_daily_target * sessions_scheduled`.
+         */metricTarget: Double?) {
+        self.sessionsDone = sessionsDone
+        self.sessionsScheduled = sessionsScheduled
+        self.secondsLogged = secondsLogged
+        self.metricDone = metricDone
+        self.metricTarget = metricTarget
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HorizonProgress: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHorizonProgress: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HorizonProgress {
+        return
+            try HorizonProgress(
+                sessionsDone: FfiConverterInt64.read(from: &buf), 
+                sessionsScheduled: FfiConverterInt64.read(from: &buf), 
+                secondsLogged: FfiConverterInt64.read(from: &buf), 
+                metricDone: FfiConverterOptionDouble.read(from: &buf), 
+                metricTarget: FfiConverterOptionDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HorizonProgress, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.sessionsDone, into: &buf)
+        FfiConverterInt64.write(value.sessionsScheduled, into: &buf)
+        FfiConverterInt64.write(value.secondsLogged, into: &buf)
+        FfiConverterOptionDouble.write(value.metricDone, into: &buf)
+        FfiConverterOptionDouble.write(value.metricTarget, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHorizonProgress_lift(_ buf: RustBuffer) throws -> HorizonProgress {
+    return try FfiConverterTypeHorizonProgress.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHorizonProgress_lower(_ value: HorizonProgress) -> RustBuffer {
+    return FfiConverterTypeHorizonProgress.lower(value)
+}
+
+
+/**
  * What an import did.
  */
 public struct ImportOutcome: Equatable, Hashable {
@@ -16948,6 +17476,75 @@ public func FfiConverterTypeMetadataRow_lift(_ buf: RustBuffer) throws -> Metada
 #endif
 public func FfiConverterTypeMetadataRow_lower(_ value: MetadataRow) -> RustBuffer {
     return FfiConverterTypeMetadataRow.lower(value)
+}
+
+
+/**
+ * Result of recording a metric reading for today.
+ */
+public struct MetricRecordOutcome: Equatable, Hashable {
+    public var contributionId: String
+    public var metricValue: Double?
+    public var metricDelta: Double?
+    public var readyToBank: Bool
+    public var autoCompleted: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(contributionId: String, metricValue: Double?, metricDelta: Double?, readyToBank: Bool, autoCompleted: Bool) {
+        self.contributionId = contributionId
+        self.metricValue = metricValue
+        self.metricDelta = metricDelta
+        self.readyToBank = readyToBank
+        self.autoCompleted = autoCompleted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MetricRecordOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMetricRecordOutcome: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MetricRecordOutcome {
+        return
+            try MetricRecordOutcome(
+                contributionId: FfiConverterString.read(from: &buf), 
+                metricValue: FfiConverterOptionDouble.read(from: &buf), 
+                metricDelta: FfiConverterOptionDouble.read(from: &buf), 
+                readyToBank: FfiConverterBool.read(from: &buf), 
+                autoCompleted: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MetricRecordOutcome, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.contributionId, into: &buf)
+        FfiConverterOptionDouble.write(value.metricValue, into: &buf)
+        FfiConverterOptionDouble.write(value.metricDelta, into: &buf)
+        FfiConverterBool.write(value.readyToBank, into: &buf)
+        FfiConverterBool.write(value.autoCompleted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetricRecordOutcome_lift(_ buf: RustBuffer) throws -> MetricRecordOutcome {
+    return try FfiConverterTypeMetricRecordOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMetricRecordOutcome_lower(_ value: MetricRecordOutcome) -> RustBuffer {
+    return FfiConverterTypeMetricRecordOutcome.lower(value)
 }
 
 
@@ -22713,6 +23310,11 @@ enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
      */
     case GoogleCalendar(detail: String
     )
+    /**
+     * Invalid daily progress / metric input (`daily_progress.rs`).
+     */
+    case InvalidMetric(detail: String
+    )
 
     
 
@@ -22804,6 +23406,9 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             days: try FfiConverterUInt32.read(from: &buf)
             )
         case 33: return .GoogleCalendar(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 34: return .InvalidMetric(
             detail: try FfiConverterString.read(from: &buf)
             )
 
@@ -22963,6 +23568,11 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
         
         case let .GoogleCalendar(detail):
             writeInt(&buf, Int32(33))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .InvalidMetric(detail):
+            writeInt(&buf, Int32(34))
             FfiConverterString.write(detail, into: &buf)
             
         }
@@ -23552,6 +24162,83 @@ public func FfiConverterTypeCoreThemePlatform_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeCoreThemePlatform_lower(_ value: CoreThemePlatform) -> RustBuffer {
     return FfiConverterTypeCoreThemePlatform.lower(value)
+}
+
+
+
+/**
+ * How a daily's progress is framed and visualised.
+ */
+
+public enum DailyLens: Equatable, Hashable {
+    
+    /**
+     * Cumulative output: permanent bricks, lifetime sessions/time, and
+     * cumulative metrics (words, pages) toward targets.
+     */
+    case build
+    /**
+     * Infinite-horizon equilibrium: decaying biological/habit signal with
+     * optional finite training blocks.
+     */
+    case sustain
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DailyLens: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDailyLens: FfiConverterRustBuffer {
+    typealias SwiftType = DailyLens
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DailyLens {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .build
+        
+        case 2: return .sustain
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DailyLens, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .build:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .sustain:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyLens_lift(_ buf: RustBuffer) throws -> DailyLens {
+    return try FfiConverterTypeDailyLens.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyLens_lower(_ value: DailyLens) -> RustBuffer {
+    return FfiConverterTypeDailyLens.lower(value)
 }
 
 
@@ -27456,6 +28143,30 @@ fileprivate struct FfiConverterOptionTypeCoreThemeAppearance: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDailyLens: FfiConverterRustBuffer {
+    typealias SwiftType = DailyLens?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDailyLens.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDailyLens.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeOutlineDropPlan: FfiConverterRustBuffer {
     typealias SwiftType = OutlineDropPlan?
 
@@ -28538,6 +29249,31 @@ fileprivate struct FfiConverterSequenceTypeCoreThemeSpecification: FfiConverterR
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeCoreThemeSpecification.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDailyProgressSnapshot: FfiConverterRustBuffer {
+    typealias SwiftType = [DailyProgressSnapshot]
+
+    public static func write(_ value: [DailyProgressSnapshot], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDailyProgressSnapshot.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DailyProgressSnapshot] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DailyProgressSnapshot]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDailyProgressSnapshot.read(from: &buf))
         }
         return seq
     }
@@ -34676,6 +35412,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_create_task_requiring() != 37407) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_takt_core_checksum_method_coreworkspace_daily_progress_snapshots() != 55651) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_takt_core_checksum_method_coreworkspace_data_version() != 15691) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34859,6 +35598,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_reconcile_waiting_follow_ups() != 63977) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_takt_core_checksum_method_coreworkspace_record_daily_metric() != 12) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_takt_core_checksum_method_coreworkspace_record_shared_space() != 65330) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34937,6 +35679,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_set_condition_provides() != 58619) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_takt_core_checksum_method_coreworkspace_set_daily_progress_config() != 56148) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_takt_core_checksum_method_coreworkspace_set_item_kind() != 55048) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34995,6 +35740,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_sidebar_index_with_open_counts() != 6639) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_skip_daily_today() != 16140) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_start_focus_session() != 4001) {

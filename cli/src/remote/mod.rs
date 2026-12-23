@@ -181,7 +181,7 @@ pub fn resource_metadata(base: &str, supabase_url: &str) -> Value {
         "resource_name": "Takt",
         "authorization_servers": [format!("{}/auth/v1", supabase_url.trim_end_matches('/'))],
         "bearer_methods_supported": ["header"],
-        "scopes_supported": ["openid", "email", "profile"],
+        "scopes_supported": ["openid", "email", "profile", "offline_access"],
         "resource_documentation": "https://takt.maybeitssoftware.co.uk/",
     })
 }
@@ -247,10 +247,21 @@ async fn mcp(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("-")
+        .to_owned();
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("-")
+        .to_owned();
     // Everything from here blocks — the key fetch, the sync server, SQLite —
     // so it runs on the blocking pool, one thread per request.
     let worker = tokio::task::spawn_blocking(move || {
         let Some(token) = auth::bearer(authorization.as_deref()).map(str::to_owned) else {
+            log("info", &format!("mcp 401 missing_token ua={user_agent}"));
             return unauthorized(&base, false);
         };
         // An agent token (`docs/agent-auth.md`) is the sync server's to
@@ -279,11 +290,13 @@ async fn mcp(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
             }
         } else {
             let Some(caller) = state.verifier.verify(&token) else {
+                log("warn", &format!("mcp 401 invalid_token ua={user_agent}"));
                 return unauthorized(&base, true);
             };
             caller
         };
         let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+            log("warn", &format!("mcp 400 invalid_json ua={user_agent}"));
             return (
                 StatusCode::BAD_REQUEST,
                 axum::Json(json!({
@@ -293,6 +306,7 @@ async fn mcp(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
             )
                 .into_response();
         };
+        let summary = request_summary(&message);
         let host = host::AccountHost {
             accounts: &state.accounts,
             account: caller.account,
@@ -301,14 +315,63 @@ async fn mcp(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
         let replies = answer_all(&host, &message);
         state.accounts.evict_idle();
         match replies {
-            None => StatusCode::ACCEPTED.into_response(),
-            Some(reply) => axum::Json(reply).into_response(),
+            None => {
+                log(
+                    "info",
+                    &format!("mcp 202 {summary} ua={user_agent} accept={accept}"),
+                );
+                StatusCode::ACCEPTED.into_response()
+            }
+            Some(reply) => {
+                let bytes = serde_json::to_vec(&reply).map_or(0, |v| v.len());
+                log(
+                    "info",
+                    &format!("mcp 200 {summary} bytes={bytes} ua={user_agent} accept={accept}"),
+                );
+                axum::Json(reply).into_response()
+            }
         }
     });
     worker.await.unwrap_or_else(|error| {
         log("error", &format!("a request failed: {error}"));
         StatusCode::INTERNAL_SERVER_ERROR.into_response()
     })
+}
+
+/// Concise non-sensitive summary of an MCP JSON-RPC message for Cloud Run logs.
+fn request_summary(message: &Value) -> String {
+    if let Some(batch) = message.as_array() {
+        let methods: Vec<&str> = batch
+            .iter()
+            .filter_map(|m| m.get("method").and_then(Value::as_str))
+            .collect();
+        return format!("batch({})=[{}]", batch.len(), methods.join(","));
+    }
+    let method = message
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    match method {
+        "initialize" => {
+            let proto = message
+                .pointer("/params/protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            let client = message
+                .pointer("/params/clientInfo/name")
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            format!("method=initialize proto={proto} client={client}")
+        }
+        "tools/call" => {
+            let tool = message
+                .pointer("/params/name")
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            format!("method=tools/call tool={tool}")
+        }
+        other => format!("method={other}"),
+    }
 }
 
 /// The reply to a message or a batch of them; none when nothing in it

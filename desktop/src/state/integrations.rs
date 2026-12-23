@@ -143,6 +143,7 @@ impl App {
         }
         rows.extend(self.google_rows());
         rows.extend(self.links_rows());
+        rows.extend(self.metrics_rows());
         rows.extend(self.reminder_rows());
         rows.extend(self.celebration_rows());
         rows
@@ -168,6 +169,7 @@ impl App {
         if self.change_shared_list_setting(id)
             || self.change_google_setting(id)
             || self.change_links_setting(id)
+            || self.change_metrics_setting(id)
             || self.change_celebration_setting(id)
         {
             return;

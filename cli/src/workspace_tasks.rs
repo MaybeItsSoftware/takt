@@ -56,6 +56,7 @@ pub fn take_last_step() -> Option<String> {
     LAST_STEP.with(|step| step.borrow_mut().take())
 }
 
+mod automations;
 mod board;
 mod conditions;
 mod dailies;
@@ -78,6 +79,10 @@ const LABEL_PREFIX: &str = "MCP: ";
 /// Long enough to outlast any write the app makes, short enough that a stuck
 /// lock is reported rather than waited on for ever.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The most tasks one `workspace_task_delete_many` call may delete, so a
+/// mistaken call cannot empty a workspace.
+pub const MAX_BATCH_DELETE: usize = 200;
 
 const TASK_COLUMNS: &str = "t.id, t.listId, t.parentTaskId, t.title, t.notes, t.status, \
      t.sortOrder, t.dueAt, t.estimateSeconds, t.itemKind, t.isPromoted, t.archivedAt, \
@@ -1105,6 +1110,102 @@ impl Workspace {
                 "subtasks_deleted": deleted.subtasks_deleted,
             }))
         })
+    }
+
+    /// Deletes several tasks, each with its subtree, as one undo step. An id
+    /// that names no task is reported in `not_found` rather than failing the
+    /// rest; one already gone because a task earlier in the batch held it is
+    /// reported in `already_deleted_with`. With `dry_run` the same deletes run
+    /// inside a transaction that is then rolled back, so the report is exactly
+    /// what a real run would do and nothing changes.
+    pub fn delete_tasks(&self, task_ids: &[String], dry_run: bool) -> Result<Value> {
+        let mut ids: Vec<&str> = Vec::new();
+        for id in task_ids {
+            let id = id.trim();
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Err(ToolError::new(
+                "task_ids is empty: give at least one task id.",
+            ));
+        }
+        if ids.len() > MAX_BATCH_DELETE {
+            return Err(ToolError::new(format!(
+                "{} task ids is more than the {MAX_BATCH_DELETE} one call may delete. Split it.",
+                ids.len()
+            )));
+        }
+        let work = |tx: &Transaction| -> Result<Value> {
+            let mut deleted = Vec::new();
+            let mut not_found = Vec::new();
+            let mut covered = Vec::new();
+            // Every id removed so far, subtrees included, with the batch id
+            // whose delete took it.
+            let mut gone: HashMap<String, String> = HashMap::new();
+            for id in &ids {
+                if let Some(by) = gone.get(*id) {
+                    covered.push(json!({ "id": id, "with": by }));
+                    continue;
+                }
+                let exists: Option<String> = tx
+                    .query_row("SELECT id FROM tasks WHERE id = ?1", [id], |row| row.get(0))
+                    .optional()
+                    .map_err(map_query_error)?;
+                if exists.is_none() {
+                    not_found.push(json!(id));
+                    continue;
+                }
+                let under = {
+                    let mut statement = tx
+                        .prepare(
+                            "WITH RECURSIVE subtree(id) AS (
+                               SELECT id FROM tasks WHERE parentTaskId = ?1
+                               UNION ALL
+                               SELECT tasks.id FROM tasks JOIN subtree ON tasks.parentTaskId = subtree.id
+                             )
+                             SELECT id FROM subtree",
+                        )
+                        .map_err(map_query_error)?;
+                    statement
+                        .query_map([id], |row| row.get::<_, String>(0))
+                        .map_err(map_query_error)?
+                        .collect::<std::result::Result<Vec<_>, _>>()
+                        .map_err(map_query_error)?
+                };
+                // The write is the Rust core's, shared with the apps.
+                let removed = takt_core::tasks::delete_task(tx, id).map_err(map_core_error)?;
+                for child in under {
+                    gone.insert(child, id.to_string());
+                }
+                gone.insert(id.to_string(), id.to_string());
+                deleted.push(json!({
+                    "id": removed.id,
+                    "title": removed.title,
+                    "subtasks_deleted": removed.subtasks_deleted,
+                }));
+            }
+            Ok(json!({
+                "dry_run": dry_run,
+                "deleted": deleted,
+                "not_found": not_found,
+                "already_deleted_with": covered,
+            }))
+        };
+        if dry_run {
+            let mut connection = self.open_for_writing()?;
+            let tx = connection.transaction().map_err(map_write_error)?;
+            let report = work(&tx)?;
+            tx.rollback().map_err(map_write_error)?;
+            return Ok(report);
+        }
+        let label = if ids.len() == 1 {
+            "Delete Task".to_string()
+        } else {
+            format!("Delete {} Tasks", ids.len())
+        };
+        self.journalled(&label, |tx, _now| work(tx))
     }
 
     /// `WorkspaceStore.createFolder`.

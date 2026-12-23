@@ -411,7 +411,7 @@ impl Takt {
                     .when(moving, |d| d.bg(t.accent.opacity(0.22)))
                     .child(dot)
                     .child(if editing {
-                        self.field_inline(t, "Task").into_any_element()
+                        self.field_card(t, "Task").into_any_element()
                     } else {
                         title_greyed(task, self.app.is_greyed(&task.id), t).into_any_element()
                     }),

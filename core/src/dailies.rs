@@ -388,6 +388,38 @@ pub(crate) fn skip_day(
     Ok(())
 }
 
+/// Skips the active daily attached to `task_id` for its current showing day
+/// (or today in `zone`), leaving the daily open and scheduled for future days.
+/// Returns `true` when `task_id` carried an active daily.
+pub(crate) fn skip_today_for_task(
+    transaction: &Transaction,
+    task_id: &str,
+    now_ms: i64,
+    zone: &str,
+) -> Result<bool, CoreError> {
+    let daily_id: Option<String> = transaction
+        .query_row(
+            "SELECT id FROM dailies WHERE taskId = ?1 AND archivedAt IS NULL",
+            [task_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(daily_id) = daily_id else {
+        return Ok(false);
+    };
+    let tz = crate::periodic::zone(zone);
+    let day = match crate::habits::showing_day(transaction, &daily_id, now_ms, tz)? {
+        Some(day) => day,
+        None => DateTime::from_timestamp_millis(now_ms)
+            .unwrap_or_default()
+            .with_timezone(&tz)
+            .date_naive(),
+    };
+    skip_day(transaction, &daily_id, day, now_ms)?;
+    crate::habits::reconcile_habit(transaction, &daily_id, now_ms, tz)?;
+    Ok(true)
+}
+
 /// Un-ticks the day `day_ms` falls on in `zone`, keeping the time logged,
 /// and un-skips it if it was skipped.
 /// Replaces `WorkspaceStore.clearContribution` and its Kotlin copy.

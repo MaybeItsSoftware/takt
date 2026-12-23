@@ -88,6 +88,20 @@ pub fn create_task_in(
     now_ms: i64,
     zone: &str,
 ) -> Result<String, CoreError> {
+    create_task_with_id(transaction, new, &crate::lists::new_id(), now_ms, zone)
+}
+
+/// [`create_task_in`] with the id given rather than made: one derived from
+/// what made the task, so two devices that both make it make the same row
+/// and sync merges them (`automations.rs`).
+pub fn create_task_with_id(
+    transaction: &Transaction,
+    new: &NewTask,
+    id: &str,
+    now_ms: i64,
+    zone: &str,
+) -> Result<String, CoreError> {
+    let id = id.to_string();
     let title = crate::time::non_empty_name(&new.title)?;
     let waiting_on = crate::waiting::normalized_tag(new.waiting_on.as_deref());
     // Waiting on someone puts it in that column, as `set_waiting` does.
@@ -124,7 +138,6 @@ pub fn create_task_in(
         }
     }
     let sort_order = next_task_order(transaction, &new.list_id, parent)?;
-    let id = crate::lists::new_id();
     let now = stored(now_ms);
     transaction.execute(
         "INSERT INTO tasks (id, listId, parentTaskId, title, notes, status, sortOrder, dueAt,
@@ -855,14 +868,12 @@ pub fn set_status(
         return Ok(());
     };
     // A commitment's subtask is done for the day, not for good, and
-    // cancelling it skips the day rather than ending it (`commitments.rs`).
+    // cancelling any active daily skips today rather than killing the habit.
     let handled = match status {
         "completed" => {
             crate::commitments::tick_instead_of_completing(transaction, task_id, now_ms, zone)?
         }
-        "cancelled" => {
-            crate::commitments::skip_instead_of_cancelling(transaction, task_id, now_ms, zone)?
-        }
+        "cancelled" => crate::dailies::skip_today_for_task(transaction, task_id, now_ms, zone)?,
         _ => false,
     };
     if handled {
@@ -909,6 +920,8 @@ pub fn set_status(
             now_ms,
             crate::periodic::zone(zone),
         )?;
+        // What finishing it sets off, in this same step (`automations.rs`).
+        crate::automations::task_completed(transaction, task_id, now_ms, zone)?;
     }
     if status != "open" {
         close_open_descendants(transaction, task_id, status, &now, now_ms)?;

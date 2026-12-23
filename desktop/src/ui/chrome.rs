@@ -299,34 +299,37 @@ impl Takt {
 
     pub(super) fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.app.region == Region::Sidebar;
-        let new_item = match &self.app.editing {
-            Some(Editing::NewList { .. }) => Some("New list"),
-            Some(Editing::NewFolder { .. }) => Some("New folder"),
-            _ => None,
-        };
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .when_some(new_item, |d, placeholder| {
-                d.child(self.field_row(t, placeholder, 0., true))
-            })
-            .child(
-                uniform_list(
-                    "sidebar",
-                    self.app.sidebar_rows.len(),
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|ix| this.sidebar_row(ix, active, t, cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(self.sidebar_scroll.clone())
-                .flex_1()
-                // The first row against the title bar, as Zed's project panel.
-                .pb_1(),
+        // A new list or folder is named in a row of its own, opened under
+        // the list or folder you are in, so it reads as going there.
+        let slot = self.app.new_item_slot();
+        let rows = self.app.sidebar_rows.len() + usize::from(slot.is_some());
+        div().flex_1().min_h_0().flex().flex_col().child(
+            uniform_list(
+                "sidebar",
+                rows,
+                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let slot = this.app.new_item_slot();
+                    range
+                        .map(|ix| match slot {
+                            Some((at, depth)) if ix == at => {
+                                let placeholder = match &this.app.editing {
+                                    Some(Editing::NewFolder { .. }) => "New folder",
+                                    _ => "New list",
+                                };
+                                this.field_row(t, placeholder, depth as f32 * SIDEBAR_INDENT, true)
+                                    .into_any_element()
+                            }
+                            Some((at, _)) if ix > at => this.sidebar_row(ix - 1, active, t, cx),
+                            _ => this.sidebar_row(ix, active, t, cx),
+                        })
+                        .collect::<Vec<_>>()
+                }),
             )
+            .track_scroll(self.sidebar_scroll.clone())
+            .flex_1()
+            // The first row against the title bar, as Zed's project panel.
+            .pb_1(),
+        )
     }
 
     pub(super) fn sidebar_row(
@@ -815,18 +818,40 @@ impl Takt {
     }
 
     pub(super) fn overlay_view(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let placeholder = match self.app.overlay {
-            Some(Overlay::CommandPalette) => "Run a command…",
-            Some(Overlay::ListNavigator) => "Go to a list…",
-            Some(Overlay::Search) => "Search tasks…",
-            Some(Overlay::KeyboardReference) => "Filter keys…",
+        let placeholder: String = match self.app.overlay {
+            Some(Overlay::CommandPalette) => "Run a command…".into(),
+            Some(Overlay::ListNavigator) => "Go to a list…".into(),
+            Some(Overlay::Search) => match &self.app.scope {
+                Scope::List { list_id, .. } => self
+                    .app
+                    .list(list_id)
+                    .map(|l| format!("Search tasks ({} first)…", l.name))
+                    .unwrap_or_else(|| "Search tasks…".into()),
+                Scope::Folder(folder_id) => self
+                    .app
+                    .folders
+                    .iter()
+                    .find(|f| f.id == *folder_id)
+                    .map(|f| format!("Search tasks ({} first)…", f.name))
+                    .unwrap_or_else(|| "Search tasks…".into()),
+                _ => "Search tasks…".into(),
+            },
+            Some(Overlay::KeyboardReference) => "Filter keys…".into(),
             Some(Overlay::Picker(crate::state::pickers::Picker::Link { .. })) => {
-                self.app.link_prompt()
+                self.app.link_prompt().into()
             }
-            Some(Overlay::Picker(ref picker)) => App::picker_prompt(picker),
-            Some(Overlay::Settings) => "Settings…",
-            Some(Overlay::Diagnostics) => "Diagnostics…",
-            None => "",
+            Some(Overlay::Picker(crate::state::pickers::Picker::DeleteRecurring {
+                ref title,
+                is_daily,
+                ..
+            })) => {
+                let kind = if is_daily { "daily" } else { "repeating task" };
+                format!("Delete \u{201c}{title}\u{201d} ({kind}) — Return skips this instance…")
+            }
+            Some(Overlay::Picker(ref picker)) => App::picker_prompt(picker).into(),
+            Some(Overlay::Settings) => "Settings…".into(),
+            Some(Overlay::Diagnostics) => "Diagnostics…".into(),
+            None => String::new(),
         };
         let items = self.overlay.items.clone();
         let selected = self.overlay.index;
@@ -862,9 +887,10 @@ impl Takt {
                             .py_2()
                             .border_b_1()
                             .border_color(t.border_variant)
-                            .child(field_text(
+                            .flex()
+                            .child(field_line(
                                 &self.overlay.field,
-                                placeholder,
+                                &placeholder,
                                 t,
                                 self.input_hook(),
                             )),
@@ -885,6 +911,8 @@ impl Takt {
                                                 div()
                                                     .id(("overlay-item", ix))
                                                     .w_full()
+                                                    .min_w_0()
+                                                    .overflow_hidden()
                                                     .h(px(ROW_HEIGHT + 2.))
                                                     .px_2()
                                                     .flex()
@@ -910,26 +938,23 @@ impl Takt {
                                                             ))
                                                         },
                                                     )
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .truncate()
-                                                            .child(item.title.clone()),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.))
-                                                            .text_color(t.placeholder)
-                                                            .child(item.detail.clone()),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .font_family(MONO_FONT)
-                                                            .text_size(px(11.))
-                                                            .text_color(t.muted)
-                                                            .child(item.keys.clone()),
-                                                    )
+                                                    .child(primary_fading(item.title.clone()))
+                                                    .when(!item.detail.is_empty(), |d| {
+                                                        d.child(secondary_fading(
+                                                            item.detail.clone(),
+                                                            t,
+                                                        ))
+                                                    })
+                                                    .when(!item.keys.is_empty(), |d| {
+                                                        d.child(
+                                                            div()
+                                                                .flex_none()
+                                                                .font_family(MONO_FONT)
+                                                                .text_size(px(11.))
+                                                                .text_color(t.muted)
+                                                                .child(item.keys.clone()),
+                                                        )
+                                                    })
                                             })
                                             .collect::<Vec<_>>()
                                     }),
@@ -972,14 +997,23 @@ impl Takt {
             .border_1()
             .border_color(t.accent)
             .bg(t.background)
-            .child(field_text(&self.field, placeholder, t, self.input_hook()))
+            .child(field_line(&self.field, placeholder, t, self.input_hook()))
     }
 
+    /// A one-line field in a row of fixed height, clipped as [`field_line`].
     pub(super) fn field_inline(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
-        div()
-            .flex_1()
-            .min_w_0()
-            .child(field_text(&self.field, placeholder, t, self.input_hook()))
+        field_line(&self.field, placeholder, t, self.input_hook())
+    }
+
+    /// A field in a board or matrix card, whose box grows: long text wraps
+    /// onto more lines, as the card's title does once saved.
+    pub(super) fn field_card(&self, t: Tokens, placeholder: &str) -> impl IntoElement {
+        div().flex_1().min_w_0().child(wrapped_field(
+            &self.field,
+            placeholder,
+            t,
+            self.input_hook(),
+        ))
     }
 
     /// The rules editor: the rules as lines, what they read as, and every
@@ -1041,7 +1075,12 @@ impl Takt {
                             .py_2()
                             .min_h(px(120.))
                             .font_family(MONO_FONT)
-                            .child(field_text(&self.field, "show open", t, self.input_hook())),
+                            .child(wrapped_field(
+                                &self.field,
+                                "show open",
+                                t,
+                                self.input_hook(),
+                            )),
                     )
                     .child(
                         div()
@@ -1184,11 +1223,17 @@ impl Takt {
                     .bg(t.surface)
                     .border_1()
                     .border_color(t.border)
-                    .child(div().text_size(px(15.)).child(if prompt.time_is_up {
-                        "Time's up. How did it go?"
-                    } else {
-                        "How did it go?"
-                    }))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .child(if prompt.time_is_up && prompt.scores {
+                                "Time's up. How did it go?"
+                            } else if prompt.time_is_up {
+                                "Time's up."
+                            } else {
+                                "How did it go?"
+                            }),
+                    )
                     .child(div().text_color(t.muted).child(format!(
                         "{minutes} minutes on \u{201c}{}\u{201d}",
                         prompt.title
@@ -1224,8 +1269,13 @@ impl Takt {
                                 t.border_variant
                             })
                             .child(if note_open {
-                                field_text(&self.field, "A note for the task", t, self.input_hook())
-                                    .into_any_element()
+                                wrapped_field(
+                                    &self.field,
+                                    "A note for the task",
+                                    t,
+                                    self.input_hook(),
+                                )
+                                .into_any_element()
                             } else if prompt.note.is_empty() {
                                 div()
                                     .text_color(t.placeholder)

@@ -87,7 +87,7 @@ impl Takt {
             .border_color(if focused { t.focus } else { t.border })
             .child(match tab.as_str() {
                 "timeline" => self.timeline_pane(t, cx).into_any_element(),
-                "progress" => self.progress_pane(t).into_any_element(),
+                "progress" => self.progress_pane(t, cx).into_any_element(),
                 _ => self.done_rail(t, cx).into_any_element(),
             })
     }
@@ -211,7 +211,8 @@ impl Takt {
                             .border_1()
                             .border_color(t.accent)
                             .bg(t.background)
-                            .child(field_text(&self.field, "", t, self.input_hook()))
+                            .flex()
+                            .child(field_line(&self.field, "", t, self.input_hook()))
                             .into_any_element()
                     } else {
                         let tone = if stop.empty {
@@ -253,10 +254,17 @@ impl Takt {
                                 .into_any_element()
                         }
                     };
+                    let nested_daily = stop.id.starts_with("daily-");
                     div()
                         .id(("inspector-stop", ix))
                         .when(stop.group && ix > 0, |d| {
                             d.mt_2().pt_2().border_t_1().border_color(t.border_variant)
+                        })
+                        .when(nested_daily, |d| {
+                            d.ml(px(10.))
+                                .pl(px(8.))
+                                .border_l_1()
+                                .border_color(t.indent_guide)
                         })
                         .child(
                             div()
@@ -429,6 +437,12 @@ impl Takt {
                             },
                             |d, edit| d.child(floating(self.log_panel(edit, t, cx))),
                         )
+                        .when_some(
+                            (stop.id == "daily")
+                                .then(|| self.app.selected_daily_progress())
+                                .flatten(),
+                            |d, (_, snap)| d.child(daily_horizons_card(&snap, t)),
+                        )
                         .into_any_element()
                 })
                 .collect()
@@ -443,6 +457,271 @@ impl Takt {
             .flex_col()
             .children(body)
     }
+}
+
+/// Multi-horizon progress breakdown (`Today`, `This week`, `This month`,
+/// `Goal` / `Signal` / `Block`) rendered inside the Inspector for daily tasks.
+fn daily_horizons_card(
+    snap: &takt_core::daily_progress::DailyProgressSnapshot,
+    t: Tokens,
+) -> AnyElement {
+    use crate::state::today::{format_metric_number, short_unit};
+    use takt_core::daily_progress::{DailyLens, HorizonProgress};
+
+    let unit = short_unit(snap.metric_unit.as_deref());
+    let has_metric = snap.today.metric_done.is_some()
+        || snap.latest_metric_value.is_some()
+        || snap.today.metric_target.is_some()
+        || snap.metric_goal.is_some();
+
+    let bar_row = |label: &'static str, right: String, frac: f32, fill: gpui::Hsla| {
+        progress_bar_row(label, right, frac, fill, t)
+    };
+
+    let horizon_row = |label: &'static str, h: &HorizonProgress| {
+        if has_metric && let Some(target) = h.metric_target.filter(|v| *v > 0.0) {
+            let done = h.metric_done.unwrap_or(0.0);
+            let frac = (done / target) as f32;
+            let fill = if frac >= 1.0 { t.success } else { t.accent };
+            let right = format!(
+                "{}/{}{unit} · {}/{}d",
+                format_metric_number(done),
+                format_metric_number(target),
+                h.sessions_done,
+                h.sessions_scheduled
+            );
+            bar_row(label, right, frac, fill)
+        } else {
+            let frac = if h.sessions_scheduled > 0 {
+                h.sessions_done as f32 / h.sessions_scheduled as f32
+            } else if h.sessions_done > 0 {
+                1.0
+            } else {
+                0.0
+            };
+            let fill = if frac >= 1.0 { t.success } else { t.accent };
+            let right = if let Some(done) = h.metric_done.filter(|v| *v > 0.0) {
+                format!(
+                    "+{}{unit} · {}/{}d",
+                    format_metric_number(done),
+                    h.sessions_done,
+                    h.sessions_scheduled
+                )
+            } else {
+                format!("{}/{} days", h.sessions_done, h.sessions_scheduled)
+            };
+            bar_row(label, right, frac, fill)
+        }
+    };
+
+    let mut rows: Vec<AnyElement> = Vec::new();
+    // Today row.
+    let today_fill = if snap.today.sessions_done > 0 {
+        t.success
+    } else {
+        t.accent
+    };
+    if has_metric && let Some(target) = snap.today.metric_target.filter(|v| *v > 0.0) {
+        let done = snap.today.metric_done.unwrap_or(0.0);
+        let status = if snap.today.sessions_done > 0 {
+            "banked"
+        } else if snap.ready_to_bank {
+            "ready"
+        } else {
+            ""
+        };
+        let suffix = if status.is_empty() {
+            String::new()
+        } else {
+            format!(" · {status}")
+        };
+        rows.push(bar_row(
+            "Today",
+            format!(
+                "+{}/{}{unit}{suffix}",
+                format_metric_number(done),
+                format_metric_number(target)
+            ),
+            (done / target) as f32,
+            today_fill,
+        ));
+    } else {
+        let right = if snap.today.sessions_done > 0 {
+            "Banked".into()
+        } else {
+            "Not yet".into()
+        };
+        rows.push(bar_row(
+            "Today",
+            right,
+            if snap.today.sessions_done > 0 {
+                1.0
+            } else {
+                0.0
+            },
+            today_fill,
+        ));
+    }
+
+    let (week_label, month_label) = if snap.rolling_horizons {
+        ("Last 7 days", "Last 30 days")
+    } else {
+        ("This week", "This month")
+    };
+    rows.push(horizon_row(week_label, &snap.this_week));
+    rows.push(horizon_row(month_label, &snap.this_month));
+
+    match snap.lens {
+        DailyLens::Build => {
+            if let (Some(val), Some(goal)) = (snap.latest_metric_value, snap.metric_goal)
+                && goal > 0.0
+            {
+                let frac = (val / goal) as f32;
+                let fill = if frac >= 1.0 { t.success } else { t.accent };
+                rows.push(bar_row(
+                    "Goal",
+                    format!(
+                        "{}/{}{unit}",
+                        format_metric_number(val),
+                        format_metric_number(goal)
+                    ),
+                    frac,
+                    fill,
+                ));
+            } else if snap.total_sessions > 0 {
+                // Squares live inline on the task row for immediate visual feedback;
+                // the inspector focuses on multi-horizon bars and total banked.
+                rows.push(
+                    div()
+                        .pt(px(2.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(11.))
+                        .child(div().text_color(t.muted).child("Total"))
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_color(t.placeholder)
+                                .child(format!("{} banked", snap.total_sessions)),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+        DailyLens::Sustain => {
+            let now_pct = (snap.signal_now * 100.0).round() as i64;
+            let next_pct = (snap.signal_if_done * 100.0).round() as i64;
+            let fill = if snap.signal_now < 0.50 {
+                t.warning
+            } else if snap.signal_now >= 0.75 {
+                t.success
+            } else {
+                t.accent
+            };
+            let label = if next_pct > now_pct {
+                format!("{now_pct}% → {next_pct}% tonight")
+            } else {
+                format!("{now_pct}%")
+            };
+            rows.push(bar_row("Signal", label, snap.signal_now as f32, fill));
+            if let (Some(done), Some(target)) = (snap.block_done, snap.block_target)
+                && target > 0
+            {
+                let left = snap
+                    .block_days_left
+                    .map(|d| format!(" · {d}d left"))
+                    .unwrap_or_default();
+                let frac = done as f32 / target as f32;
+                let fill = if frac >= 1.0 { t.success } else { t.accent };
+                rows.push(bar_row(
+                    "Block",
+                    format!("{done}/{target}{left}"),
+                    frac,
+                    fill,
+                ));
+            }
+        }
+    }
+
+    // Visually nested under "Make daily progress" with the same indent guide.
+    div()
+        .ml(px(10.))
+        .pl(px(8.))
+        .border_l_1()
+        .border_color(t.indent_guide)
+        .py(px(4.))
+        .child(
+            div()
+                .p_2()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(t.border)
+                .bg(t.background)
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .children(rows),
+        )
+        .into_any_element()
+}
+
+/// High-contrast recessed progress bar readable across both light and dark themes:
+/// distinct bordered track (`t.surface` + `t.border`) with solid filled segment
+/// and explicit percentage readout.
+fn progress_bar_row(
+    label: &str,
+    right: String,
+    frac: f32,
+    fill: gpui::Hsla,
+    t: Tokens,
+) -> AnyElement {
+    let clamped = frac.clamp(0.0, 1.0);
+    let pct = (clamped * 100.0).round() as i64;
+    let label_owned = label.to_string();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .text_size(px(11.))
+                .child(div().text_color(t.muted).truncate().child(label_owned))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .flex_none()
+                        .font_family(MONO_FONT)
+                        .child(div().text_color(t.text).child(right))
+                        .child(div().text_color(t.placeholder).child(format!("{pct}%"))),
+                ),
+        )
+        .child(
+            div()
+                .h(px(7.))
+                .w_full()
+                .rounded(px(3.5))
+                .bg(t.surface)
+                .border_1()
+                .border_color(t.border)
+                .overflow_hidden()
+                .when(clamped > 0.0, |d| {
+                    d.child(
+                        div()
+                            .h_full()
+                            .w(gpui::relative(clamped))
+                            .min_w(px(4.))
+                            .bg(fill),
+                    )
+                }),
+        )
+        .into_any_element()
 }
 
 impl Takt {
@@ -679,12 +958,16 @@ impl Takt {
                 .border_color(t.border_variant)
                 .overflow_y_scroll()
                 .p_2()
-                .child(div().pb_2().child(format!(
-                    "{day} · {}h {:02}m · {:.0} pts",
-                    total / 60,
-                    total % 60,
-                    shaped.points
-                )))
+                .child(div().pb_2().child(if self.app.prefs.focus_points {
+                    format!(
+                        "{day} · {}h {:02}m · {:.0} pts",
+                        total / 60,
+                        total % 60,
+                        shaped.points
+                    )
+                } else {
+                    format!("{day} · {}h {:02}m", total / 60, total % 60)
+                }))
                 .children(summaries.iter().enumerate().map(
                     |(ix, (title, task, seconds, blocks))| {
                         let here = ix == timeline.cursor;
@@ -728,118 +1011,259 @@ impl Takt {
         div().flex_1().min_h_0().flex().child(chart).child(side)
     }
 
-    pub(super) fn progress_pane(&self, t: Tokens) -> impl IntoElement {
-        let Some(progress) = self.app.progress.clone() else {
-            return div()
+    pub(super) fn progress_pane(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let dailies = &self.app.daily_progress_board;
+        let chart: AnyElement = match self.app.progress.clone() {
+            None => div()
+                .flex_1()
                 .p_3()
                 .text_color(t.placeholder)
-                .child("No progress yet.");
+                .child("No progress yet.")
+                .into_any_element(),
+            Some(progress) => {
+                let most = progress
+                    .days
+                    .iter()
+                    .map(|d| d.completed.max(d.added))
+                    .max()
+                    .unwrap_or(1)
+                    .max(1) as f32;
+                let most_focus = progress
+                    .days
+                    .iter()
+                    .map(|d| d.focus_minutes)
+                    .max()
+                    .unwrap_or(1)
+                    .max(1) as f32;
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .gap_2()
+                    .child(div().text_size(px(12.)).text_color(t.muted).child(format!(
+                        "Last {} days · {} closed · {} added · {}h {:02}m focused",
+                        progress.days.len(),
+                        progress.total_completed,
+                        progress.total_added,
+                        progress.focus_minutes / 60,
+                        progress.focus_minutes % 60
+                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .items_end()
+                            .gap_1()
+                            .children(progress.days.iter().enumerate().map(|(ix, day)| {
+                                let best = progress.best_day == Some(ix as u32);
+                                let label = {
+                                    use chrono::{Local, TimeZone};
+                                    Local
+                                        .timestamp_millis_opt(day.day_start_ms)
+                                        .single()
+                                        .map(|d| d.format("%a").to_string())
+                                        .unwrap_or_default()
+                                };
+                                div()
+                                    .flex_1()
+                                    .h_full()
+                                    .flex()
+                                    .flex_col()
+                                    .justify_end()
+                                    .items_center()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .items_end()
+                                            .justify_center()
+                                            .gap(px(2.))
+                                            .h(px(130.))
+                                            .child(
+                                                div()
+                                                    .w(px(8.))
+                                                    .h(gpui::relative(day.completed as f32 / most))
+                                                    .bg(if best {
+                                                        t.success
+                                                    } else {
+                                                        t.success.opacity(0.7)
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(8.))
+                                                    .h(gpui::relative(day.added as f32 / most))
+                                                    .bg(t.muted.opacity(0.5)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(8.))
+                                                    .h(gpui::relative(
+                                                        day.focus_minutes as f32 / most_focus,
+                                                    ))
+                                                    .bg(t.accent.opacity(0.7)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .text_color(t.placeholder)
+                                            .child(format!("{label} {}", day.completed)),
+                                    )
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .text_size(px(10.))
+                            .text_color(t.placeholder)
+                            .child(div().text_color(t.success).child("■ closed"))
+                            .child(div().text_color(t.muted).child("■ added"))
+                            .child(div().text_color(t.accent).child("■ focus")),
+                    )
+                    .into_any_element()
+            }
         };
-        let most = progress
-            .days
+
+        if dailies.is_empty() {
+            return div().flex_1().min_h_0().flex().child(chart);
+        }
+
+        let daily_rows: Vec<AnyElement> = dailies
             .iter()
-            .map(|d| d.completed.max(d.added))
-            .max()
-            .unwrap_or(1)
-            .max(1) as f32;
-        let most_focus = progress
-            .days
-            .iter()
-            .map(|d| d.focus_minutes)
-            .max()
-            .unwrap_or(1)
-            .max(1) as f32;
+            .enumerate()
+            .map(|(ix, entry)| {
+                use crate::state::today::{format_metric_number, short_unit};
+                use takt_core::daily_progress::DailyLens;
+
+                let snap = &entry.snapshot;
+                let unit = short_unit(snap.metric_unit.as_deref());
+                let (right, frac, fill) = match snap.lens {
+                    DailyLens::Sustain => {
+                        let now_pct = (snap.signal_now * 100.0).round() as i64;
+                        let next_pct = (snap.signal_if_done * 100.0).round() as i64;
+                        let text = if next_pct > now_pct {
+                            format!(
+                                "{now_pct}%→{next_pct}% · 7d {}/{}",
+                                snap.this_week.sessions_done, snap.this_week.sessions_scheduled
+                            )
+                        } else {
+                            format!(
+                                "{now_pct}% · 7d {}/{}",
+                                snap.this_week.sessions_done, snap.this_week.sessions_scheduled
+                            )
+                        };
+                        let fill = if snap.signal_now < 0.50 {
+                            t.warning
+                        } else if snap.signal_now >= 0.75 {
+                            t.success
+                        } else {
+                            t.accent
+                        };
+                        (text, snap.signal_now as f32, fill)
+                    }
+                    DailyLens::Build => {
+                        if let (Some(val), Some(goal)) =
+                            (snap.latest_metric_value, snap.metric_goal)
+                            && goal > 0.0
+                        {
+                            let frac = (val / goal) as f32;
+                            let fill = if frac >= 1.0 { t.success } else { t.accent };
+                            let w_part = snap
+                                .this_week
+                                .metric_target
+                                .map(|wt| {
+                                    format!(
+                                        " · W {}/{}{unit}",
+                                        format_metric_number(
+                                            snap.this_week.metric_done.unwrap_or(0.0)
+                                        ),
+                                        format_metric_number(wt)
+                                    )
+                                })
+                                .unwrap_or_default();
+                            (
+                                format!(
+                                    "{}/{}{unit}{w_part}",
+                                    format_metric_number(val),
+                                    format_metric_number(goal)
+                                ),
+                                frac,
+                                fill,
+                            )
+                        } else {
+                            let sched = snap.this_week.sessions_scheduled.max(1);
+                            let frac = snap.this_week.sessions_done as f32 / sched as f32;
+                            let fill = if frac >= 1.0 { t.success } else { t.accent };
+                            let w_label = if snap.rolling_horizons { "7d" } else { "W" };
+                            let m_label = if snap.rolling_horizons { "30d" } else { "M" };
+                            (
+                                format!(
+                                    "{w_label} {}/{} · {m_label} {}/{}",
+                                    snap.this_week.sessions_done,
+                                    snap.this_week.sessions_scheduled,
+                                    snap.this_month.sessions_done,
+                                    snap.this_month.sessions_scheduled,
+                                ),
+                                frac,
+                                fill,
+                            )
+                        }
+                    }
+                };
+                let task_id = entry.task_id.clone();
+                let list_id = entry.list_id.clone();
+                div()
+                    .id(("progress-daily", ix))
+                    .px_2()
+                    .py(px(4.))
+                    .rounded(px(4.))
+                    .hover(|d| d.bg(t.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.app.reveal_task(&task_id, &list_id);
+                        this.app.prefs.right_dock_visible = true;
+                        this.app.prefs.right_dock_tab = "inspector".into();
+                        this.after_change(cx);
+                        cx.notify();
+                    }))
+                    .child(progress_bar_row(&entry.title, right, frac, fill, t))
+                    .into_any_element()
+            })
+            .collect();
+
+        let dailies_col = div()
+            .id("progress-dailies")
+            .w(px(340.))
+            .flex_none()
+            .min_h_0()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(t.border_variant)
+            .p_2()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .px_2()
+                    .text_size(px(11.))
+                    .text_color(t.muted)
+                    .child("Dailies · What you're working towards"),
+            )
+            .children(daily_rows);
+
         div()
             .flex_1()
             .min_h_0()
             .flex()
-            .flex_col()
-            .p_2()
-            .gap_2()
-            .child(div().text_size(px(12.)).text_color(t.muted).child(format!(
-                "Last {} days · {} closed · {} added · {}h {:02}m focused",
-                progress.days.len(),
-                progress.total_completed,
-                progress.total_added,
-                progress.focus_minutes / 60,
-                progress.focus_minutes % 60
-            )))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .items_end()
-                    .gap_1()
-                    .children(progress.days.iter().enumerate().map(|(ix, day)| {
-                        let best = progress.best_day == Some(ix as u32);
-                        let label = {
-                            use chrono::{Local, TimeZone};
-                            Local
-                                .timestamp_millis_opt(day.day_start_ms)
-                                .single()
-                                .map(|d| d.format("%a").to_string())
-                                .unwrap_or_default()
-                        };
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .flex()
-                            .flex_col()
-                            .justify_end()
-                            .items_center()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .items_end()
-                                    .justify_center()
-                                    .gap(px(2.))
-                                    .h(px(130.))
-                                    .child(
-                                        div()
-                                            .w(px(8.))
-                                            .h(gpui::relative(day.completed as f32 / most))
-                                            .bg(if best {
-                                                t.success
-                                            } else {
-                                                t.success.opacity(0.7)
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(8.))
-                                            .h(gpui::relative(day.added as f32 / most))
-                                            .bg(t.muted.opacity(0.5)),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(8.))
-                                            .h(gpui::relative(
-                                                day.focus_minutes as f32 / most_focus,
-                                            ))
-                                            .bg(t.accent.opacity(0.7)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(t.placeholder)
-                                    .child(format!("{label} {}", day.completed)),
-                            )
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .text_size(px(10.))
-                    .text_color(t.placeholder)
-                    .child(div().text_color(t.success).child("■ closed"))
-                    .child(div().text_color(t.muted).child("■ added"))
-                    .child(div().text_color(t.accent).child("■ focus")),
-            )
+            .child(chart)
+            .child(dailies_col)
     }
 }
 

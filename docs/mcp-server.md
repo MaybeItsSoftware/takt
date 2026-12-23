@@ -17,7 +17,7 @@ Takt ships an MCP stdio server so an AI assistant can work directly with your Ch
 
 ## What It Can Do
 
-The server exposes 51 MCP tools, in three groups.
+The server exposes 63 MCP tools, in three groups.
 
 **Checkvist tools** — these reach the Checkvist API directly, so they work
 whether or not the app is running:
@@ -51,6 +51,7 @@ Checkvist has no representation for:
 | `daily_add` | Create a daily | write |
 | `daily_update` | Rename, reschedule, reorder (`position`), archive/unarchive a daily | write |
 | `daily_tick` | Tick or un-tick a daily for today | write |
+| `daily_metric_record` | Record a cumulative or incremental metric reading (words, pages, etc.) for today | write |
 
 **Workspace tools** — these reach the app's own database,
 `~/Library/Application Support/Takt/priority.sqlite` (the old `Priority/` one
@@ -71,6 +72,7 @@ workspace's uppercase UUIDs, not Checkvist's integers:
 | `workspace_task_move` | Reparent (subtree follows, across lists too) and/or reorder by 1-based position | write |
 | `workspace_task_to_list` | Promote a task to a standalone list, optionally in a folder, keeping its subtasks | write |
 | `workspace_task_delete` | Delete a task and its subtree | write |
+| `workspace_task_delete_many` | Delete several tasks (each with its subtree) as one undo step; `dry_run` previews | write |
 | `workspace_task_blocker_add` | Make `task_id` wait on `blocked_by_task_id` (any list) until it is done; a cycle is refused | write |
 | `workspace_task_blocker_remove` | Stop `task_id` waiting on `blocked_by_task_id` | write |
 | `workspace_task_commit` | Commit to `task_id` on a `rule` (`daily` by default): a subtask carrying a habit, in Today on its days until the task is done; `title` defaults to "Work on …", `stacks_missed` keeps a missed day owed | write |
@@ -86,6 +88,10 @@ workspace's uppercase UUIDs, not Checkvist's integers:
 | `workspace_filter_list_create` | Create a filter list from a name, optional icon, `match` (all/any), `show` (open/done/all) and `rules` (`{field, op, value}`; the description lists the vocabulary) | write |
 | `workspace_filter_list_update` | Change a filter list's name, icon, match, show or rules (replaced whole); the built-ins are refused | write |
 | `workspace_filter_list_delete` | Delete a filter list; no task changes | write |
+| `automation_list` | Automations (rules Takt runs itself): each with its trigger, actions, mode, whether it is on and why not, `next_at` and how often it has fired | read |
+| `automation_create` | Make an automation: `when` (`at` a local time, optionally `every_days`, or `task_completed` in a task, subtree, list or folder) and `then` (`daily_set`, `task_create`, `task_update`). The apps fire it, each firing one undo step "Automation: <name>"; see docs/automations-plan.md | write |
+| `automation_update` | Change an automation's name, mode, trigger or actions, or turn it on or off | write |
+| `automation_delete` | Delete an automation; what it already did stays | write |
 | `workspace_folder_create` | Create a folder, optionally inside another | write |
 | `workspace_list_create` | Create a list, optionally in a folder | write |
 | `workspace_list_move` | Move a list into a folder, or to the top level | write |
@@ -206,7 +212,7 @@ tool refuses rather than ending the series. Complete those in the app.
 
 ### Where the dailies live
 
-`dailies_list`, `daily_add`, `daily_update` and `daily_tick` read and write the
+`dailies_list`, `daily_add`, `daily_update`, `daily_tick` and `daily_metric_record` read and write the
 workspace database, as the app does: a daily is a task with a `dailies` row, and
 a tick is that day's `daily_contributions` row. Each write is the Rust core's
 (`save_habit`, `update_daily`, `archive_daily`, `log_contribution`,
@@ -271,7 +277,7 @@ python3 scripts/mcp_smoke_check.py   # needs a Debug app build
 ```
 
 It drives both spellings above and checks they answer `initialize` and expose
-the same 57 tools — in particular that an old-style invocation, with
+the same 63 tools — in particular that an old-style invocation, with
 credentials in `env`, still reaches a working server. It reads no real data and
 needs no Checkvist credentials.
 

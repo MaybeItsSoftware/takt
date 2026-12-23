@@ -303,14 +303,16 @@ impl Tools {
                         _ => return Err(ToolError::new("position must be a whole number from 1.")),
                     },
                 };
+                let progress = parse_daily_progress_config(arguments)?;
                 if title.is_none()
                     && weekdays.is_none()
                     && interval.is_none()
                     && archived.is_none()
                     && position.is_none()
+                    && progress.is_none()
                 {
                     return Err(ToolError::new(
-                        "No updates provided. Pass title, active_weekdays, interval_days, position and/or archived.",
+                        "No updates provided. Pass title, active_weekdays, interval_days, position, archived, or progress/metric settings.",
                     ));
                 }
                 let payload = self.workspace.update_daily(
@@ -320,6 +322,7 @@ impl Tools {
                     archived,
                     interval,
                     position,
+                    progress.as_ref(),
                 )?;
                 Ok(outcome("Daily updated", payload))
             }
@@ -336,6 +339,29 @@ impl Tools {
                     }
                 } else {
                     "Daily already in that state"
+                };
+                Ok(outcome(title, payload))
+            }
+
+            "daily_metric_record" => {
+                let daily_id = required_string(arguments, "daily_id")?;
+                let value = arguments.get("value").and_then(Value::as_f64);
+                let delta = arguments.get("delta").and_then(Value::as_f64);
+                let note = as_string(arguments.get("note"));
+                if value.is_none() && delta.is_none() && note.is_none() {
+                    return Err(ToolError::new(
+                        "Provide value (cumulative), delta (added today), or note.",
+                    ));
+                }
+                let payload =
+                    self.workspace
+                        .record_daily_metric(&daily_id, value, delta, note.as_deref())?;
+                let title = if payload.get("auto_completed") == Some(&Value::Bool(true)) {
+                    "Daily metric recorded (auto-completed)"
+                } else if payload.get("ready_to_bank") == Some(&Value::Bool(true)) {
+                    "Daily metric recorded (ready to bank)"
+                } else {
+                    "Daily metric recorded"
                 };
                 Ok(outcome(title, payload))
             }
@@ -523,6 +549,25 @@ impl Tools {
                 ))
             }
 
+            "workspace_task_delete_many" => {
+                let task_ids = as_string_list(arguments.get("task_ids"))?
+                    .ok_or_else(|| ToolError::new("Missing required argument: task_ids"))?;
+                let dry_run = as_bool(arguments.get("dry_run"), false)?;
+                let payload = self.workspace.delete_tasks(&task_ids, dry_run)?;
+                let count = payload["deleted"].as_array().map_or(0, Vec::len);
+                let missing = payload["not_found"].as_array().map_or(0, Vec::len);
+                let noun = if count == 1 { "task" } else { "tasks" };
+                let mut title = if dry_run {
+                    format!("Would delete {count} {noun} (nothing changed)")
+                } else {
+                    format!("Deleted {count} {noun}")
+                };
+                if missing > 0 {
+                    title.push_str(&format!(", {missing} not found"));
+                }
+                Ok(outcome(title, payload))
+            }
+
             "workspace_task_dependencies" => {
                 let task_id = required_string(arguments, "task_id")?;
                 let payload = self.workspace.task_dependencies(&task_id)?;
@@ -616,6 +661,54 @@ impl Tools {
                 Ok(outcome(
                     "Filter list deleted",
                     self.workspace.delete_filter_list(id.trim())?,
+                ))
+            }
+
+            "automation_list" => {
+                let payload = self.workspace.automations()?;
+                Ok(outcome(
+                    format!("Automations ({})", payload["count"]),
+                    payload,
+                ))
+            }
+
+            "automation_create" => {
+                let mut definition = serde_json::Map::new();
+                for key in ["name", "mode", "when", "then"] {
+                    if let Some(value) = arguments.get(key) {
+                        definition.insert(key.into(), value.clone());
+                    }
+                }
+                let payload = self
+                    .workspace
+                    .create_automation(&Value::Object(definition))?;
+                let next = payload["next_at"]
+                    .as_str()
+                    .map(|at| format!(", next {at}"))
+                    .unwrap_or_default();
+                Ok(outcome(format!("Automation created{next}"), payload))
+            }
+
+            "automation_update" => {
+                let id = required_string(arguments, "automation_id")?;
+                let mut edit = serde_json::Map::new();
+                for key in ["name", "mode", "when", "then", "enabled"] {
+                    if let Some(value) = arguments.get(key) {
+                        edit.insert(key.into(), value.clone());
+                    }
+                }
+                Ok(outcome(
+                    "Automation updated",
+                    self.workspace
+                        .update_automation(id.trim(), &Value::Object(edit))?,
+                ))
+            }
+
+            "automation_delete" => {
+                let id = required_string(arguments, "automation_id")?;
+                Ok(outcome(
+                    "Automation deleted",
+                    self.workspace.delete_automation(id.trim())?,
                 ))
             }
 
@@ -802,6 +895,7 @@ impl Tools {
                 let condition = required_string(arguments, "condition")?;
                 let device = match arguments.get("device") {
                     None | Some(Value::Null) => None,
+                    Some(Value::String(kind)) if kind.trim().is_empty() => None,
                     Some(Value::String(kind)) => Some(kind.clone()),
                     Some(_) => {
                         return Err(ToolError::new(
@@ -935,13 +1029,19 @@ impl Tools {
                 let position = match arguments.get("position") {
                     None => {
                         return Err(ToolError::new(
-                            "position is required: a place among the prioritised lists, 1 the most important, or null to take the list out of them.",
+                            "position is required: a place among the prioritised lists, 1 the most important, or 0/null to take the list out of them.",
                         ));
                     }
                     Some(Value::Null) => None,
-                    Some(value) => Some(value.as_i64().ok_or_else(|| {
-                        ToolError::new("position must be a whole number, or null.")
-                    })?),
+                    Some(value) => match value.as_i64() {
+                        Some(0) => None,
+                        Some(n) => Some(n),
+                        None => {
+                            return Err(ToolError::new(
+                                "position must be a whole number, or null.",
+                            ));
+                        }
+                    },
                 };
                 let title = if position.is_some() {
                     "List prioritised"
@@ -1283,6 +1383,75 @@ pub fn required_string(arguments: &Map<String, Value>, key: &str) -> Result<Stri
 pub fn required_int(arguments: &Map<String, Value>, key: &str) -> Result<i64> {
     as_optional_int(arguments.get(key))?
         .ok_or_else(|| ToolError::new(format!("Missing required argument: {key}")))
+}
+
+fn parse_daily_progress_config(
+    arguments: &Map<String, Value>,
+) -> Result<Option<takt_core::daily_progress::DailyProgressConfig>> {
+    use takt_core::daily_progress::{DailyLens, DailyProgressConfig};
+
+    let mut cfg = DailyProgressConfig::default();
+    let mut touched = false;
+
+    if let Some(raw) = as_string(arguments.get("lens")) {
+        cfg.lens = match raw.trim().to_ascii_lowercase().as_str() {
+            "build" => Some(DailyLens::Build),
+            "sustain" => Some(DailyLens::Sustain),
+            other => {
+                return Err(ToolError::new(format!(
+                    "lens must be 'build' or 'sustain', not '{other}'."
+                )));
+            }
+        };
+        touched = true;
+    }
+    if let Some(val) = arguments.get("half_life_hours") {
+        cfg.set_half_life = true;
+        cfg.half_life_hours = val.as_i64();
+        touched = true;
+    }
+    if arguments.contains_key("block_days") || arguments.contains_key("block_target") {
+        cfg.set_block = true;
+        cfg.block_days = arguments.get("block_days").and_then(Value::as_i64);
+        cfg.block_target = arguments.get("block_target").and_then(Value::as_i64);
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_unit") {
+        cfg.set_metric_unit = true;
+        cfg.metric_unit = val.as_str().map(str::to_string);
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_daily_target") {
+        cfg.set_metric_daily_target = true;
+        cfg.metric_daily_target = val.as_f64();
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_weekly_target") {
+        cfg.set_metric_weekly_target = true;
+        cfg.metric_weekly_target = val.as_f64();
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_monthly_target") {
+        cfg.set_metric_monthly_target = true;
+        cfg.metric_monthly_target = val.as_f64();
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_goal") {
+        cfg.set_metric_goal = true;
+        cfg.metric_goal = val.as_f64();
+        touched = true;
+    }
+    if let Some(val) = arguments.get("metric_source") {
+        cfg.set_metric_source = true;
+        cfg.metric_source_json = if val.is_null() {
+            None
+        } else {
+            Some(val.to_string())
+        };
+        touched = true;
+    }
+
+    Ok(touched.then_some(cfg))
 }
 
 fn type_name(value: &Value) -> &'static str {

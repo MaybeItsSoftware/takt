@@ -45,20 +45,23 @@ pub struct FocusPill {
     flash_due: Option<i64>,
 }
 
-/// The pill's buttons, in order: pause or resume, finish in the middle,
-/// and expand (in the panel, collapse).
+/// The pill's buttons, in order: pause or resume, finish, expand (in the
+/// panel, collapse), and stop (ends the block, logs the time, closes it).
 const PAUSE: usize = 0;
 const FINISH: usize = 1;
 const EXPAND: usize = 2;
+const STOP: usize = 3;
 
 /// What a button does to the app: `which` is its place, `expanded` whether
 /// it is drawn in the panel.
 fn action(which: usize, expanded: bool) -> fn(&mut Takt) {
     match which {
         FINISH => |takt| {
-            // Answered in the panel: "how did it go?"
+            // Answered in the panel when a prompt is asked (points on, or time's up).
             takt.app.request_focus_completion(true);
-            takt.app.wants_panel = Some(true);
+            if takt.app.focus_prompt.is_some() {
+                takt.app.wants_panel = Some(true);
+            }
         },
         PAUSE => |takt| {
             let app = &mut takt.app;
@@ -72,7 +75,20 @@ fn action(which: usize, expanded: bool) -> fn(&mut Takt) {
                 app.toggle_focus_pause();
             }
         },
-        _ if expanded => |takt| takt.app.wants_panel = Some(false),
+        STOP => |takt| {
+            if takt.app.prefs.focus_pill_close == "hide" {
+                takt.app.pill_dismissed_session =
+                    takt.app.focus_session.as_ref().map(|s| s.id.clone());
+                takt.app.wants_panel = Some(false);
+            } else {
+                takt.app.stop_focus();
+                takt.app.wants_panel = Some(false);
+            }
+        },
+        _ if expanded => |takt| {
+            takt.app.pill_dismissed_session = None;
+            takt.app.wants_panel = Some(false);
+        },
         _ => |takt| takt.app.wants_panel = Some(true),
     }
 }
@@ -190,13 +206,14 @@ impl FocusPill {
                 None
             }
             "right" | "l" | "tab" => {
-                self.cursor = (self.cursor + 1).min(EXPAND);
+                self.cursor = (self.cursor + 1).min(STOP);
                 None
             }
             "enter" => Some(self.cursor),
             "space" | "p" => Some(PAUSE),
             "d" => Some(FINISH),
             "e" | "o" | "up" | "down" => Some(EXPAND),
+            "s" | "x" => Some(STOP),
             "escape" => {
                 self.give_back();
                 None
@@ -204,6 +221,9 @@ impl FocusPill {
             _ => None,
         };
         if let Some(which) = which {
+            if which == STOP {
+                self.give_back();
+            }
             let act = action(which, false);
             let takt = self.takt.clone();
             cx.defer(move |cx| {
@@ -378,7 +398,8 @@ pub fn line(
                     button("pill-collapse", "minimize-2", EXPAND)
                 } else {
                     button("pill-expand", "maximize-2", EXPAND)
-                }),
+                })
+                .child(button("pill-stop", "x", STOP)),
         )
 }
 

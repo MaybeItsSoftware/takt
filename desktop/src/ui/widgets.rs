@@ -101,6 +101,32 @@ pub(super) fn field_text<V: EntityInputHandler>(
         .into_any_element()
 }
 
+/// [`field_text`] for a one-line box: text longer than the box is clipped
+/// rather than spilling over its neighbours, and while the caret is at the
+/// end the end is shown, so you see what you type. The text is at least the
+/// box's width, so short text stays left-aligned.
+pub(super) fn field_line<V: EntityInputHandler>(
+    field: &TextField,
+    placeholder: &str,
+    t: Tokens,
+    hook: Option<InputHook<V>>,
+) -> AnyElement {
+    let at_end = field.cursor == field.text.len();
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .when(at_end, |d| d.justify_end())
+        .child(
+            div()
+                .flex_none()
+                .min_w_full()
+                .child(field_text(field, placeholder, t, hook)),
+        )
+        .into_any_element()
+}
+
 /// The field as lines that wrap at words, for a box narrower than its
 /// text: the notes editor, the agent's message. Each line is a child of the
 /// element that scrolls them, so the caret's line can be scrolled to.
@@ -225,16 +251,41 @@ pub(super) fn title(task: &TaskRow, t: Tokens) -> impl IntoElement {
     title_greyed(task, false, t)
 }
 
+/// Primary single-line label that keeps its full natural width over secondary
+/// siblings when space is tight, and fades smoothly on the right edge if it
+/// still overflows.
+pub(super) fn primary_fading(text: impl Into<SharedString>) -> gpui::Div {
+    div()
+        .flex_auto()
+        .min_w_0()
+        .overflow_hidden()
+        .child(super::fading_text::FadingText::primary(text))
+}
+
+/// Secondary inline label (parent trail, list, reason, folder) that yields
+/// space to the primary task title first and fades smoothly to invisible as
+/// space runs out.
+pub(super) fn secondary_fading(text: impl Into<SharedString>, t: Tokens) -> gpui::Div {
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .map(|mut d| {
+            d.style().flex_grow = Some(0.);
+            d.style().flex_shrink = Some(10_000.);
+            d.style().flex_basis = Some(gpui::Length::Auto);
+            d
+        })
+        .text_size(px(11.))
+        .text_color(t.placeholder)
+        .child(super::fading_text::FadingText::secondary(text))
+}
+
 /// The title, stepped back when the task is blocked or buried.
 pub(super) fn title_greyed(task: &TaskRow, greyed: bool, t: Tokens) -> impl IntoElement {
     let done = task.status != "open";
-    div()
-        .flex_1()
-        .min_w_0()
-        .truncate()
+    primary_fading(task.title.clone())
         .when(done, |d| d.text_color(t.placeholder).line_through())
         .when(greyed && !done, |d| d.text_color(t.placeholder))
-        .child(task.title.clone())
 }
 
 /// What the details say about a task: priority, waiting on, tags, a link,
@@ -299,8 +350,8 @@ pub(super) fn detail_chips_showing(
         for tag in meta.tags.iter().take(3) {
             chips.push(small(format!("#{tag}"), t.accent));
         }
-        if meta.recurrence.is_some() {
-            chips.push(small("↻".into(), t.placeholder));
+        if let Some(rule) = &meta.recurrence {
+            chips.push(small(format!("↻ {rule}"), t.muted));
         }
         if meta.linked {
             chips.push(small("↗".into(), t.placeholder));
@@ -320,6 +371,136 @@ pub(super) fn detail_chips_showing(
             chips.push(small(label, colour));
         }
     }
+    if let Some(daily) = app.today.daily_by_task.get(&task.id)
+        && let Some(snap) = &daily.progress
+    {
+        chips.extend(daily_progress_chips(snap, t));
+    }
+    chips
+}
+
+/// Compact inline Build / Sustain + horizon progress chips for a daily row.
+fn daily_progress_chips(
+    snap: &takt_core::daily_progress::DailyProgressSnapshot,
+    t: Tokens,
+) -> Vec<AnyElement> {
+    use crate::state::today::{format_metric_number, short_unit};
+    use takt_core::daily_progress::DailyLens;
+
+    let mono = |text: String, colour: Hsla| {
+        div()
+            .text_size(px(11.))
+            .font_family(MONO_FONT)
+            .text_color(colour)
+            .flex_none()
+            .child(text)
+            .into_any_element()
+    };
+
+    let mut chips = Vec::new();
+    match snap.lens {
+        DailyLens::Build => {
+            let unit = short_unit(snap.metric_unit.as_deref());
+            let has_metric = snap.today.metric_done.is_some()
+                || snap.latest_metric_value.is_some()
+                || snap.today.metric_target.is_some()
+                || snap.metric_goal.is_some();
+            if has_metric {
+                let done = snap.today.metric_done.unwrap_or(0.0);
+                if let Some(target) = snap.today.metric_target {
+                    let prefix = if snap.ready_to_bank { "✓ " } else { "" };
+                    let label = format!(
+                        "{prefix}+{}/{}{unit}",
+                        format_metric_number(done),
+                        format_metric_number(target)
+                    );
+                    let colour = if snap.ready_to_bank {
+                        t.accent
+                    } else if done > 0.0 {
+                        t.text
+                    } else {
+                        t.muted
+                    };
+                    chips.push(mono(label, colour));
+                } else if done > 0.0 {
+                    chips.push(mono(
+                        format!("+{}{unit}", format_metric_number(done)),
+                        t.accent,
+                    ));
+                }
+                if let Some(w_target) = snap.this_week.metric_target {
+                    let w_done = snap.this_week.metric_done.unwrap_or(0.0);
+                    chips.push(mono(
+                        format!(
+                            "W {}/{}{unit}",
+                            format_metric_number(w_done),
+                            format_metric_number(w_target)
+                        ),
+                        t.placeholder,
+                    ));
+                }
+                if let (Some(val), Some(goal)) = (snap.latest_metric_value, snap.metric_goal) {
+                    chips.push(mono(
+                        format!(
+                            "{}/{}{unit}",
+                            format_metric_number(val),
+                            format_metric_number(goal)
+                        ),
+                        t.muted,
+                    ));
+                } else if let Some(val) = snap.latest_metric_value {
+                    chips.push(mono(
+                        format!("{}{unit}", format_metric_number(val)),
+                        t.placeholder,
+                    ));
+                }
+            } else {
+                // 7-day inline brick strip (oldest -> today): single pre-attentive
+                // visual cue without repeating the same weekly count in text.
+                let start = snap.recent_bricks.len().saturating_sub(7);
+                let strip: String = snap.recent_bricks[start..]
+                    .iter()
+                    .map(|b| match b {
+                        1 => '▪',
+                        2 => '·',
+                        _ => '▫',
+                    })
+                    .collect();
+                chips.push(mono(strip, t.muted));
+            }
+        }
+        DailyLens::Sustain => {
+            let now_pct = (snap.signal_now * 100.0).round() as i64;
+            let next_pct = (snap.signal_if_done * 100.0).round() as i64;
+            let text = if next_pct > now_pct {
+                format!("{now_pct}%→{next_pct}%")
+            } else {
+                format!("{now_pct}%")
+            };
+            let colour = if snap.signal_now < 0.50 || snap.days_since_last.is_some_and(|d| d >= 2) {
+                t.warning
+            } else if snap.signal_now >= 0.75 {
+                t.accent
+            } else {
+                t.muted
+            };
+            chips.push(mono(text, colour));
+            if let (Some(done), Some(target)) = (snap.block_done, snap.block_target) {
+                chips.push(mono(format!("B {done}/{target}"), t.placeholder));
+            } else {
+                let start = snap.recent_bricks.len().saturating_sub(7);
+                let strip: String = snap.recent_bricks[start..]
+                    .iter()
+                    .map(|b| match b {
+                        1 => '▪',
+                        2 => '·',
+                        _ => '▫',
+                    })
+                    .collect();
+                chips.push(mono(strip, t.muted));
+            }
+        }
+    }
     chips
 }
 
@@ -332,6 +513,7 @@ pub(super) fn task_chips(
     if let Some((done, total)) = counted.filter(|(_, total)| *total > 0) {
         chips.push(
             div()
+                .flex_none()
                 .text_size(px(11.))
                 .text_color(t.placeholder)
                 .font_family(MONO_FONT)
@@ -342,6 +524,7 @@ pub(super) fn task_chips(
     if !task.notes.trim().is_empty() {
         chips.push(
             div()
+                .flex_none()
                 .text_size(px(11.))
                 .text_color(t.placeholder)
                 .child("¶")
@@ -356,6 +539,7 @@ pub(super) fn due_chip(task: &TaskRow, t: Tokens) -> Option<AnyElement> {
     let overdue = task.status == "open" && due < start_of_today_ms();
     Some(
         div()
+            .flex_none()
             .text_size(px(11.))
             .text_color(if overdue { t.error } else { t.placeholder })
             .child(format_day(due))

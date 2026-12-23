@@ -12,11 +12,15 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use crate::CoreError;
+use crate::automations;
 use crate::board::{self, BoardRead};
 use crate::commitments::{self, Commitment, CommitmentDraft};
 use crate::conditions;
 use crate::conversions;
 use crate::dailies::{self, DailyEdit};
+use crate::daily_progress::{
+    self, DailyProgressConfig, DailyProgressSnapshot, MetricRecordOutcome,
+};
 use crate::dependencies;
 use crate::editor::{self, EditorMetadata, EditorSnapshot};
 use crate::focus::Unavailable;
@@ -1008,6 +1012,19 @@ impl CoreWorkspace {
         })
     }
 
+    /// Skips today's (or the currently owed) instance of a task's active daily
+    /// without deleting or archiving the daily, as one "Skip Daily" step.
+    pub fn skip_daily_today(
+        &self,
+        task_id: String,
+        now_ms: i64,
+        zone: String,
+    ) -> Result<bool, CoreError> {
+        journal::journalled(&mut self.lock(), "Skip Daily", |tx| {
+            dailies::skip_today_for_task(tx, &task_id, now_ms, &zone)
+        })
+    }
+
     /// Moves a daily to `position` (0 is first) among the active dailies, as
     /// one "Move Daily" step. False when it is gone or already there.
     pub fn move_daily(&self, id: String, position: u32, now_ms: i64) -> Result<bool, CoreError> {
@@ -1060,6 +1077,54 @@ impl CoreWorkspace {
     ) -> Result<(), CoreError> {
         journal::journalled(&mut self.lock(), "Clear Daily", |tx| {
             dailies::clear_contribution(tx, &daily_id, day_ms, &zone)
+        })
+    }
+
+    /// Computes multi-horizon progress snapshots (`Build` / `Sustain` lenses,
+    /// Today / This Week / This Month / Goal) for the requested dailies.
+    pub fn daily_progress_snapshots(
+        &self,
+        daily_ids: Vec<String>,
+        now_ms: i64,
+        zone: String,
+    ) -> Result<Vec<DailyProgressSnapshot>, CoreError> {
+        daily_progress::progress_for_dailies(&self.read(), &daily_ids, now_ms, &zone)
+    }
+
+    /// Updates a daily's lens, sustain settings, targets, and metric source as
+    /// one "Update Daily Progress" step.
+    pub fn set_daily_progress_config(
+        &self,
+        daily_id: String,
+        config: DailyProgressConfig,
+        now_ms: i64,
+    ) -> Result<(), CoreError> {
+        journal::journalled(&mut self.lock(), "Update Daily Progress", |tx| {
+            daily_progress::set_progress_config(tx, &daily_id, &config, now_ms)
+        })
+    }
+
+    /// Records an external or manual metric reading for today as one
+    /// "Record Daily Metric" step.
+    pub fn record_daily_metric(
+        &self,
+        daily_id: String,
+        value: Option<f64>,
+        delta: Option<f64>,
+        note: Option<String>,
+        now_ms: i64,
+        zone: String,
+    ) -> Result<MetricRecordOutcome, CoreError> {
+        journal::journalled(&mut self.lock(), "Record Daily Metric", |tx| {
+            daily_progress::record_metric_reading(
+                tx,
+                &daily_id,
+                value,
+                delta,
+                note.as_deref(),
+                now_ms,
+                &zone,
+            )
         })
     }
 
@@ -1224,6 +1289,35 @@ impl CoreWorkspace {
         zone: String,
     ) -> Result<u32, CoreError> {
         commitments::missed(&self.read(), &commitment_task_id, now_ms, &zone)
+    }
+
+    /// Fires every automation whose time has come, each as its own undo
+    /// step, and turns off any that can no longer run; returns whether
+    /// anything changed. A read when nothing is due (`automations.rs`).
+    pub fn reconcile_automations(&self, now_ms: i64, zone: String) -> Result<bool, CoreError> {
+        {
+            let connection = self.read();
+            if !automations::any_due(&connection, &zone, now_ms)? {
+                return Ok(false);
+            }
+        }
+        automations::reconcile(&mut self.lock(), &zone, now_ms)
+    }
+
+    /// Every automation in `workspace_id` as JSON, with when each next fires
+    /// and what it has done, for a list.
+    pub fn automations_json(
+        &self,
+        workspace_id: String,
+        now_ms: i64,
+        zone: String,
+    ) -> Result<String, CoreError> {
+        let connection = self.read();
+        let rows: Vec<serde_json::Value> = automations::list(&connection, Some(&workspace_id))?
+            .iter()
+            .map(|automation| automation.to_json(&connection, &zone, now_ms))
+            .collect();
+        Ok(serde_json::Value::Array(rows).to_string())
     }
 
     /// Applies every placed habit's options for `now`, outside the undo

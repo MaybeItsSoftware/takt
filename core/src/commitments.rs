@@ -442,6 +442,7 @@ pub(crate) fn tick_instead_of_completing(
 /// go: the appearance is set aside without a tick, is not owed, and the
 /// subtask stays open and rests until its next day. Nothing showing is
 /// nothing to skip. Only completing its parent, or stopping it, ends it.
+#[allow(dead_code)]
 pub(crate) fn skip_instead_of_cancelling(
     transaction: &Transaction,
     task_id: &str,

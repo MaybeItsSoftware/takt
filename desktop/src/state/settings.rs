@@ -59,7 +59,7 @@ fn option(value: impl Into<String>, label: impl Into<String>, current: bool) -> 
 }
 
 /// The settings whose control is a dropdown of options.
-const SELECTS: [&str; 8] = [
+const SELECTS: [&str; 10] = [
     "theme",
     "appearance",
     "quick-capture-list",
@@ -68,6 +68,8 @@ const SELECTS: [&str; 8] = [
     "remind-due-today-at",
     "remind-dailies-at",
     "agent-client",
+    "focus-pill-close",
+    "focus-panel-enter",
 ];
 
 /// Past this many options a dropdown shows its filter field; it filters
@@ -272,6 +274,7 @@ fn button_label(id: &str) -> Option<&'static str> {
         "checkvist-disconnect" | "google-disconnect" => "Disconnect",
         "links-vault-add" => "Add…",
         "links-vault-forget" => "Forget",
+        "metrics-refresh" => "Refresh",
         mcp if mcp.starts_with("mcp:") => "Add",
         "share-join" => "Join…",
         share if share.starts_with("share:") => "Invite",
@@ -330,10 +333,18 @@ impl SettingRow {
             "menu-bar" => {
                 "Takt's item in the menu bar: the running block, and a menu of what is next. Off, Takt stays in the Dock while its windows are closed, so its icon brings it back."
             }
-            "focus-score" => "When a focus block ends, ask how it went.",
+            "focus-score" => {
+                "Score finished focus blocks with a quality dial and show points. Off, Takt just logs your time."
+            }
             "focus-notify" => "A notification as a focus block or break ends.",
             "focus-sound" => "A sound with that notification.",
             "focus-panel" => "Float a small panel with the running block over other windows.",
+            "focus-pill-close" => {
+                "What \u{d7} on the floating focus pill and panel does while a block runs: stop the block and log the time so far, or hide the pill while the timer keeps running."
+            }
+            "focus-panel-enter" => {
+                "What Return does on the focus panel's task list: jump straight into typing to find or add a task, or start or queue the highlighted task."
+            }
             "hotkeys" => "Shortcuts that reach Takt from any app.",
             "hotkey-panel" => {
                 "Show or hide the focus panel from anywhere: start a task, or find or add one."
@@ -405,6 +416,9 @@ impl SettingRow {
             }
             "links-vault-add" => "Notes in Obsidian vaults are offered when you link a task.",
             "links-vault-forget" => "Drop the vault folders added by hand; Obsidian's own stay.",
+            "metrics-refresh" => {
+                "Sample linked Obsidian notes, Beat scripts, Google Docs, and Apple Pages now."
+            }
             mcp if mcp.starts_with("mcp:") => "Let this assistant read and change your tasks.",
             "share-join" => "Open an invite someone sent you.",
             share if share.starts_with("share:") => {
@@ -511,8 +525,8 @@ impl App {
             row(
                 "focus-score",
                 "Focus",
-                "Score each focus block",
-                on(p.scores_each_block),
+                "Points and block scoring",
+                on(p.focus_points),
             ),
             row(
                 "focus-notify",
@@ -531,6 +545,26 @@ impl App {
                 "Focus",
                 "Show the focus pill while a block runs",
                 on(p.focus_panel),
+            ),
+            row(
+                "focus-pill-close",
+                "Focus",
+                "Closing the floating pill",
+                if p.focus_pill_close == "hide" {
+                    "Hide pill, keep running".into()
+                } else {
+                    "Stop focus and close".into()
+                },
+            ),
+            row(
+                "focus-panel-enter",
+                "Focus",
+                "Return in the focus panel",
+                if p.focus_panel_enter == "start" {
+                    "Start or queue the task".into()
+                } else {
+                    "Type to find or add".into()
+                },
             ),
             row(
                 "hotkeys",
@@ -872,6 +906,28 @@ impl App {
                     })
                     .collect()
             }
+            "focus-pill-close" => [
+                ("stop", "Stop focus and close"),
+                ("hide", "Hide pill, keep running"),
+            ]
+            .into_iter()
+            .map(|(value, label)| {
+                let current = p.focus_pill_close == value
+                    || (value == "stop" && p.focus_pill_close != "hide");
+                option(value, label, current)
+            })
+            .collect(),
+            "focus-panel-enter" => [
+                ("type", "Type to find or add"),
+                ("start", "Start or queue the task"),
+            ]
+            .into_iter()
+            .map(|(value, label)| {
+                let current = p.focus_panel_enter == value
+                    || (value == "type" && p.focus_panel_enter != "start");
+                option(value, label, current)
+            })
+            .collect(),
             _ => return None,
         })
     }
@@ -980,6 +1036,14 @@ impl App {
             "remind-due-today-at" => self.set_reminder_time(false, value),
             "remind-dailies-at" => self.set_reminder_time(true, value),
             "agent-client" => self.use_agent(super::agent::Client::from_pref(value)),
+            "focus-pill-close" => {
+                self.prefs.focus_pill_close = value.into();
+                self.prefs.save();
+            }
+            "focus-panel-enter" => {
+                self.prefs.focus_panel_enter = value.into();
+                self.prefs.save();
+            }
             _ => {}
         }
         self.open_overlay(Overlay::Settings);
@@ -1102,10 +1166,24 @@ impl App {
                     crate::platform::set_regular(true);
                 }
             }
-            "focus-score" => p.scores_each_block = !p.scores_each_block,
+            "focus-score" => p.focus_points = !p.focus_points,
             "focus-notify" => p.focus_notifications = !p.focus_notifications,
             "focus-sound" => p.focus_sound = !p.focus_sound,
             "focus-panel" => p.focus_panel = !p.focus_panel,
+            "focus-pill-close" => {
+                p.focus_pill_close = if p.focus_pill_close == "hide" {
+                    "stop".into()
+                } else {
+                    "hide".into()
+                };
+            }
+            "focus-panel-enter" => {
+                p.focus_panel_enter = if p.focus_panel_enter == "start" {
+                    "type".into()
+                } else {
+                    "start".into()
+                };
+            }
             "hotkeys" => {
                 p.hotkeys_enabled = !p.hotkeys_enabled;
                 self.hotkeys_changed = true;
@@ -1325,6 +1403,18 @@ mod tests {
         assert!(matches!(
             row("celebration", "Celebration").control(),
             Control::Select(_)
+        ));
+        assert!(matches!(
+            row("focus-pill-close", "Focus").control(),
+            Control::Select(_)
+        ));
+        assert!(matches!(
+            row("focus-panel-enter", "Focus").control(),
+            Control::Select(_)
+        ));
+        assert!(matches!(
+            row("focus-score", "Focus").control(),
+            Control::Switch { .. }
         ));
         assert!(matches!(
             row("hotkey-panel", "Keyboard").control(),

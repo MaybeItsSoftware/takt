@@ -23,6 +23,7 @@ pub mod date_edit;
 pub mod details;
 pub mod docks;
 pub mod drag;
+pub mod engines;
 pub mod focus;
 pub mod focus_prompt;
 pub mod forms;
@@ -37,6 +38,7 @@ pub mod markdown;
 pub mod matrix;
 pub mod mcp_clients;
 pub mod menubar;
+pub mod metrics;
 pub mod navigation;
 pub mod notes_editor;
 pub mod outline;
@@ -254,6 +256,8 @@ pub struct App {
     pub google: google::Google,
     /// What the link picker searches (`links.rs`).
     pub links: links::Links,
+    /// Progress metric providers polling linked writing/reading files (`metrics.rs`).
+    pub metrics: metrics::Metrics,
     /// The Markdown editor, while it is open (`notes_editor.rs`).
     pub notes_editor: Option<notes_editor::NotesEditor>,
     /// When reminders were last read.
@@ -264,6 +268,7 @@ pub struct App {
     pub done_cursor: Option<String>,
     pub timeline: review::Timeline,
     pub progress: review::Progress,
+    pub daily_progress_board: Vec<review::DailyProgressEntry>,
     /// `:` typed: the digits so far of a row to jump to.
     pub number_jump: Option<String>,
     pub all_rows: Vec<OutlineRow>,
@@ -305,6 +310,9 @@ pub struct App {
     pub settings_page: Option<settings::SettingsPage>,
     /// The floating focus panel asked for (true) or away (false).
     pub wants_panel: Option<bool>,
+    /// The running session whose floating pill was hidden via `×` (when
+    /// `focus_pill_close` is `hide`). Clears on a new session or collapsing.
+    pub pill_dismissed_session: Option<String>,
     /// A linked Drive file to save where the person chooses, from the
     /// link's menu, with the name to suggest: the window asks where, then
     /// the file is fetched.
@@ -317,8 +325,6 @@ pub struct App {
     pub hotkey_problems: Vec<String>,
     /// The done rail: what was finished in the last fortnight, newest first.
     pub done: Vec<TaskRow>,
-    /// Text the palette opens with: an edit's word (`due `, `tag `).
-    pub palette_prefill: Option<String>,
     pub selected_task: Option<String>,
     pub pending_delete: Option<actions::PendingDelete>,
     /// `f`/`F` waiting for the letter to find (true: forward).
@@ -355,6 +361,9 @@ pub struct App {
     pub message: Option<String>,
     /// The `data_version` last read, to tell another process's write.
     pub seen_version: i64,
+    /// When the background passes last ran (`engines.rs`), so the
+    /// one-second poll runs them every thirty seconds.
+    pub engines_ran_ms: i64,
 }
 
 impl App {
@@ -368,9 +377,45 @@ impl App {
         let store = Store::open()?;
         let prefs = Prefs::load();
         crate::ui::zoom::set(prefs.zoom);
+        let mut app = Self::from_parts(store, prefs);
+        crate::google::set_client_secret(&app.google_client_secret());
+        app.reload_sidebar();
+        app.reload_details();
+        app.reload_themes();
+        if library::keymap_path().exists() {
+            app.reload_keymap();
+            app.message = None;
+        }
+        app.reload_conditions();
+        app.reload_focus();
+        app.reload_done();
+        app.restore_scope();
+        app.refresh_history();
+        app.adopt_swift_app();
+        app.adopt_swift_celebration();
+        app.adopt_shared_theme();
+        app.adopt_finished_tasks_leave();
+        app.seed_plugins();
+        app.fold_google_switches();
+        app.start_google();
+        Ok(app)
+    }
+
+    #[cfg(test)]
+    pub fn open_for_test(path: &std::path::Path) -> Self {
+        let store = Store::open_for_test(path).expect("open test store");
+        let mut app = Self::from_parts(store, Prefs::default());
+        app.reload_sidebar();
+        app.reload_details();
+        app.reload_focus();
+        app.reload_rows();
+        app
+    }
+
+    fn from_parts(store: Store, prefs: Prefs) -> Self {
         let seen_version = store.core.data_version().unwrap_or_default();
         let sync = crate::sync::Sync::new(store.core.clone());
-        let mut app = App {
+        App {
             store,
             bindings: Bindings::shipped(),
             sequence: Sequence::default(),
@@ -402,12 +447,14 @@ impl App {
             quick_task: None,
             google: Default::default(),
             links: Default::default(),
+            metrics: Default::default(),
             notes_editor: None,
             reminders_looked_ms: 0,
             agent_draft: None,
             done_cursor: None,
             timeline: Default::default(),
             progress: None,
+            daily_progress_board: Vec::new(),
             number_jump: None,
             all_rows: Vec::new(),
             rows: Vec::new(),
@@ -428,12 +475,12 @@ impl App {
             celebrating: Default::default(),
             settings_page: None,
             wants_panel: None,
+            pill_dismissed_session: None,
             wants_save_as: None,
             wants_capture: false,
             hotkeys_changed: false,
             hotkey_problems: Vec::new(),
             done: Vec::new(),
-            palette_prefill: None,
             today: today::Today::default(),
             today_stale: true,
             selected_task: None,
@@ -453,29 +500,9 @@ impl App {
             sidebar_peek: false,
             message: None,
             seen_version,
+            engines_ran_ms: 0,
             prefs,
-        };
-        crate::google::set_client_secret(&app.google_client_secret());
-        app.reload_sidebar();
-        app.reload_details();
-        app.reload_themes();
-        if library::keymap_path().exists() {
-            app.reload_keymap();
-            app.message = None;
         }
-        app.reload_conditions();
-        app.reload_focus();
-        app.reload_done();
-        app.restore_scope();
-        app.refresh_history();
-        app.adopt_swift_app();
-        app.adopt_swift_celebration();
-        app.adopt_shared_theme();
-        app.adopt_finished_tasks_leave();
-        app.seed_plugins();
-        app.fold_google_switches();
-        app.start_google();
-        Ok(app)
     }
 
     /// The surface the catalogue resolves keys against.

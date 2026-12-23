@@ -71,6 +71,13 @@ pub enum Picker {
     CaptureList,
     /// The Google calendar timed tasks are mirrored to.
     GoogleCalendar,
+    /// Deleting a daily or repeating task: skip this instance vs. stop/delete all.
+    DeleteRecurring {
+        task_id: String,
+        title: String,
+        is_daily: bool,
+        is_commitment: bool,
+    },
 }
 
 impl Picker {
@@ -134,6 +141,9 @@ pub enum Choice {
     Appearance(String),
     CaptureList(Option<String>),
     GoogleCalendar(Option<String>),
+    SkipInstance,
+    StopRecurring,
+    DeleteAllOccurrences,
 }
 
 /// A row: title, detail, the key hint, and what picking it does.
@@ -261,6 +271,7 @@ impl App {
             Picker::Appearance => "Light, dark, or the system's…",
             Picker::CaptureList => "Where quick capture lands…",
             Picker::GoogleCalendar => "The two-way Google calendar…",
+            Picker::DeleteRecurring { .. } => "Skip this instance, or delete the whole series…",
         }
     }
 
@@ -429,6 +440,46 @@ impl App {
                         .collect();
                 ranked(rows, query)
             }
+            Picker::DeleteRecurring {
+                is_daily,
+                is_commitment,
+                ..
+            } => {
+                let mut rows = Vec::new();
+                if *is_daily {
+                    rows.push(row(
+                        "Skip today’s instance",
+                        "Sets today aside; daily keeps repeating",
+                        Choice::SkipInstance,
+                    ));
+                    rows.push(row(
+                        if *is_commitment {
+                            "Stop commitment"
+                        } else {
+                            "Stop repeating (archive daily)"
+                        },
+                        "Stops future days and keeps logged history",
+                        Choice::StopRecurring,
+                    ));
+                    rows.push(row(
+                        "Delete entire daily",
+                        "Permanently removes this task and all history",
+                        Choice::DeleteAllOccurrences,
+                    ));
+                } else {
+                    rows.push(row(
+                        "Skip this occurrence",
+                        "Skips this turn and schedules the next one",
+                        Choice::SkipInstance,
+                    ));
+                    rows.push(row(
+                        "Delete entire repeating task",
+                        "Permanently removes this task and stops future repeats",
+                        Choice::DeleteAllOccurrences,
+                    ));
+                }
+                ranked(rows, query)
+            }
             Picker::CaptureList => {
                 let rows = std::iter::once(row("Inbox", "", Choice::CaptureList(None)))
                     .chain(
@@ -595,7 +646,8 @@ impl App {
                 "Made just above, to do first",
                 Choice::NewBlocker(typed.into()),
             ));
-            let hits = self
+            let current_list = self.task(task_id).map(|t| t.list_id.clone());
+            let mut hits = self
                 .store
                 .core
                 .search_tasks(
@@ -603,9 +655,17 @@ impl App {
                     typed.into(),
                     false,
                     false,
-                    40,
+                    120,
                 )
                 .unwrap_or_default();
+            if let Some(ref list_id) = current_list {
+                let (mut in_list, mut other): (Vec<_>, Vec<_>) = hits
+                    .into_iter()
+                    .partition(|hit| hit.task.list_id == *list_id);
+                in_list.append(&mut other);
+                hits = in_list;
+            }
+            hits.truncate(40);
             for hit in hits {
                 if hit.task.id == task_id {
                     continue;
@@ -1095,6 +1155,66 @@ impl App {
                     self.prefs.icons.insert(row_id, glyph);
                 }
                 self.prefs.save();
+            }
+            (
+                Picker::DeleteRecurring {
+                    task_id,
+                    title,
+                    is_daily,
+                    ..
+                },
+                Choice::SkipInstance,
+            ) => {
+                let zone = self.store.zone.clone();
+                if is_daily {
+                    if self
+                        .write(|s| s.core.skip_daily_today(task_id.clone(), now, zone))
+                        .is_some()
+                    {
+                        self.message = Some(format!(
+                            "Skipped today’s instance of \u{201c}{title}\u{201d}."
+                        ));
+                        self.after_structure_change();
+                    }
+                } else if self
+                    .write(|s| {
+                        s.core
+                            .set_status(task_id.clone(), "cancelled".into(), now, zone)
+                    })
+                    .is_some()
+                {
+                    self.message = Some(format!(
+                        "Skipped this occurrence of \u{201c}{title}\u{201d}; next turn scheduled."
+                    ));
+                    self.after_structure_change();
+                }
+            }
+            (
+                Picker::DeleteRecurring {
+                    task_id,
+                    title,
+                    is_commitment,
+                    ..
+                },
+                Choice::StopRecurring,
+            ) => {
+                let zone = self.store.zone.clone();
+                let ok = if is_commitment {
+                    self.write(|s| s.core.stop_commitment(task_id.clone(), now, zone))
+                        .is_some()
+                } else {
+                    self.write(|s| s.core.archive_daily(task_id.clone(), now))
+                        .is_some()
+                };
+                if ok {
+                    self.message = Some(format!(
+                        "Stopped repeating \u{201c}{title}\u{201d}; history kept."
+                    ));
+                    self.after_structure_change();
+                }
+            }
+            (Picker::DeleteRecurring { task_id, .. }, Choice::DeleteAllOccurrences) => {
+                self.delete_task(&task_id);
             }
             _ => {}
         }

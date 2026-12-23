@@ -288,7 +288,21 @@ fn search(app: &App, query: &str) -> Vec<Item> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let hits = app
+    let current_list_id = match &app.scope {
+        crate::state::Scope::List { list_id, .. } => Some(list_id.as_str()),
+        _ => None,
+    };
+    let preferred_lists: std::collections::HashSet<String> = match &app.scope {
+        crate::state::Scope::List { list_id, .. } => std::iter::once(list_id.clone()).collect(),
+        crate::state::Scope::Folder(_) => app.scope_list_ids().into_iter().collect(),
+        _ => std::collections::HashSet::new(),
+    };
+    let fetch_limit = if preferred_lists.is_empty() {
+        SEARCH_LIMIT
+    } else {
+        SEARCH_LIMIT * 4
+    };
+    let mut hits = app
         .store
         .core
         .search_tasks(
@@ -296,15 +310,28 @@ fn search(app: &App, query: &str) -> Vec<Item> {
             query.into(),
             true,
             false,
-            SEARCH_LIMIT,
+            fetch_limit,
         )
         .unwrap_or_default();
+    if !preferred_lists.is_empty() {
+        let (mut in_scope, mut other): (Vec<_>, Vec<_>) = hits
+            .into_iter()
+            .partition(|hit| preferred_lists.contains(&hit.task.list_id));
+        in_scope.append(&mut other);
+        hits = in_scope;
+    }
+    hits.truncate(SEARCH_LIMIT as usize);
     hits.into_iter()
         .map(|hit| {
             let list = app
                 .list(&hit.task.list_id)
                 .map(|list| list.name.clone())
                 .unwrap_or_default();
+            let current = if current_list_id == Some(hit.task.list_id.as_str()) {
+                " · this list"
+            } else {
+                ""
+            };
             let done = if hit.task.status == "open" {
                 ""
             } else {
@@ -312,7 +339,7 @@ fn search(app: &App, query: &str) -> Vec<Item> {
             };
             Item {
                 title: hit.task.title.clone(),
-                detail: format!("{list}{done}"),
+                detail: format!("{list}{current}{done}"),
                 keys: String::new(),
                 pick: Pick::Task {
                     id: hit.task.id.clone(),

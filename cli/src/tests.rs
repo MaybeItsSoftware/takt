@@ -809,6 +809,7 @@ const EVERY_SUBCOMMAND: &[&[&str]] = &[
     &["daily", "add", "x"],
     &["daily", "update", "d", "--title", "x"],
     &["daily", "tick", "d"],
+    &["daily", "metric", "d", "--delta", "5"],
     &["metadata"],
     &["ws", "tree"],
     &["ws", "shared"],
@@ -819,6 +820,7 @@ const EVERY_SUBCOMMAND: &[&[&str]] = &[
     &["ws", "move", "T", "--position", "1"],
     &["ws", "to-list", "T"],
     &["ws", "rm", "T"],
+    &["ws", "rm", "T", "U"],
     &["ws", "deps", "T"],
     &["ws", "conditions"],
     &["ws", "require", "T", "Home|Campus", "Mat"],
@@ -831,6 +833,14 @@ const EVERY_SUBCOMMAND: &[&[&str]] = &[
     &["ws", "filter-new", "Work", "-r", "tag:has:work"],
     &["ws", "filter-edit", "F", "--name", "x"],
     &["ws", "filter-rm", "F"],
+    &["ws", "auto"],
+    &[
+        "ws",
+        "auto-new",
+        r#"{"name":"x","when":{"at":"2026-12-16"},"then":[]}"#,
+    ],
+    &["ws", "auto-edit", "A", "--off"],
+    &["ws", "auto-rm", "A"],
     &["ws", "new-folder", "F"],
     &["ws", "new-list", "L"],
     &["ws", "move-list", "L"],
@@ -990,7 +1000,7 @@ fn every_advertised_tool_is_actually_implemented() {
 }
 
 #[test]
-fn the_tool_surface_is_fifty_seven_uniquely_named_tools() {
+fn the_tool_surface_is_sixty_three_uniquely_named_tools() {
     let definitions = tool_definitions();
     let mut names: Vec<&str> = definitions
         .iter()
@@ -1000,7 +1010,7 @@ fn the_tool_surface_is_fifty_seven_uniquely_named_tools() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), total, "duplicate tool name");
-    assert_eq!(total, 57);
+    assert_eq!(total, 63);
 
     for definition in &definitions {
         assert!(

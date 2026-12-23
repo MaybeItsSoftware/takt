@@ -432,7 +432,9 @@ impl App {
             CardPlace::Column(column) => selected
                 .and_then(|task| self.card_in_column(&task.id, column))
                 .and_then(|id| self.task(&id).cloned())
-                .filter(|card| card.parent_task_id.is_none() && card.list_id == list_id)
+                .filter(|card| {
+                    card.parent_task_id == self.rows_root(&list_id) && card.list_id == list_id
+                })
                 .map(|card| card.id),
             CardPlace::Quadrant(_) => None,
         };
@@ -475,7 +477,7 @@ impl App {
         }
         let new = match self.new_task_from(title, &list_id) {
             Ok(new) => takt_core::tasks::NewTask {
-                parent_task_id: None,
+                parent_task_id: self.rows_root(&list_id),
                 at_top: false,
                 adjacent_task_id: after,
                 ..new
@@ -861,8 +863,9 @@ impl App {
         true
     }
 
-    /// Whose subtask a card is, when it is one: "↳ parent", with the
-    /// parent's column when the parent is a card in another.
+    /// Whose subtask (or daily commitment) a card is, when it is one:
+    /// `"↻ for parent"` for a recurring daily commitment, `"↳ parent"` for a
+    /// one-off subtask, with the parent's column when the parent is in another.
     pub fn card_parent_hint(&self, card: &TaskRow) -> Option<String> {
         let parent_id = card.parent_task_id.as_deref()?;
         let parent = self
@@ -877,6 +880,8 @@ impl App {
             .and_then(|ix| self.board.columns.get(*ix))
             .map(|c| format!(" ({})", c.title))
             .unwrap_or_default();
-        Some(format!("↳ {}{column}", parent.title))
+        let is_daily = self.today.daily_by_task.contains_key(&card.id);
+        let prefix = if is_daily { "↻ for" } else { "↳" };
+        Some(format!("{prefix} {}{column}", parent.title))
     }
 }

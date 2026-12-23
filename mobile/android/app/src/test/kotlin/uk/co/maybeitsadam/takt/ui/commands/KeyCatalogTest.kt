@@ -30,7 +30,7 @@ class KeyCatalogTest {
     }
 
     @Test fun aBareKeyIsTypingAndAShellShortcutLeavesIt() {
-        val search = KeyCommand.GO_SEARCH.chords
+        val search = KeyCommand.GO_COMMAND_PALETTE.chords
         assertTrue(search.any { it.typing })
         assertTrue(search.any { !it.typing && it.ctrl })
         assertEquals(4, KeyCommand.PLAN_MATRIX_PLACE.chords.size)

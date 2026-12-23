@@ -44,6 +44,9 @@ impl Stop {
         Some(match self.id {
             "title" => "taskRenameInsert",
             "focus" => "taskStartFocus",
+            "start" => "taskEditStart",
+            "due" => "taskEditDue",
+            "repeat" => "taskEditRecurrence",
             "notes" => "taskEditNotes",
             "notes-editor" => "taskMaximiseNotes",
             "estimate" => "taskEditEstimate",
@@ -114,6 +117,16 @@ impl Stop {
                 | "list-conditions"
                 | "blockers"
                 | "waiting"
+                | "daily-lens"
+                | "daily-half-life"
+                | "daily-block"
+                | "daily-metric-source"
+                | "daily-metric-unit"
+                | "daily-metric-daily"
+                | "daily-metric-weekly"
+                | "daily-metric-monthly"
+                | "daily-metric-goal"
+                | "daily-metric-log"
         )
     }
 
@@ -137,6 +150,7 @@ impl Stop {
             "priority" => "flag",
             "tags" => "tag",
             "move" | "draft-list" => "list",
+            "parent" => "corner-down-right",
             "blockers" => "ban",
             "waiting" => "user",
             "repeat" => "repeat",
@@ -278,6 +292,34 @@ pub fn format_day_string(day: &str) -> String {
     chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
         .map(|date| date.format("%a %-d %b").to_string())
         .unwrap_or_else(|_| day.to_string())
+}
+
+fn format_daily_schedule(daily: &takt_core::rows::DailyRow) -> String {
+    if let Some(n) = daily.interval_days.filter(|n| *n > 0) {
+        return if n == 1 {
+            "Every day".into()
+        } else {
+            format!("Every {n} days")
+        };
+    }
+    let mask = daily.active_weekdays_mask;
+    match mask {
+        127 => "Every day".into(),
+        62 => "Weekdays".into(),
+        65 => "Weekends".into(),
+        _ => {
+            const NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+            let days: Vec<&str> = (0..7)
+                .filter(|bit| (mask & (1 << bit)) != 0)
+                .map(|bit| NAMES[bit])
+                .collect();
+            if days.is_empty() {
+                "Every day".into()
+            } else {
+                days.join(", ")
+            }
+        }
+    }
 }
 
 fn is_list(task: &TaskRow) -> bool {
@@ -572,6 +614,13 @@ impl App {
             .task_work_facts(task.id.clone())
             .unwrap_or_default();
         let mut stops = stops(&snapshot, &task, &list, self.focus_session.is_some(), work);
+        if self.selected_is_focus_active()
+            && let Some(focus) = stops.iter_mut().find(|s| s.id == "focus")
+        {
+            focus.value = focus
+                .value
+                .replacen("Add to the focus queue", "Stop focus", 1);
+        }
         // What the agent is told about the task, its own field apart from
         // the notes, and none while AI is off. The list's is the list
         // inspector's to edit.
@@ -674,16 +723,142 @@ impl App {
                 );
             }
         }
-        // The commitment it has, or carries, in place of the offer to make one.
-        let commitment = self.commitment_of(&task.id);
-        if let Some(stop) = stops.iter_mut().find(|s| s.id == "commit")
-            && let Some(c) = commitment
+        // The commitment it carries (as a daily child) or spawns (as a parent),
+        // clearly distinguishing direction. Standalone dailies hide the offer to
+        // stack another commitment on top.
+        let own_commitment = self.store.core.commitment(task.id.clone()).ok().flatten();
+        let child_commitment = if own_commitment.is_none() {
+            self.store
+                .core
+                .commitments(task.id.clone())
+                .ok()
+                .and_then(|c| c.into_iter().next())
+        } else {
+            None
+        };
+        if let Some(c) = own_commitment.as_ref() {
+            if let Some(stop) = stops.iter_mut().find(|s| s.id == "commit") {
+                stop.label = "Commitment";
+                stop.empty = false;
+                stop.value = format!("Recurring habit · {} · x stops it", c.rule);
+            }
+        } else if let Some(c) = child_commitment.as_ref() {
+            if let Some(stop) = stops.iter_mut().find(|s| s.id == "commit") {
+                stop.label = "Commitment";
+                stop.empty = false;
+                stop.value = format!(
+                    "Spawns \u{201c}{}\u{201d} · {} · x stops it",
+                    c.title, c.rule
+                );
+            }
+        } else if snapshot.daily_progress {
+            stops.retain(|s| s.id != "commit");
+        }
+        // Daily lens (Build / Sustain), Sustain settings, and external metric config.
+        let daily_info = self.daily_progress_for_task(&task.id);
+        if let Some((ref daily, ref snap)) = daily_info {
+            if let Some(at) = stops.iter().position(|s| s.id == "daily") {
+                stops[at].value = format!("Daily habit · {}", format_daily_schedule(daily));
+                let extra = daily_progress_stops(daily, snap);
+                for (offset, stop) in extra.into_iter().enumerate() {
+                    stops.insert(at + 1 + offset, stop);
+                }
+            }
+            // Don't show a contradictory "Repeat: Never" on a daily habit.
+            if snapshot.metadata.recurrence_rule.is_none() {
+                stops.retain(|s| s.id != "repeat");
+            }
+        }
+        // Show parent relationship (one-off subtask vs. recurring daily/commitment)
+        // right above List, clickable to jump to the parent task.
+        let parent_id = task.parent_task_id.as_deref().or_else(|| {
+            daily_info
+                .as_ref()
+                .and_then(|(d, _)| d.source_task_id.as_deref())
+        });
+        if let Some(pid) = parent_id
+            && let Some(parent) = self.task_by_id_any(pid)
+            && let Some(move_ix) = stops.iter().position(|s| s.id == "move")
         {
-            stop.label = "Commitment";
-            stop.empty = false;
-            stop.value = format!("{} · {} · x stops it", c.title, c.rule);
+            let is_daily = daily_info.is_some();
+            let (label, kind) = if is_daily {
+                ("From", "daily habit")
+            } else {
+                ("Parent", "subtask")
+            };
+            let mut stop = Stop {
+                value: format!("{} · {kind}", parent.title),
+                group: stops[move_ix].group,
+                ..Stop::new("parent", label, StopKind::Action)
+            };
+            stops[move_ix].group = false;
+            if stop.value.is_empty() {
+                stop.empty = true;
+            }
+            stops.insert(move_ix, stop);
         }
         stops
+    }
+
+    /// Resolves any task id from memory first, then SQLite.
+    pub fn task_by_id_any(&self, task_id: &str) -> Option<TaskRow> {
+        self.task(task_id)
+            .cloned()
+            .or_else(|| self.store.core.task(task_id.to_string()).ok().flatten())
+    }
+
+    /// Compact inline parent hint for Today / flat Outline rows:
+    /// `"↻ for <parent>"` for a daily/commitment spawned from a parent task,
+    /// `"↳ <parent>"` for a one-off subtask.
+    pub fn parent_hint_for_row(&self, task: &TaskRow) -> Option<String> {
+        let parent_id = task.parent_task_id.as_deref()?;
+        let parent = self.task_by_id_any(parent_id)?;
+        let is_daily = self.today.daily_by_task.contains_key(&task.id);
+        let prefix = if is_daily { "↻ for" } else { "↳" };
+        Some(format!("{prefix} {}", parent.title))
+    }
+
+    /// Daily row + multi-horizon progress snapshot for `task_id`, if it is a daily.
+    pub fn daily_progress_for_task(
+        &self,
+        task_id: &str,
+    ) -> Option<(
+        takt_core::rows::DailyRow,
+        takt_core::daily_progress::DailyProgressSnapshot,
+    )> {
+        let daily = self
+            .store
+            .core
+            .daily_for_task(task_id.to_string())
+            .ok()
+            .flatten()?;
+        if daily.archived_at_ms.is_some() {
+            return None;
+        }
+        let now = now_ms();
+        let zone = self.store.zone.clone();
+        let snap = self
+            .store
+            .core
+            .daily_progress_snapshots(vec![daily.id.clone()], now, zone)
+            .ok()?
+            .into_iter()
+            .next()?;
+        Some((daily, snap))
+    }
+
+    /// Selected task's daily row + progress snapshot, for the Inspector horizons card.
+    pub fn selected_daily_progress(
+        &self,
+    ) -> Option<(
+        takt_core::rows::DailyRow,
+        takt_core::daily_progress::DailyProgressSnapshot,
+    )> {
+        if self.inspecting_container {
+            return None;
+        }
+        let id = self.selected_task.as_deref()?;
+        self.daily_progress_for_task(id)
     }
 
     /// Return or `x` on what a task inherits: it is the list's to change, so
@@ -786,12 +961,16 @@ impl App {
         }
     }
 
-    /// `⌘⇧N`-style edits that land in the inspector: its dock opens on
-    /// the field, with the caret in it.
+    /// Direct task-field edits (`ds`, `dd`, `dr`, `tt`, `nn`, `⌥T`): its dock
+    /// opens on the row and starts editing it right there — the calendar for
+    /// Start or Due, the repeat selector for Repeat, or the field itself.
     pub fn edit_in_inspector(&mut self, stop: &'static str) {
         let Some(task_id) = self.selected_task.clone() else {
             return;
         };
+        if self.inspected().is_none() {
+            return;
+        }
         self.prefs.right_dock_visible = true;
         self.prefs.right_dock_tab = "inspector".into();
         self.prefs.save();
@@ -800,7 +979,12 @@ impl App {
         if let Some(ix) = self.inspector_stops().iter().position(|s| s.id == stop) {
             self.inspector_cursor = ix;
         }
-        self.editing = Some(Editing::InspectorField { task_id, stop });
+        match stop {
+            "start" | "due" => self.open_date_edit(stop),
+            "repeat" => self.open_repeat_edit(),
+            "log" => self.open_log_edit(),
+            _ => self.editing = Some(Editing::InspectorField { task_id, stop }),
+        }
     }
 
     /// ← on a choice steps it back; anywhere else it leaves.
@@ -818,11 +1002,14 @@ impl App {
         if let Some(subject) = self.inspected_container() {
             return self.step_container_folder(&subject, by);
         }
-        if self
-            .inspector_stop()
-            .is_some_and(|stop| stop.id == "assignee")
-        {
-            return self.step_assignee(by);
+        if let Some(stop) = self.inspector_stop() {
+            match stop.id {
+                "assignee" => return self.step_assignee(by),
+                "daily-lens" => return self.step_daily_lens(by),
+                "daily-half-life" => return self.step_daily_half_life(by),
+                "daily-metric-source" => return self.step_daily_metric_source(by),
+                _ => {}
+            }
         }
         let Some(snapshot) = self.inspected() else {
             return;
@@ -868,7 +1055,9 @@ impl App {
         let now = now_ms();
         match id {
             "focus" => {
-                if self.focus_session.is_some() {
+                if self.selected_is_focus_active() {
+                    self.stop_focus();
+                } else if self.focus_session.is_some() {
                     self.add_selected_to_focus_queue(super::focus::FocusKind::Timer);
                 } else {
                     self.start_focus_on_selected(false);
@@ -879,6 +1068,23 @@ impl App {
             "links" => self.begin_add_link(),
             "notes-editor" => self.open_notes_editor(),
             "move" => self.run("taskMove", None),
+            "parent" => {
+                let parent_id = task.parent_task_id.clone().or_else(|| {
+                    self.store
+                        .core
+                        .daily_for_task(task.id.clone())
+                        .ok()
+                        .flatten()
+                        .and_then(|d| d.source_task_id)
+                });
+                if let Some(pid) = parent_id
+                    && let Some(parent) = self.task_by_id_any(&pid)
+                {
+                    self.select_list(&parent.list_id);
+                    self.selected_task = Some(parent.id);
+                    self.region = Region::Tasks;
+                }
+            }
             "blockers" => self.run("taskAddBlocker", None),
             "waiting" => self.run("taskWaiting", None),
             "commit" => self.run("taskToggleDaily", None),
@@ -966,6 +1172,44 @@ impl App {
             "repeat" => self.edit_selected(|edit| edit.metadata.recurrence_rule = None),
             "links" => self.edit_selected(|edit| edit.metadata.external_links.clear()),
             "daily" => self.edit_selected(|edit| edit.daily_progress = false),
+            "daily-lens" => self.update_selected_daily_progress(|c| {
+                c.lens = Some(takt_core::daily_progress::DailyLens::Build);
+            }),
+            "daily-half-life" => self.update_selected_daily_progress(|c| {
+                c.set_half_life = true;
+                c.half_life_hours = None;
+            }),
+            "daily-block" => self.update_selected_daily_progress(|c| {
+                c.set_block = true;
+                c.block_days = None;
+                c.block_target = None;
+            }),
+            "daily-metric-source" => self.update_selected_daily_progress(|c| {
+                c.set_metric_source = true;
+                c.metric_source_json = None;
+                c.set_metric_unit = true;
+                c.metric_unit = None;
+            }),
+            "daily-metric-unit" => self.update_selected_daily_progress(|c| {
+                c.set_metric_unit = true;
+                c.metric_unit = None;
+            }),
+            "daily-metric-daily" => self.update_selected_daily_progress(|c| {
+                c.set_metric_daily_target = true;
+                c.metric_daily_target = None;
+            }),
+            "daily-metric-weekly" => self.update_selected_daily_progress(|c| {
+                c.set_metric_weekly_target = true;
+                c.metric_weekly_target = None;
+            }),
+            "daily-metric-monthly" => self.update_selected_daily_progress(|c| {
+                c.set_metric_monthly_target = true;
+                c.metric_monthly_target = None;
+            }),
+            "daily-metric-goal" => self.update_selected_daily_progress(|c| {
+                c.set_metric_goal = true;
+                c.metric_goal = None;
+            }),
             "conditions" => self.edit_planning(|planning| planning.requirement_groups = None),
             "inherited-conditions" => {
                 if let Some(id) = self.selected_task.clone() {
@@ -1038,6 +1282,34 @@ impl App {
                 .map(format_moment)
                 .or_else(|| planning.due_date.as_deref().map(format_day_string))
                 .unwrap_or_default(),
+            "daily-block" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| match (d.block_target, d.block_days) {
+                    (Some(t), Some(days)) => Some(format!("{t} in {days}d")),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            "daily-metric-unit" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| d.metric_unit)
+                .unwrap_or_default(),
+            "daily-metric-daily" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| d.metric_daily_target.map(format_plain_num))
+                .unwrap_or_default(),
+            "daily-metric-weekly" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| d.metric_weekly_target.map(format_plain_num))
+                .unwrap_or_default(),
+            "daily-metric-monthly" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| d.metric_monthly_target.map(format_plain_num))
+                .unwrap_or_default(),
+            "daily-metric-goal" => self
+                .selected_daily_progress()
+                .and_then(|(d, _)| d.metric_goal.map(format_plain_num))
+                .unwrap_or_default(),
+            "daily-metric-log" => String::new(),
             _ => String::new(),
         }
     }
@@ -1146,6 +1418,45 @@ impl App {
                     .collect();
                 self.edit_selected(|edit| edit.metadata.external_links = links);
             }
+            "daily-block" => {
+                if trimmed.is_empty() {
+                    self.update_selected_daily_progress(|c| {
+                        c.set_block = true;
+                        c.block_days = None;
+                        c.block_target = None;
+                    });
+                } else if let Some((target, days)) = parse_block_spec(trimmed) {
+                    self.update_selected_daily_progress(|c| {
+                        c.set_block = true;
+                        c.block_target = Some(target);
+                        c.block_days = Some(days);
+                    });
+                } else {
+                    self.message =
+                        Some("Try e.g. \u{201c}20 in 28d\u{201d} or \u{201c}15/21\u{201d}.".into());
+                }
+            }
+            "daily-metric-unit" => self.update_selected_daily_progress(|c| {
+                c.set_metric_unit = true;
+                c.metric_unit = (!trimmed.is_empty()).then(|| trimmed.to_string());
+            }),
+            "daily-metric-daily" => self.commit_daily_target(trimmed, |c, v| {
+                c.set_metric_daily_target = true;
+                c.metric_daily_target = v;
+            }),
+            "daily-metric-weekly" => self.commit_daily_target(trimmed, |c, v| {
+                c.set_metric_weekly_target = true;
+                c.metric_weekly_target = v;
+            }),
+            "daily-metric-monthly" => self.commit_daily_target(trimmed, |c, v| {
+                c.set_metric_monthly_target = true;
+                c.metric_monthly_target = v;
+            }),
+            "daily-metric-goal" => self.commit_daily_target(trimmed, |c, v| {
+                c.set_metric_goal = true;
+                c.metric_goal = v;
+            }),
+            "daily-metric-log" => self.commit_daily_metric_log(trimmed),
             "start" => {
                 if trimmed.is_empty() {
                     self.schedule_selected(None);
@@ -1236,6 +1547,303 @@ impl App {
     }
 }
 
+const HALF_LIFE_HOURS: [i64; 4] = [24, 48, 72, 168];
+
+fn daily_progress_stops(
+    daily: &takt_core::rows::DailyRow,
+    snap: &takt_core::daily_progress::DailyProgressSnapshot,
+) -> Vec<Stop> {
+    use super::metrics::{PROVIDERS, provider_info};
+    use super::today::format_metric_number;
+    use StopKind::*;
+    use takt_core::daily_progress::{DailyLens, MetricSource};
+
+    let mut out = Vec::new();
+    let lens_label = match snap.lens {
+        DailyLens::Build => "Build · bricks & totals",
+        DailyLens::Sustain => "Sustain · decaying signal",
+    };
+    out.push(Stop {
+        value: lens_label.into(),
+        ..Stop::new("daily-lens", "Lens", Choice)
+    });
+
+    if snap.lens == DailyLens::Sustain {
+        let hl = snap.half_life_hours;
+        let hl_label = if hl % 24 == 0 && hl >= 168 {
+            format!("{}d", hl / 24)
+        } else {
+            format!("{hl}h")
+        };
+        out.push(Stop {
+            value: hl_label,
+            ..Stop::new("daily-half-life", "Half-life", Choice)
+        });
+        let block_val = match (daily.block_target, daily.block_days) {
+            (Some(target), Some(days)) => Some(format!("{target} in {days}d")),
+            _ => None,
+        };
+        out.push(
+            Stop::new("daily-block", "Block", Text { multiline: false })
+                .value(block_val, "None (e.g. 20 in 28d)"),
+        );
+    }
+
+    let source_provider = daily
+        .metric_source_json
+        .as_deref()
+        .and_then(MetricSource::parse)
+        .map(|s| s.provider);
+    let source_label = source_provider.as_deref().and_then(|id| {
+        provider_info(id)
+            .map(|p| p.label.to_string())
+            .or_else(|| Some(id.to_string()))
+    });
+    let _ = PROVIDERS;
+    out.push(Stop::new("daily-metric-source", "Source", Choice).value(source_label, "None"));
+
+    let has_metric = source_provider.is_some()
+        || daily.metric_unit.is_some()
+        || daily.metric_daily_target.is_some()
+        || daily.metric_weekly_target.is_some()
+        || daily.metric_monthly_target.is_some()
+        || daily.metric_goal.is_some();
+    if has_metric {
+        let unit = daily.metric_unit.clone().unwrap_or_default();
+        let fmt = |v: f64| {
+            if unit.is_empty() {
+                format_metric_number(v)
+            } else {
+                format!("{} {unit}", format_metric_number(v))
+            }
+        };
+        out.push(
+            Stop::new("daily-metric-unit", "Unit", Text { multiline: false })
+                .value(daily.metric_unit.clone(), "words / pages"),
+        );
+        out.push(
+            Stop::new("daily-metric-daily", "Daily", Text { multiline: false })
+                .value(daily.metric_daily_target.map(fmt), "Not set"),
+        );
+        let weekly_val = daily.metric_weekly_target.map(fmt).or_else(|| {
+            snap.this_week
+                .metric_target
+                .map(|v| format!("{} (auto)", fmt(v)))
+        });
+        out.push(
+            Stop::new("daily-metric-weekly", "Weekly", Text { multiline: false })
+                .value(weekly_val, "Not set"),
+        );
+        let monthly_val = daily.metric_monthly_target.map(fmt).or_else(|| {
+            snap.this_month
+                .metric_target
+                .map(|v| format!("{} (auto)", fmt(v)))
+        });
+        out.push(
+            Stop::new("daily-metric-monthly", "Monthly", Text { multiline: false })
+                .value(monthly_val, "Not set"),
+        );
+        out.push(
+            Stop::new("daily-metric-goal", "Goal", Text { multiline: false })
+                .value(daily.metric_goal.map(fmt), "Not set"),
+        );
+        out.push(
+            Stop::new("daily-metric-log", "Log", Text { multiline: false })
+                .value(None, "Type +5 or total (e.g. 84)"),
+        );
+    }
+
+    out
+}
+
+fn format_plain_num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-6 {
+        format!("{}", v.round() as i64)
+    } else {
+        format!("{v:.1}")
+    }
+}
+
+fn parse_block_spec(raw: &str) -> Option<(i64, i64)> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let nums: Vec<i64> = lower
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<i64>().ok())
+        .collect();
+    if nums.len() >= 2 && nums[0] > 0 && nums[1] > 0 {
+        Some((nums[0], nums[1]))
+    } else {
+        None
+    }
+}
+
+impl App {
+    fn update_selected_daily_progress(
+        &mut self,
+        mutate: impl FnOnce(&mut takt_core::daily_progress::DailyProgressConfig),
+    ) {
+        let Some((daily, _)) = self.selected_daily_progress() else {
+            return;
+        };
+        let mut config = takt_core::daily_progress::DailyProgressConfig::default();
+        mutate(&mut config);
+        let now = now_ms();
+        if self
+            .write(|store| {
+                store
+                    .core
+                    .set_daily_progress_config(daily.id.clone(), config, now)
+            })
+            .is_some()
+        {
+            self.reload_today();
+            self.reload_progress();
+        }
+    }
+
+    fn step_daily_lens(&mut self, _by: i64) {
+        use takt_core::daily_progress::DailyLens;
+        let Some((_, snap)) = self.selected_daily_progress() else {
+            return;
+        };
+        let next = match snap.lens {
+            DailyLens::Build => DailyLens::Sustain,
+            DailyLens::Sustain => DailyLens::Build,
+        };
+        self.update_selected_daily_progress(|c| c.lens = Some(next));
+    }
+
+    fn step_daily_half_life(&mut self, by: i64) {
+        let Some((_, snap)) = self.selected_daily_progress() else {
+            return;
+        };
+        let ix = HALF_LIFE_HOURS
+            .iter()
+            .position(|h| *h == snap.half_life_hours)
+            .unwrap_or(1) as i64;
+        let next = HALF_LIFE_HOURS[(ix + by).rem_euclid(HALF_LIFE_HOURS.len() as i64) as usize];
+        self.update_selected_daily_progress(|c| {
+            c.set_half_life = true;
+            c.half_life_hours = Some(next);
+        });
+    }
+
+    fn step_daily_metric_source(&mut self, by: i64) {
+        use super::metrics::PROVIDERS;
+        use takt_core::daily_progress::MetricSource;
+
+        let Some((daily, _)) = self.selected_daily_progress() else {
+            return;
+        };
+        let current = daily
+            .metric_source_json
+            .as_deref()
+            .and_then(MetricSource::parse);
+        let len = (PROVIDERS.len() + 1) as i64;
+        let cur_ix = current
+            .as_ref()
+            .and_then(|s| PROVIDERS.iter().position(|p| p.id == s.provider))
+            .map(|i| (i + 1) as i64)
+            .unwrap_or(0);
+        let next_ix = (cur_ix + by).rem_euclid(len) as usize;
+        if next_ix == 0 {
+            self.update_selected_daily_progress(|c| {
+                c.set_metric_source = true;
+                c.metric_source_json = None;
+            });
+        } else {
+            let info = PROVIDERS[next_ix - 1];
+            let source = MetricSource {
+                provider: info.id.into(),
+                target: current.as_ref().and_then(|s| s.target.clone()),
+                auto_complete: current.as_ref().is_some_and(|s| s.auto_complete),
+                options: current.as_ref().and_then(|s| s.options.clone()),
+            };
+            let json = source.to_json().ok();
+            self.update_selected_daily_progress(|c| {
+                c.set_metric_source = true;
+                c.metric_source_json = json;
+                c.set_metric_unit = true;
+                c.metric_unit = Some(info.default_unit.into());
+            });
+            self.refresh_metrics_now();
+        }
+    }
+
+    fn commit_daily_target(
+        &mut self,
+        trimmed: &str,
+        apply: impl FnOnce(&mut takt_core::daily_progress::DailyProgressConfig, Option<f64>),
+    ) {
+        if trimmed.is_empty() {
+            self.update_selected_daily_progress(|c| apply(c, None));
+            return;
+        }
+        let cleaned = trimmed.replace(',', "");
+        let num_str: String = cleaned
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        match num_str.parse::<f64>() {
+            Ok(v) if v > 0.0 => self.update_selected_daily_progress(|c| apply(c, Some(v))),
+            _ => {
+                self.message = Some(format!(
+                    "\u{201c}{trimmed}\u{201d} isn't a positive number."
+                ));
+            }
+        }
+    }
+
+    fn commit_daily_metric_log(&mut self, trimmed: &str) {
+        if trimmed.is_empty() {
+            return;
+        }
+        let Some((daily, _)) = self.selected_daily_progress() else {
+            return;
+        };
+        let cleaned = trimmed.replace(',', "");
+        let (value, delta) = if let Some(rest) = cleaned.strip_prefix('+') {
+            match rest.trim().parse::<f64>() {
+                Ok(d) if d >= 0.0 => (None, Some(d)),
+                _ => {
+                    self.message = Some("Enter +N to add to today, or N for total.".into());
+                    return;
+                }
+            }
+        } else {
+            match cleaned.trim().parse::<f64>() {
+                Ok(v) if v >= 0.0 => (Some(v), None),
+                _ => {
+                    self.message = Some("Enter +N to add to today, or N for total.".into());
+                    return;
+                }
+            }
+        };
+        let now = now_ms();
+        let zone = self.store.zone.clone();
+        if let Some(outcome) = self.write(|store| {
+            store
+                .core
+                .record_daily_metric(daily.id.clone(), value, delta, None, now, zone)
+        }) {
+            let unit = daily.metric_unit.unwrap_or_default();
+            let shown = outcome
+                .metric_delta
+                .or(outcome.metric_value)
+                .map(super::today::format_metric_number)
+                .unwrap_or_default();
+            self.message = Some(if outcome.ready_to_bank {
+                format!("Logged {shown} {unit} — ready to bank.")
+            } else {
+                format!("Logged {shown} {unit}.")
+            });
+            self.reload_today();
+            self.reload_progress();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1246,6 +1854,9 @@ mod tests {
         let bindings = crate::keys::Bindings::shipped();
         let ids = [
             "focus",
+            "start",
+            "due",
+            "repeat",
             "notes",
             "estimate",
             "tags",

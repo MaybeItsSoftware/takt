@@ -33,6 +33,7 @@ pub const READ_ONLY_TOOLS: &[&str] = &[
     "workspace_board_columns",
     "workspace_conditions",
     "agent_instructions_get",
+    "automation_list",
 ];
 
 /// Every other tool the server declares. Each goes through the approval card.
@@ -52,11 +53,13 @@ pub const WRITE_TOOLS: &[&str] = &[
     "daily_add",
     "daily_update",
     "daily_tick",
+    "daily_metric_record",
     "workspace_task_add",
     "workspace_task_update",
     "workspace_task_move",
     "workspace_task_to_list",
     "workspace_task_delete",
+    "workspace_task_delete_many",
     "workspace_task_blocker_add",
     "workspace_task_blocker_remove",
     "workspace_task_commit",
@@ -77,6 +80,9 @@ pub const WRITE_TOOLS: &[&str] = &[
     "workspace_context_set",
     "workspace_day_start_set",
     "agent_instructions_set",
+    "automation_create",
+    "automation_update",
+    "automation_delete",
 ];
 
 /// [`READ_ONLY_TOOLS`], for the apps.

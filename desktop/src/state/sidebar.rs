@@ -133,6 +133,34 @@ impl App {
         self.layout_sidebar();
     }
 
+    /// Where the name field for a new list or folder is drawn among the
+    /// sidebar's rows: just under the list or folder you are in, at its
+    /// depth, rather than above everything. `(index, depth)`: the field
+    /// takes `index` and the rows from there move down one.
+    pub fn new_item_slot(&self) -> Option<(usize, u32)> {
+        let anchor = match &self.editing {
+            Some(super::Editing::NewList { .. }) | Some(super::Editing::NewFolder { .. }) => {
+                match &self.scope {
+                    Scope::List { list_id, .. } => format!("list:{list_id}"),
+                    Scope::Folder(id) => format!("folder:{id}"),
+                    _ => return Some((0, 0)),
+                }
+            }
+            _ => return None,
+        };
+        let Some(at) = self.sidebar_rows.iter().position(|row| row.id == anchor) else {
+            return Some((0, 0));
+        };
+        let row = &self.sidebar_rows[at];
+        // A folder's new child sits inside it; a list's sibling beside it.
+        let depth = match (&row.kind, &self.editing) {
+            (RowKind::Folder(_), _) => row.depth + 1,
+            (_, Some(super::Editing::NewFolder { parent_id: None })) => 0,
+            _ => row.depth,
+        };
+        Some((at + 1, depth))
+    }
+
     pub fn layout_sidebar(&mut self) {
         self.sidebar_rows = self.sidebar_rows_expanding(false);
     }

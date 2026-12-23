@@ -31,6 +31,26 @@ pub struct DailyRow {
     pub drops_at_day_end: bool,
     pub expiry_rule: String,
     pub expires_at_ms: Option<i64>,
+    #[uniffi(default = "build")]
+    pub lens: String,
+    #[uniffi(default = None)]
+    pub half_life_hours: Option<i64>,
+    #[uniffi(default = None)]
+    pub block_days: Option<i64>,
+    #[uniffi(default = None)]
+    pub block_target: Option<i64>,
+    #[uniffi(default = None)]
+    pub metric_unit: Option<String>,
+    #[uniffi(default = None)]
+    pub metric_daily_target: Option<f64>,
+    #[uniffi(default = None)]
+    pub metric_weekly_target: Option<f64>,
+    #[uniffi(default = None)]
+    pub metric_monthly_target: Option<f64>,
+    #[uniffi(default = None)]
+    pub metric_goal: Option<f64>,
+    #[uniffi(default = None)]
+    pub metric_source_json: Option<String>,
 }
 
 /// A row of `daily_contributions`. `DailyContribution`.
@@ -48,6 +68,12 @@ pub struct ContributionRow {
     pub skipped_at_ms: Option<i64>,
     /// The day's ticks toward its task's `times_target` (v42).
     pub times_done: i64,
+    #[uniffi(default = None)]
+    pub metric_value: Option<f64>,
+    #[uniffi(default = None)]
+    pub metric_delta: Option<f64>,
+    #[uniffi(default = None)]
+    pub note: Option<String>,
 }
 
 /// A daily shown on a day, with its task and that day's contribution.
@@ -243,6 +269,17 @@ impl DailyRow {
             drops_at_day_end: row.get("dropsAtDayEnd")?,
             expiry_rule: row.get("expiryRule")?,
             expires_at_ms: optional_ms(row, "expiresAt")?,
+            // Absent before v43.
+            lens: row.get("lens").unwrap_or_else(|_| "build".into()),
+            half_life_hours: row.get("halfLifeHours").unwrap_or(None),
+            block_days: row.get("blockDays").unwrap_or(None),
+            block_target: row.get("blockTarget").unwrap_or(None),
+            metric_unit: row.get("metricUnit").unwrap_or(None),
+            metric_daily_target: row.get("metricDailyTarget").unwrap_or(None),
+            metric_weekly_target: row.get("metricWeeklyTarget").unwrap_or(None),
+            metric_monthly_target: row.get("metricMonthlyTarget").unwrap_or(None),
+            metric_goal: row.get("metricGoal").unwrap_or(None),
+            metric_source_json: row.get("metricSourceJSON").unwrap_or(None),
         })
     }
 }
@@ -260,6 +297,10 @@ impl ContributionRow {
             skipped_at_ms: optional_ms(row, "skippedAt")?,
             // Absent before v42.
             times_done: row.get("timesDone").unwrap_or(0),
+            // Absent before v43.
+            metric_value: row.get("metricValue").unwrap_or(None),
+            metric_delta: row.get("metricDelta").unwrap_or(None),
+            note: row.get("note").unwrap_or(None),
         })
     }
 }
