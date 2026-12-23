@@ -1,0 +1,31 @@
+1. SCREEN RECORDING
+Attached to this submission: a recording on a physical iPhone running the latest iOS. It starts at launch and shows adding and finishing tasks, a focus session, signing in to the review account, Takt Sync, and deleting the account.
+
+2. PURPOSE AND AUDIENCE
+Takt is a task manager for people who juggle many tasks, such as students and people who work for themselves. It keeps tasks, lists and small daily habits, and picks the next task to work on so you don't have to decide each time. A focus timer then helps you work on it. It is for adults and teenagers (13+).
+
+3. HOW TO USE IT
+No account is needed. Every feature except sync works offline on one device, with nothing sent anywhere.
+- "Today": what to do now. Tap + to add a task, and tap a task's circle to complete it.
+- "Lists": your lists and folders. The gear at the top left opens "Settings".
+- "Focus": tap "Begin" to start a timed session on the task Takt suggests.
+- "Review": what you finished, and your habits over time.
+- "Find": search.
+On iPad the same sections are in the sidebar, with the gear at the top.
+Optional sync (an account): "Settings" > "Sync". Sign in with the review account under "Email and password" (the email and password are in the Sign-In Information fields). The review account already has Takt Sync, so sync works without a purchase. To test the purchase, sign out and use a Sandbox Apple Account: "Sync" > "Subscribe", and "Restore purchases".
+Delete the account: "Settings" > "Sync" > "Delete account…".
+Optional Google Calendar: "Settings" > "Google Calendar" > "Connect Google Calendar". It needs a Google account of your own.
+
+4. EXTERNAL SERVICES
+- Takt's sync server (Google Cloud, Belgium) and Supabase (accounts and database, London), used only if you sign in to sync.
+- Sign in with Apple and Google Sign-In, for sync accounts.
+- Resend, for sign-in and password-reset emails.
+- Apple In-App Purchase for Takt Sync (£1 a year, auto-renewing).
+- Google Calendar API, only if you connect it; the iPhone talks to Google directly.
+Takt has no ads, analytics or AI services.
+
+5. REGIONS
+The app works the same in every region. Only the Takt Sync price changes, set by Apple's price tiers.
+
+6. REGULATION
+Takt is not in a regulated industry and contains no third-party protected material. It is open source (AGPL-3.0): https://github.com/MaybeItsSoftware/takt
