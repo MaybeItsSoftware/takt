@@ -62,6 +62,7 @@ async fn server_with(pool: PgPool, billing: takt_sync_server::billing::Billing) 
         shutdown,
         realtime,
         billing: Arc::new(billing),
+        agent_budget: Arc::default(),
     };
     Server {
         app: router(state),
@@ -844,7 +845,7 @@ async fn joining_late_still_pulls_what_was_there(pool: PgPool) {
         .await;
     let code = invite["code"].as_str().expect("code");
     // Typed in lower case, with a dash: still the code.
-    let typed = format!("{}-{}", &code[..13].to_lowercase(), &code[13..]);
+    let typed = format!("{}-{}", code[..13].to_lowercase(), &code[13..]);
     server
         .send(
             "POST",
@@ -1274,4 +1275,237 @@ async fn a_restore_moves_the_purchase_and_comps_are_left_alone(pool: PgPool) {
     let (_, account) = server.call("GET", "/v1/account", Some(&new), None).await;
     assert_eq!(account["subscription"]["comp"], json!(true));
     assert_eq!(account["subscription"]["entitled"], json!(true));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_agent_token_works_as_a_device_until_revoked(pool: PgPool) {
+    let server = server(pool).await;
+    let (_, session) = server.sign_up("agent@example.com", "Mac").await;
+    let (_, other) = server.sign_up("other@example.com", "Mac").await;
+
+    let (status, made) = server
+        .call(
+            "POST",
+            "/v1/tokens",
+            Some(&session),
+            Some(json!({"name": "OpenClaw"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let token = made["token"].as_str().expect("token").to_owned();
+    assert!(token.starts_with("takt_pat_"));
+    let id = made["id"].as_str().expect("id").to_owned();
+
+    // It lists without the secret, and only for its own account.
+    let (_, listed) = server.call("GET", "/v1/tokens", Some(&session), None).await;
+    assert_eq!(listed["tokens"].as_array().expect("list").len(), 1);
+    assert!(!listed.to_string().contains(&token));
+    let (_, others) = server.call("GET", "/v1/tokens", Some(&other), None).await;
+    assert_eq!(others["tokens"], json!([]));
+
+    // As a device: the account, a device of its own, a push and a pull.
+    let (status, account) = server.call("GET", "/v1/account", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{account}");
+    let (_, mine) = server
+        .call("GET", "/v1/account", Some(&session), None)
+        .await;
+    assert!(account["accountId"].is_string(), "{account}");
+    assert_eq!(account["accountId"], mine["accountId"]);
+    let device = Uuid::new_v4();
+    let as_device = format!("{token}|{device}");
+    let (status, _) = server
+        .call(
+            "POST",
+            "/v1/devices",
+            Some(&as_device),
+            Some(json!({"id": device, "name": "AI assistants (remote MCP)", "platform": "mcp"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    server.changes(&as_device, "since=0&wait=0").await;
+
+    // Never on the account itself.
+    for (method, uri) in [
+        ("POST", "/v1/tokens"),
+        ("GET", "/v1/tokens"),
+        ("POST", "/v1/account/delete"),
+        ("GET", "/v1/spaces"),
+    ] {
+        let (status, _) = server
+            .call(method, uri, Some(&as_device), Some(json!({"name": "x"})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    assert!(server.admin.0.lock().expect("lock").is_empty());
+
+    // Someone else can't revoke it; its owner can, and then it is refused.
+    let (status, _) = server
+        .call("DELETE", &format!("/v1/tokens/{id}"), Some(&other), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = server
+        .call("DELETE", &format!("/v1/tokens/{id}"), Some(&session), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server.call("GET", "/v1/account", Some(&token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call(
+            "GET",
+            "/v1/account",
+            Some(&format!("takt_pat_{}", "0".repeat(64))),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_token_page_may_ask_across_origins(pool: PgPool) {
+    let server = server(pool).await;
+    let request = Request::builder()
+        .method("OPTIONS")
+        .uri("/v1/tokens")
+        .header("origin", takt_sync_server::tokens::SITE_ORIGIN)
+        .header("access-control-request-method", "POST")
+        .header(
+            "access-control-request-headers",
+            "authorization,content-type",
+        )
+        .body(Body::empty())
+        .expect("request");
+    let response = server.app.clone().oneshot(request).await.expect("response");
+    assert_eq!(
+        response.headers()["access-control-allow-origin"],
+        takt_sync_server::tokens::SITE_ORIGIN
+    );
+}
+
+/// An access token as the auth server's OAuth 2.1 server issues it to a
+/// connected assistant: a session's claims and the client's id.
+fn connector_jwt(session: &str) -> String {
+    let (token, _) = session.split_once('|').expect("a signed-up token");
+    let mut validation = jsonwebtoken::Validation::new(Algorithm::HS256);
+    validation.set_audience(&["authenticated"]);
+    let mut claims = jsonwebtoken::decode::<Value>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(SECRET.as_bytes()),
+        &validation,
+    )
+    .expect("claims")
+    .claims;
+    claims["client_id"] = json!("26b3e190-a85d-400f-adf6-1035031799cc");
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(SECRET.as_bytes()),
+    )
+    .expect("token")
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_connected_assistant_cannot_manage_agent_tokens(pool: PgPool) {
+    let server = server(pool).await;
+    let (_, session) = server.sign_up("me@example.com", "Mac").await;
+    let connector = connector_jwt(&session);
+
+    // It syncs, as takt-mcp needs it to...
+    let (status, _) = server
+        .call("GET", "/v1/account", Some(&connector), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // ...but can't make itself a token that outlives its disconnection.
+    let id = Uuid::new_v4();
+    for (method, uri) in [
+        ("POST", "/v1/tokens".to_owned()),
+        ("GET", "/v1/tokens".to_owned()),
+        ("DELETE", format!("/v1/tokens/{id}")),
+    ] {
+        let (status, _) = server
+            .call(method, &uri, Some(&connector), Some(json!({"name": "x"})))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn agent_tokens_are_limited_even_when_made_side_by_side(pool: PgPool) {
+    use takt_sync_server::tokens::{MAX_LIVE, MAX_PER_DAY};
+    let server = server(pool.clone()).await;
+    let (_, session) = server.sign_up("me@example.com", "Mac").await;
+    let make = || {
+        server.call(
+            "POST",
+            "/v1/tokens",
+            Some(&session),
+            Some(json!({"name": "x"})),
+        )
+    };
+
+    // One short of the limit, then several at once: exactly one gets in.
+    for _ in 1..MAX_LIVE {
+        assert_eq!(make().await.0, StatusCode::OK);
+    }
+    // Connections are opened first, or opening them would put the requests in
+    // a line and hide a race.
+    let warm = tokio::join!(
+        pool.acquire(),
+        pool.acquire(),
+        pool.acquire(),
+        pool.acquire()
+    );
+    drop(warm);
+    let (a, b, c, d) = tokio::join!(make(), make(), make(), make());
+    let made = [a, b, c, d]
+        .iter()
+        .filter(|(status, _)| *status == StatusCode::OK)
+        .count();
+    assert_eq!(made, 1);
+
+    // Revoking makes room, but only for so many in a day.
+    sqlx::query("UPDATE agent_tokens SET revoked_at = now()")
+        .execute(&pool)
+        .await
+        .expect("revoke");
+    for _ in MAX_LIVE..MAX_PER_DAY {
+        assert_eq!(make().await.0, StatusCode::OK);
+        sqlx::query("UPDATE agent_tokens SET revoked_at = now()")
+            .execute(&pool)
+            .await
+            .expect("revoke");
+    }
+    assert_eq!(make().await.0, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_expired_agent_token_is_refused_and_none_holds_a_request_open(pool: PgPool) {
+    let server = server(pool.clone()).await;
+    let (_, session) = server.sign_up("me@example.com", "Mac").await;
+    let (_, made) = server
+        .call(
+            "POST",
+            "/v1/tokens",
+            Some(&session),
+            Some(json!({"name": "x"})),
+        )
+        .await;
+    let token = made["token"].as_str().expect("token").to_owned();
+
+    // Only the hash is stored.
+    let stored: String = sqlx::query_scalar("SELECT row_to_json(t)::text FROM agent_tokens t")
+        .fetch_one(&pool)
+        .await
+        .expect("row");
+    assert!(!stored.contains(&token));
+
+    let started = Instant::now();
+    server.changes(&token, "since=0&wait=20").await;
+    assert!(started.elapsed() < Duration::from_secs(5));
+
+    sqlx::query("UPDATE agent_tokens SET expires_at = now() - interval '1 second'")
+        .execute(&pool)
+        .await
+        .expect("expire");
+    let (status, _) = server.call("GET", "/v1/account", Some(&token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
