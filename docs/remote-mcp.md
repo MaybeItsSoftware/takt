@@ -102,15 +102,15 @@ Supabase project's OAuth 2.1 server (beta):
   path*, relative to its Site URL: `/oauth/consent/` on
   `https://takt.maybeitssoftware.co.uk`, served by GitHub Pages from
   `site/oauth/consent/index.html`. The page signs the user in if needed
-  (Google, Apple, or email and password, as the apps do). A Google or Apple
-  round trip comes back to the page's bare address, so that one URL must be
-  in the project's redirect list. The page then shows which assistant is
+  (Google, or email and password; `auth.takt` has no Apple sign-in set up).
+  A Google round trip comes back to the page's bare address, so that one URL
+  must be in the project's redirect list. The page then shows which assistant is
   asking, and calls supabase-js's `auth.oauth.approveAuthorization` or
   `denyAuthorization`, which send the browser back to the assistant.
 - **Tokens** last an hour and are refreshed by the client. Supabase's OAuth
   tokens have the same audience and role as the apps' sessions, plus
-  `client_id`, so the sync server accepts them as they are, except to
-  manage agent tokens, which only the user's own session may do.
+  `client_id`. The sync server accepts them for the four requests this server
+  makes (`assistant_may` in `sync-server/src/auth.rs`) and no others.
 - **Revoking.** Removing the connector in the assistant ends its use.
 - **Developer agents** use agent tokens rather than a registered client:
   [`agent-auth.md`](agent-auth.md).

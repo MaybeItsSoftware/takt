@@ -11,8 +11,8 @@
 use crate::AppState;
 use crate::error::{AppError, Result};
 use axum::extract::{Request, State};
-use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, Method};
 use axum::middleware::Next;
 use axum::response::Response;
 use jsonwebtoken::jwk::JwkSet;
@@ -340,6 +340,21 @@ fn device_id(headers: &HeaderMap) -> Result<Option<Uuid>> {
         .ok_or_else(|| AppError::BadRequest(format!("{DEVICE_HEADER} is not a uuid")))
 }
 
+/// The requests a connected assistant may make: those `takt-mcp` makes as the
+/// account's device (`cli/src/remote/accounts.rs`), and no others. The account
+/// itself and who its lists are shared with are for the owner, signed in to
+/// Takt. A list of what is allowed, so a new route is the owner's until it is
+/// added here.
+pub fn assistant_may(method: &Method, path: &str) -> bool {
+    matches!(
+        (method.as_str(), path),
+        ("GET", "/v1/account")
+            | ("POST", "/v1/devices")
+            | ("POST", "/v1/push")
+            | ("GET", "/v1/changes")
+    )
+}
+
 /// Middleware for every route that needs a signed-in user. Touches the
 /// device's `last_seen_at` on the way, so the device list shows which are
 /// still syncing — at most every five minutes, since every long-poll passes
@@ -369,6 +384,11 @@ pub async fn require_user(
     } else {
         (state.verifier.verify(token).await?, None)
     };
+    if verified.oauth_client.is_some() && !assistant_may(request.method(), request.uri().path()) {
+        return Err(AppError::Forbidden(
+            "a connected assistant can't do this; use the Takt app".into(),
+        ));
+    }
     let account = verified.account;
     let device = device_id(request.headers())?;
     if let Some(device) = device {
@@ -444,6 +464,29 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
         assert_eq!(verified.oauth_client.as_deref(), Some("claude"));
     }
 
+    #[test]
+    fn an_assistant_may_only_work_as_a_device() {
+        for (method, path) in [
+            (Method::GET, "/v1/account"),
+            (Method::POST, "/v1/devices"),
+            (Method::POST, "/v1/push"),
+            (Method::GET, "/v1/changes"),
+        ] {
+            assert!(assistant_may(&method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::POST, "/v1/account"),
+            (Method::POST, "/v1/account/delete"),
+            (Method::POST, "/v1/account/delete/"),
+            (Method::POST, "/v1/sign-out"),
+            (Method::GET, "/v1/spaces"),
+            (Method::POST, "/v1/spaces"),
+            (Method::POST, "/v1/a-route-added-later"),
+        ] {
+            assert!(!assistant_may(&method, path), "{method} {path}");
+        }
+    }
+
     #[tokio::test]
     async fn anything_else_is_refused() {
         let verifier = Verifier::with_jwks(ISSUER, &jwks()).expect("jwks");
@@ -503,25 +546,35 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
         };
 
         // Both issuers are accepted concurrently for the same user UUID.
-        let Verified {
-            account: acc_a,
-            email: email_a,
-            ..
-        } = multi
+        let a = multi
             .verify(&es256("k1", &claims(ISSUER, "authenticated", 600)))
             .await
             .expect("supabase es256 accepted");
-        let Verified {
-            account: acc_b,
-            email: email_b,
-            ..
-        } = multi
+        let b = multi
             .verify(&hs256(GOTRUE_ISSUER, b"gotrue-secret"))
             .await
             .expect("gotrue hs256 accepted");
-        assert_eq!(acc_a.to_string(), USER);
-        assert_eq!(acc_a, acc_b);
-        assert_eq!(email_a, email_b);
+        assert_eq!(a.account.to_string(), USER);
+        assert_eq!(a.account, b.account);
+        assert_eq!(a.email, b.email);
+        assert_eq!((a.oauth_client, b.oauth_client), (None, None));
+
+        // A connected assistant's token is known for one from either issuer.
+        let connector = |issuer: &str| {
+            let mut claims = claims(issuer, "authenticated", 600);
+            claims["client_id"] = json!("claude");
+            claims
+        };
+        let from_gotrue = encode(
+            &Header::new(Algorithm::HS256),
+            &connector(GOTRUE_ISSUER),
+            &EncodingKey::from_secret(b"gotrue-secret"),
+        )
+        .expect("token");
+        for token in [es256("k1", &connector(ISSUER)), from_gotrue] {
+            let verified = multi.verify(&token).await.expect("accepted");
+            assert_eq!(verified.oauth_client.as_deref(), Some("claude"));
+        }
 
         // Cross-issuer keys, unknown issuers, missing iss, and garbage are refused.
         let no_iss = encode(
@@ -598,8 +651,8 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
 
         // A valid token for the configured issuer does fetch and verify.
         let valid = es256("k1", &claims(&known_issuer, "authenticated", 600));
-        let account = multi.verify(&valid).await.expect("valid").account;
-        assert_eq!(account.to_string(), USER);
+        let verified = multi.verify(&valid).await.expect("valid");
+        assert_eq!(verified.account.to_string(), USER);
         assert_eq!(fetches.load(Ordering::SeqCst), 1);
 
         server.abort();
