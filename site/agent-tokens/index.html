@@ -13,6 +13,9 @@
 -->
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
+<!-- A token is on this page once, so it may talk to Takt's own two servers
+     and nowhere else. esm.sh serves supabase-js, as on the consent page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://esm.sh; style-src 'unsafe-inline'; img-src 'self'; connect-src https://auth.takt.maybeitssoftware.co.uk https://api.takt.maybeitssoftware.co.uk; base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -50,7 +53,6 @@
 <div class="panel" id="signin" hidden>
   <p>Sign in with your Takt account.</p>
   <button type="button" data-provider="google">Continue with Google</button>
-  <button type="button" data-provider="apple">Continue with Apple</button>
   <div class="or">or</div>
   <form id="password-form">
     <input type="email" name="email" autocomplete="email" placeholder="Email" required>
@@ -96,8 +98,10 @@
 <script type="module">
   import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
-  const SUPABASE_URL = "https://rsckzmldfpfjdrvulwke.supabase.co";
-  const SUPABASE_KEY = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U";
+  // Takt's self-hosted auth server (docs/off-supabase-plan.md), which signs
+  // in with Google and email. It ignores the key, but the library wants one.
+  const SUPABASE_URL = "https://auth.takt.maybeitssoftware.co.uk";
+  const SUPABASE_KEY = "takt-public";
   const SYNC_URL = "https://api.takt.maybeitssoftware.co.uk";
 
   const $ = (id) => document.getElementById(id);

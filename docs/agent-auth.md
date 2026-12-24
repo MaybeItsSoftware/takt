@@ -42,30 +42,38 @@ its own phishing pattern.
 ## How agent tokens work
 
 - **Made** on <https://takt.maybeitssoftware.co.uk/agent-tokens/> by a
-  signed-in user (Supabase sign-in, as on the consent page). The page calls
-  the sync server's `POST /v1/tokens`, which only a real Supabase session may
-  call; an agent token can't make, list or revoke tokens. The token is
-  `takt_pat_` and 64 hex characters (256 bits from the OS's random source).
+  signed-in user (the same accounts as the apps). The page calls the sync
+  server's `POST /v1/tokens`, which only the user's own session may call. An
+  agent token can't make, list or revoke tokens, and neither can an
+  assistant connected through OAuth, whose access token carries a
+  `client_id`: otherwise it could make itself a token that outlived being
+  disconnected. The token is `takt_pat_` and 64 hex characters (244 random
+  bits from the OS's random source).
   It is shown once.
 - **Kept** by the sync server (`sync-server/src/tokens.rs`, table
   `agent_tokens`) as a SHA-256 only, with a name, a shown prefix, an expiry
   (1–365 days, 90 by default), when it was last used and when it was
-  revoked. An account may hold 20 live tokens. Deleting the account deletes
-  them.
+  revoked. An account may hold 20 live tokens and make 50 a day. Deleting
+  the account deletes them. A plain SHA-256 is enough because the token is
+  random, not a password: there is nothing to guess from.
 - **Checked** by the sync server on every request that carries one
   (`auth::require_user`): known, unrevoked, unexpired. It may then make
   only the requests `takt-mcp` makes as the account's device:
   `GET /v1/account`, `POST /v1/devices`, `POST /v1/push`,
   `GET /v1/changes` (`tokens::agent_may`). Anything else (sharing lists,
   invites, tokens, deleting the account) is `403`. The subscription check
-  applies as it does to any device.
+  applies as it does to any device. A token may make 600 requests a minute
+  (`429` past that), and is never held on a long poll.
 - **Used** by `takt-mcp`. A bearer token shaped like an agent token isn't
   checked as a JWT. `takt-mcp` asks the sync server whose it is
   (`GET /v1/account`) and remembers the answer for a minute, then works
   exactly as for an OAuth caller and passes the token on to the sync server
   for every cycle. A revoked token therefore stops working on the next call,
   because that call's sync is refused. Claude.ai's OAuth path is unchanged.
-- **Revoked** on the same page (`DELETE /v1/tokens/{id}`).
+- **Revoked** on the same page (`DELETE /v1/tokens/{id}`). Only that, its
+  expiry or deleting the account ends a token: changing the account's
+  password, or signing out everywhere, does not. Nor does deleting the user
+  by hand in the auth server, so delete accounts through the app.
 
 What a token reaches is what the hosted server offers (`host.rs`): the
 `workspace_*` tools, agent instructions and the focus reads, with Takt Sync.
@@ -134,25 +142,34 @@ tool error saying Takt Sync is needed means the account hasn't got it.
 ## Making a token without the page
 
 The page is a thin client over the sync server, so a token can also be made
-with a Supabase access token from a signed-in session:
+with the access token from a signed-in session (not an OAuth client's):
 
 ```sh
 curl -X POST https://api.takt.maybeitssoftware.co.uk/v1/tokens \
-  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TAKT_ACCESS_TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"OpenClaw on my PC","expires_in_days":90}'
 # GET /v1/tokens lists them; DELETE /v1/tokens/<id> revokes one.
 ```
 
 ## Enabling it (once)
 
-1. Deploy the sync server (`./scripts/deploy_sync_server.sh`). Its migration
-   adds `agent_tokens`.
-2. Deploy `takt-mcp` (`./scripts/deploy_mcp_server.sh`).
-3. Publish the site, so `/agent-tokens/` is served.
-4. In Supabase, **Authentication → URL Configuration**: add
-   `https://takt.maybeitssoftware.co.uk/agent-tokens/` to the redirect URLs,
-   so Google and Apple sign-in can come back to the page. Email sign-in
-   works without it. Nothing else in Supabase changes, and DCR stays off.
+This goes after the move off Supabase (`docs/off-supabase-plan.md`): the page
+signs in at `auth.takt.maybeitssoftware.co.uk`, whose sessions the sync server
+accepts only once `AUTH_URLS` names it. `scripts/deploy_sync_server.sh` and
+`scripts/deploy_mcp_server.sh` deploy to the retired Cloud Run services; don't
+use them for this.
+
+1. Rebuild and restart `takt-sync` on the server. Its migration adds
+   `agent_tokens` at boot.
+2. Rebuild and restart `takt-mcp`.
+3. Add `https://takt.maybeitssoftware.co.uk/agent-tokens/` to the auth
+   server's `GOTRUE_URI_ALLOW_LIST` and restart it, so Google sign-in can
+   come back to the page. Email sign-in works without it. DCR stays off.
+4. Publish the site, so `/agent-tokens/` is served.
+
+Requests with unknown tokens are refused after one indexed lookup, but
+nothing in Takt limits them by address. If that is ever abused, limit it at
+the proxy in front, which sees the caller's address.
 
 ## Checking it
 
