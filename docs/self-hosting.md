@@ -159,6 +159,34 @@ The server keeps no state on disk, so a restart loses nothing. More than one
 replica is also safe: pushes are serialised by a Postgres advisory lock, and
 long-polls are woken through `LISTEN/NOTIFY`.
 
+**If you run standalone GoTrue behind a proxy, set `GOTRUE_RATE_LIMIT_HEADER`.**
+GoTrue applies its per-IP limits on the sign-in endpoints (`/token`, `/otp`,
+`/magiclink`, `/verify`, `/signup`, `/recover`) only when it can see the
+caller's real IP; off the Supabase platform that comes from this header, and
+with it unset those limits do not apply at all — `/token?grant_type=password`
+can then be brute-forced at full speed, with no account lockout. GoTrue trusts
+the *first* value of the header, so it must be one a client cannot forge. What
+to use depends on the proxy:
+
+- **Traefik**: `X-Real-Ip`. By default Traefik removes any `X-Real-Ip` and
+  `X-Forwarded-*` headers the client sent and writes its own, so
+  `X-Forwarded-For` works too. That stops being true for callers covered by the
+  entry point's
+  [`forwardedHeaders.trustedIPs` or `forwardedHeaders.insecure`](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/#forwarded-headers):
+  their headers are kept. Never set `insecure` here, and list only proxies you
+  run in `trustedIPs`.
+- **nginx**: `X-Real-Ip`, with `proxy_set_header X-Real-IP $remote_addr;`. Not
+  `X-Forwarded-For` with the usual `$proxy_add_x_forwarded_for`: that *appends*
+  to what the client sent, so the first value can be forged.
+
+If another proxy or a CDN sits in front of yours, the address yours sees is that
+proxy's, and everyone shares one limit until you configure the real client IP.
+
+To check it, send a few dozen quick `POST /token?grant_type=password` requests
+for a made-up address, each with a different forged `X-Forwarded-For` and
+`X-Real-Ip`. You should start getting `429`. The proxy's own rate limit on the
+auth routes (Traefik `rateLimit`, nginx `limit_req`) is a useful second layer.
+
 ## 3. The apps
 
 The Mac and Android apps take the same three values. On each, open

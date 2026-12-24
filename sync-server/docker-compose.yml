@@ -73,6 +73,11 @@ services:
       GOTRUE_OAUTH_SERVER_ENABLED: ${GOTRUE_OAUTH_SERVER_ENABLED:-false}
       GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH: ${GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH:-/oauth/consent/}
       GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION: ${GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION:-false}
+      # The header GoTrue reads the caller's IP from for its per-IP sign-in
+      # limits. Empty by default; leaving it empty means those limits are NOT
+      # applied once a proxy is in front. See .env.example for the warning
+      # (the proxy must OVERWRITE this header, not append to it).
+      GOTRUE_RATE_LIMIT_HEADER: ${GOTRUE_RATE_LIMIT_HEADER:-}
     ports:
       # Plain HTTP on loopback; put a TLS proxy that strips `/auth/v1` in front.
       - "127.0.0.1:${AUTH_HOST_PORT:-9999}:9999"
