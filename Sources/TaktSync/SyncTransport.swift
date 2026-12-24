@@ -26,11 +26,15 @@ public enum SyncServer {
     legacyDefaultURLs.contains(url) ? defaultURL : url
   }
 
-  /// The Supabase project accounts live in. The publishable key is meant to
-  /// ship in apps: it names the project and grants nothing a signed-out
-  /// visitor couldn't already do.
-  public static let supabaseURL = URL(string: "https://rsckzmldfpfjdrvulwke.supabase.co")!
-  public static let supabasePublishableKey = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U"
+  /// The auth server accounts live on (self-hosted GoTrue). Standalone GoTrue
+  /// ignores the `apikey` header, so a non-empty public placeholder is sent.
+  public static let supabaseURL = URL(string: "https://auth.takt.maybeitssoftware.co.uk")!
+  public static let supabasePublishableKey = "takt-public"
+
+  /// Where Takt's hosted accounts lived before moving off Supabase Cloud.
+  public static let legacySupabaseURLs = [
+    URL(string: "https://rsckzmldfpfjdrvulwke.supabase.co")!,
+  ]
 
   /// Where Supabase sends the browser back to after Google or Apple on the
   /// web, and where the links in its emails (confirming an address, resetting

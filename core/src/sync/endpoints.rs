@@ -206,6 +206,9 @@ pub fn sync_resolve_endpoints(
     }
 }
 
+/// Placeholder `apikey` header for standalone GoTrue servers without an API gateway.
+const PLACEHOLDER_API_KEY: &str = "takt-public";
+
 fn resolve(
     server: &str,
     project: &str,
@@ -220,25 +223,28 @@ fn resolve(
     }
     match (project.is_empty(), key.is_empty()) {
         (true, true) => {}
-        (false, true) => {
-            return Err("Enter the Supabase project's publishable key as well as its URL.");
-        }
-        (true, false) => return Err("Enter the Supabase project's URL as well as its key."),
-        (false, false) => {
+        (true, false) => return Err("Enter the auth server's URL as well as its key."),
+        (false, _) => {
             endpoints.supabase_url =
                 sync_normalised_url(project.into(), vec!["/auth/v1".into(), "/rest/v1".into()])
-                    .ok_or("The Supabase URL isn't a web address.")?;
-            if key.chars().any(char::is_whitespace) {
-                return Err("The Supabase key has a space in it. Paste it again.");
+                    .ok_or("The auth server URL isn't a web address.")?;
+            if key.is_empty() {
+                // Standalone GoTrue ignores the apikey header, so a self-hosted
+                // auth server needs no API key.
+                endpoints.supabase_key = PLACEHOLDER_API_KEY.into();
+            } else {
+                if key.chars().any(char::is_whitespace) {
+                    return Err("The auth API key has a space in it. Paste it again.");
+                }
+                // The secret key bypasses row-level security. It belongs on the
+                // server (SUPABASE_SECRET_KEY), never in an app.
+                if key.starts_with("sb_secret_") {
+                    return Err(
+                        "That's the project's secret key. Use the publishable key here; the secret one is for the server.",
+                    );
+                }
+                endpoints.supabase_key = key.into();
             }
-            // The secret key bypasses row-level security. It belongs on the
-            // server (SUPABASE_SECRET_KEY), never in an app.
-            if key.starts_with("sb_secret_") {
-                return Err(
-                    "That's the project's secret key. Use the publishable key here; the secret one is for the server.",
-                );
-            }
-            endpoints.supabase_key = key.into();
         }
     }
     Ok(endpoints)
@@ -250,9 +256,9 @@ mod tests {
 
     fn hosted() -> SyncEndpointsRecord {
         SyncEndpointsRecord {
-            server_url: "https://takt-sync.up.railway.app".into(),
-            supabase_url: "https://ref.supabase.co".into(),
-            supabase_key: "sb_publishable_hosted".into(),
+            server_url: "https://api.takt.maybeitssoftware.co.uk".into(),
+            supabase_url: "https://auth.takt.maybeitssoftware.co.uk".into(),
+            supabase_key: "takt-public".into(),
         }
     }
 
@@ -333,6 +339,13 @@ mod tests {
             endpoints("", "https://abc.supabase.co/REST/v1/auth/v1//#x", "k").supabase_url,
             "https://abc.supabase.co"
         );
+
+        // Standalone self-hosted GoTrue needs no API key; a blank key gets
+        // the public placeholder.
+        let gotrue = endpoints("sync.example.com", "https://auth.example.com/auth/v1/", "");
+        assert_eq!(gotrue.server_url, "https://sync.example.com");
+        assert_eq!(gotrue.supabase_url, "https://auth.example.com");
+        assert_eq!(gotrue.supabase_key, "takt-public");
     }
 
     // testWhatCantBeUsedSaysWhy
@@ -340,9 +353,13 @@ mod tests {
     fn what_cant_be_used_says_why() {
         for (server, project, key, expected) in [
             ("ftp://sync.example.com", "", "", "sync server address"),
-            ("", "https://abc.supabase.co", "", "publishable key"),
             ("", "", "sb_publishable_own", "URL as well"),
-            ("", "ftp://abc", "sb_publishable_own", "Supabase URL isn't"),
+            (
+                "",
+                "ftp://abc",
+                "sb_publishable_own",
+                "auth server URL isn't",
+            ),
             (
                 "",
                 "https://abc.supabase.co",

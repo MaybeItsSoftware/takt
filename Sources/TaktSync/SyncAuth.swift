@@ -84,13 +84,13 @@ public final class SupabaseSyncAuth: SyncAuthenticating {
       emitLocalSessionAsInitialSession: true)
   }
 
-  /// Accounts in `endpoints`' Supabase project. A self-hosted project keeps
-  /// its session under a key of its own, so it can never be mistaken for a
-  /// session with Takt's.
+  /// Accounts on `endpoints`' auth server. Each host keeps its session under a
+  /// key of its own, so a session from a retired or different auth server can
+  /// never be mistaken for the current one.
   public convenience init(endpoints: SyncEndpoints) {
     self.init(
       projectURL: endpoints.supabaseURL, publishableKey: endpoints.supabaseKey,
-      storageKey: endpoints.usesHostedAccounts ? nil : "sb-\(endpoints.supabaseURL.host() ?? "self-hosted")-auth-token")
+      storageKey: "sb-\(endpoints.supabaseURL.host() ?? "self-hosted")-auth-token")
   }
 
   public var currentUser: SyncAuthUser? { client.currentSession.map { Self.user($0.user) } }

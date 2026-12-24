@@ -42,11 +42,20 @@ pub struct Verifier {
     fetched: RwLock<Option<Instant>>,
 }
 
+pub(crate) fn normalise_base(url: &str) -> &str {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed
+        .strip_suffix("/auth/v1")
+        .map(|base| base.trim_end_matches('/'))
+        .unwrap_or(trimmed)
+}
+
 impl Verifier {
-    /// For a project at `supabase_url` (`https://<ref>.supabase.co`).
-    pub fn for_project(supabase_url: &str, legacy_secret: Option<&str>) -> Self {
-        let base = supabase_url.trim_end_matches('/');
-        let mut verifier = Self::new(format!("{base}/auth/v1"), legacy_secret);
+    /// For an auth server at `auth_url` (e.g. `https://auth.example.com` or
+    /// `https://<ref>.supabase.co`).
+    pub fn for_project(auth_url: &str, hs256_secret: Option<&str>) -> Self {
+        let base = normalise_base(auth_url);
+        let mut verifier = Self::new(format!("{base}/auth/v1"), hs256_secret);
         verifier.jwks_url = Some(format!("{base}/auth/v1/.well-known/jwks.json"));
         verifier
     }

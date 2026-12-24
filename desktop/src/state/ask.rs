@@ -95,7 +95,7 @@ impl Ask {
                 "Deletes from Google Tasks every list Takt mirrors there, with their tasks, and turns Google Tasks off. Your lists and tasks in Takt stay, and lists you made in Google yourself are left alone. Type remove to go ahead.".into()
             }
             Ask::SyncServer => {
-                "Run sync-server/ from Takt's repository; it must trust the same Supabase project. Leave it empty for Takt Sync.".into()
+                "Run sync-server/ from Takt's repository; it must trust Takt's auth server. Leave it empty for Takt Sync.".into()
             }
             Ask::CheckvistKey { email } => format!("For {email}. Kept in the keychain."),
             Ask::GoogleClientSecret => {
