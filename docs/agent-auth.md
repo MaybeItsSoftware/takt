@@ -162,10 +162,11 @@ use them for this.
 1. Rebuild and restart `takt-sync` on the server. Its migration adds
    `agent_tokens` at boot.
 2. Rebuild and restart `takt-mcp`.
-3. Add `https://takt.maybeitssoftware.co.uk/agent-tokens/` to the auth
-   server's `GOTRUE_URI_ALLOW_LIST` and restart it, so Google sign-in can
-   come back to the page. Email sign-in works without it. DCR stays off.
-4. Publish the site, so `/agent-tokens/` is served.
+3. Publish the site, so `/agent-tokens/` is served. Merging to `main` does.
+
+The auth server's `GOTRUE_URI_ALLOW_LIST` has to cover the page for Google
+sign-in to come back to it; the hosted one allows the whole site. Email
+sign-in works without that. DCR stays off.
 
 Requests with unknown tokens are refused after one indexed lookup, but
 nothing in Takt limits them by address. If that is ever abused, limit it at
