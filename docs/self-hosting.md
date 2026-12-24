@@ -159,6 +159,18 @@ The server keeps no state on disk, so a restart loses nothing. More than one
 replica is also safe: pushes are serialised by a Postgres advisory lock, and
 long-polls are woken through `LISTEN/NOTIFY`.
 
+**If you run standalone GoTrue behind a proxy, set `GOTRUE_RATE_LIMIT_HEADER`.**
+GoTrue applies its per-IP limits on the sign-in endpoints (`/token`, `/otp`,
+`/magiclink`, `/verify`, `/signup`, `/recover`) only when it can see the
+caller's real IP; off the Supabase platform that comes from this header, and
+with it unset those limits do not apply at all — `/token?grant_type=password`
+can then be brute-forced at full speed, with no account lockout. GoTrue trusts
+the *first* value of the header, and both Traefik and nginx *append* the real
+IP to any client-supplied `X-Forwarded-For`, so pointing it at `X-Forwarded-For`
+stays spoofable unless the proxy is configured to overwrite the header first.
+The robust option is to put the proxy's own rate-limit middleware on the auth
+routes (Traefik `rateLimit`, nginx `limit_req`) as well.
+
 ## 3. The apps
 
 The Mac and Android apps take the same three values. On each, open
