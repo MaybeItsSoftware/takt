@@ -34,7 +34,13 @@ pub async fn changes(
     Query(query): Query<ChangesQuery>,
 ) -> Result<Json<ChangesResponse>> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let wait = Duration::from_secs(query.wait.unwrap_or(0).min(MAX_WAIT_SECONDS));
+    // An agent token never waits: `takt-mcp` doesn't, and a request held open
+    // would outlast the token being revoked.
+    let wait = match caller.agent_token {
+        Some(_) => 0,
+        None => query.wait.unwrap_or(0).min(MAX_WAIT_SECONDS),
+    };
+    let wait = Duration::from_secs(wait);
     let deadline = Instant::now() + wait;
     let since = query.since.unwrap_or(0).max(0);
 

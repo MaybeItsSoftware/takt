@@ -36,6 +36,18 @@ pub struct Caller {
     /// The agent token the request came with (`tokens.rs`), when it came
     /// with one rather than a Supabase sign-in.
     pub agent_token: Option<Uuid>,
+    /// The OAuth client the access token was issued to, when it is a
+    /// connected assistant's (Claude.ai, ChatGPT) and not an app's or the
+    /// site's own sign-in.
+    pub oauth_client: Option<String>,
+}
+
+/// What a verified access token says of its bearer.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    pub account: Uuid,
+    pub email: Option<String>,
+    pub oauth_client: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +57,9 @@ struct Claims {
     email: Option<String>,
     #[serde(default)]
     role: Option<String>,
+    /// Only on tokens the auth server's OAuth 2.1 server issued.
+    #[serde(default)]
+    client_id: Option<String>,
 }
 
 /// Checks Supabase access tokens.
@@ -148,7 +163,7 @@ impl Verifier {
 
     /// The caller a token proves, or `Unauthorized` for anything short of a
     /// valid, unexpired user token from this project.
-    pub async fn verify(&self, token: &str) -> Result<(Uuid, Option<String>)> {
+    pub async fn verify(&self, token: &str) -> Result<Verified> {
         let header = decode_header(token).map_err(|_| AppError::Unauthorized)?;
         let (key, alg) = if header.alg == Algorithm::HS256 {
             let secret = self.secret.clone().ok_or(AppError::Unauthorized)?;
@@ -187,7 +202,11 @@ impl Verifier {
             return Err(AppError::Unauthorized);
         }
         let account = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
-        Ok((account, claims.email))
+        Ok(Verified {
+            account,
+            email: claims.email,
+            oauth_client: claims.client_id,
+        })
     }
 }
 
@@ -225,18 +244,24 @@ pub async fn require_user(
     let token = bearer(request.headers()).ok_or(AppError::Unauthorized)?;
     // An agent token (`tokens.rs`) works only as a device works, never on
     // the account itself.
-    let (account, email, agent_token) = if crate::tokens::is_agent_token(token) {
+    let (verified, agent_token) = if crate::tokens::is_agent_token(token) {
         let (id, account) = crate::tokens::resolve(&state.pool, token).await?;
         if !crate::tokens::agent_may(request.method(), request.uri().path()) {
             return Err(AppError::Forbidden(
                 "an agent token can't do this; sign in to Takt".into(),
             ));
         }
-        (account, None, Some(id))
+        state.agent_budget.spend(id)?;
+        let verified = Verified {
+            account,
+            email: None,
+            oauth_client: None,
+        };
+        (verified, Some(id))
     } else {
-        let (account, email) = state.verifier.verify(token).await?;
-        (account, email, None)
+        (state.verifier.verify(token).await?, None)
     };
+    let account = verified.account;
     let device = device_id(request.headers())?;
     if let Some(device) = device {
         sqlx::query(
@@ -250,9 +275,10 @@ pub async fn require_user(
     }
     request.extensions_mut().insert(Caller {
         account,
-        email,
+        email: verified.email,
         device,
         agent_token,
+        oauth_client: verified.oauth_client,
     });
     Ok(next.run(request).await)
 }
@@ -296,9 +322,18 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
     async fn a_token_signed_by_the_published_key_is_the_user() {
         let verifier = Verifier::with_jwks(ISSUER, &jwks()).expect("jwks");
         let token = es256("k1", &claims(ISSUER, "authenticated", 600));
-        let (account, email) = verifier.verify(&token).await.expect("valid");
-        assert_eq!(account.to_string(), USER);
-        assert_eq!(email.as_deref(), Some("me@example.com"));
+        let verified = verifier.verify(&token).await.expect("valid");
+        assert_eq!(verified.account.to_string(), USER);
+        assert_eq!(verified.email.as_deref(), Some("me@example.com"));
+        assert_eq!(verified.oauth_client, None);
+
+        let mut connector = claims(ISSUER, "authenticated", 600);
+        connector["client_id"] = json!("claude");
+        let verified = verifier
+            .verify(&es256("k1", &connector))
+            .await
+            .expect("valid");
+        assert_eq!(verified.oauth_client.as_deref(), Some("claude"));
     }
 
     #[tokio::test]

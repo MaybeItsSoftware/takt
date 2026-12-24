@@ -13,19 +13,24 @@
 //! `takt-mcp` needs to work on the account as its device (say who the
 //! account is, register the device, push, pull) and nothing else. In
 //! particular a token can't make, list or revoke tokens, share lists, or
-//! delete the account. Those need a real Supabase sign-in.
+//! delete the account. Those need a real sign-in: the owner's own session,
+//! not one an OAuth-connected assistant holds ([`session_only`]).
 
 use crate::AppState;
 use crate::auth::Caller;
 use crate::error::{AppError, Result};
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, Method, header};
+use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
@@ -42,6 +47,12 @@ pub const DEFAULT_DAYS: i64 = 90;
 pub const MAX_DAYS: i64 = 365;
 /// The most live tokens an account may hold at once.
 pub const MAX_LIVE: i64 = 20;
+/// The most tokens an account may make in a day, revoked ones included, so
+/// making and revoking in a loop can't fill the table.
+pub const MAX_PER_DAY: i64 = 50;
+/// The most requests one token may make in a minute. A tool call through
+/// `takt-mcp` is two to four, and a first sync one per 500 rows.
+pub const MAX_PER_MINUTE: u32 = 600;
 /// The page that makes tokens, the only origin allowed to call these routes
 /// from a browser.
 pub const SITE_ORIGIN: &str = "https://takt.maybeitssoftware.co.uk";
@@ -104,6 +115,35 @@ pub async fn resolve(pool: &PgPool, token: &str) -> Result<(Uuid, Uuid)> {
     Ok(found)
 }
 
+/// Each agent token's requests in its current minute, so a runaway or stolen
+/// one can't take the server from everyone else. Held in memory: the server
+/// is one process, and a restart only starts the minute again. Only tokens
+/// that resolved are counted, so junk ones can't grow it.
+#[derive(Debug, Default)]
+pub struct Budget(Mutex<HashMap<Uuid, (Instant, u32)>>);
+
+impl Budget {
+    /// Counts one request by `token`, or refuses it past [`MAX_PER_MINUTE`].
+    pub fn spend(&self, token: Uuid) -> Result<()> {
+        const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+        let mut spent = self.0.lock().expect("agent budget lock");
+        if spent.len() >= 1024 {
+            spent.retain(|_, (since, _)| since.elapsed() < WINDOW);
+        }
+        let (since, count) = spent.entry(token).or_insert_with(|| (Instant::now(), 0));
+        if since.elapsed() >= WINDOW {
+            (*since, *count) = (Instant::now(), 0);
+        }
+        if *count >= MAX_PER_MINUTE {
+            return Err(AppError::TooMany(format!(
+                "an agent token may make {MAX_PER_MINUTE} requests a minute; try again shortly"
+            )));
+        }
+        *count += 1;
+        Ok(())
+    }
+}
+
 /// Browsers may call the token routes from the site's token page only.
 pub fn cors() -> CorsLayer {
     CorsLayer::new()
@@ -113,7 +153,16 @@ pub fn cors() -> CorsLayer {
         .max_age(std::time::Duration::from_secs(600))
 }
 
+/// Refuses anyone but the account's owner signed in to Takt itself. An
+/// OAuth-connected assistant's token has a session's audience and role, so
+/// without this it could make itself a token that outlives the user
+/// disconnecting it.
 fn session_only(caller: &Caller) -> Result<()> {
+    if caller.oauth_client.is_some() {
+        return Err(AppError::Forbidden(
+            "a connected assistant can't manage agent tokens; sign in to Takt".into(),
+        ));
+    }
     if caller.agent_token.is_some() {
         return Err(AppError::Forbidden(
             "an agent token can't manage agent tokens; sign in to Takt".into(),
@@ -162,19 +211,40 @@ pub async fn create(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Json(request): Json<NewToken>,
-) -> Result<Json<Value>> {
+) -> Result<impl IntoResponse> {
     session_only(&caller)?;
     let (name, days) = checked(&request)?;
-    let live: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM agent_tokens \
-         WHERE account_id = $1 AND revoked_at IS NULL AND expires_at > now()",
+    // One at a time per account, so requests side by side can't each count
+    // themselves under the limits.
+    let mut tx = state.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('agent_tokens:' || $1::text, 0))")
+        .bind(caller.account)
+        .execute(&mut *tx)
+        .await?;
+    // Tokens long dead go, a while after anyone might ask about them.
+    sqlx::query(
+        "DELETE FROM agent_tokens WHERE account_id = $1 \
+         AND LEAST(revoked_at, expires_at) < now() - interval '90 days'",
     )
     .bind(caller.account)
-    .fetch_one(&state.pool)
+    .execute(&mut *tx)
+    .await?;
+    let (live, today): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE revoked_at IS NULL AND expires_at > now()), \
+                count(*) FILTER (WHERE created_at > now() - interval '1 day') \
+         FROM agent_tokens WHERE account_id = $1",
+    )
+    .bind(caller.account)
+    .fetch_one(&mut *tx)
     .await?;
     if live >= MAX_LIVE {
         return Err(AppError::TooMany(format!(
             "an account may have {MAX_LIVE} agent tokens at once; revoke one first"
+        )));
+    }
+    if today >= MAX_PER_DAY {
+        return Err(AppError::TooMany(format!(
+            "an account may make {MAX_PER_DAY} agent tokens a day; try again tomorrow"
         )));
     }
     let token = generate();
@@ -191,13 +261,17 @@ pub async fn create(
     .bind(hash(&token))
     .bind(&prefix)
     .bind(expires_at)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
     tracing::info!(account = %caller.account, token = %id, "made an agent token");
-    Ok(Json(json!({
-        "id": id, "name": name, "prefix": prefix, "token": token,
-        "created_at": created_at, "expires_at": expires_at,
-    })))
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({
+            "id": id, "name": name, "prefix": prefix, "token": token,
+            "created_at": created_at, "expires_at": expires_at,
+        })),
+    ))
 }
 
 /// `GET /v1/tokens`: the account's live tokens, never the tokens themselves.
@@ -311,6 +385,26 @@ mod tests {
         ] {
             assert!(!agent_may(&method, path), "{method} {path}");
         }
+    }
+
+    #[test]
+    fn a_token_past_its_minutes_requests_is_refused_alone() {
+        let budget = Budget::default();
+        let (busy, quiet) = (Uuid::new_v4(), Uuid::new_v4());
+        for _ in 0..MAX_PER_MINUTE {
+            budget.spend(busy).expect("within budget");
+        }
+        assert!(matches!(budget.spend(busy), Err(AppError::TooMany(_))));
+        budget.spend(quiet).expect("another token is unaffected");
+        // A minute on, it may again.
+        budget
+            .0
+            .lock()
+            .expect("lock")
+            .get_mut(&busy)
+            .expect("spent")
+            .0 -= std::time::Duration::from_secs(61);
+        budget.spend(busy).expect("a new minute");
     }
 
     #[test]

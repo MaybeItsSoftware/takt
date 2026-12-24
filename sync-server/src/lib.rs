@@ -61,6 +61,8 @@ pub struct AppState {
     /// Whether hosted sync is charged for, and who is let through free.
     /// Off by default: a self-hosted server is free. See `billing.rs`.
     pub billing: Arc<billing::Billing>,
+    /// How often each agent token has called lately. See `tokens.rs`.
+    pub agent_budget: Arc<tokens::Budget>,
 }
 
 pub fn router(state: AppState) -> Router {

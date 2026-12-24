@@ -272,7 +272,13 @@ async fn mcp(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes
                 .caller(&token, |token| state.sync.account_of(token))
             {
                 Ok(caller) => caller,
-                Err(accounts::SyncFail::Unauthorized) => return unauthorized(&base, true),
+                Err(accounts::SyncFail::Unauthorized) => {
+                    log(
+                        "warn",
+                        &format!("mcp 401 invalid_agent_token ua={user_agent}"),
+                    );
+                    return unauthorized(&base, true);
+                }
                 Err(error) => {
                     log(
                         "warn",
