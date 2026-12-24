@@ -1262,16 +1262,20 @@ fn reads_work_with_the_app_closed_and_still_cannot_write() {
     for suffix in ["sqlite-wal", "sqlite-shm"] {
         let _ = std::fs::remove_file(fixture.path.with_extension(suffix));
     }
-    let strict =
-        Connection::open_with_flags(&fixture.path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .unwrap();
-    assert!(
-        strict
-            .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .is_err(),
-        "the state this test is about: a strictly read-only open cannot read"
-    );
-    drop(strict);
+    // macOS only: the SQLite used on Linux makes the `-shm` itself, so there
+    // the strictly read-only open works and the fallback isn't needed. What
+    // follows has to hold either way.
+    if cfg!(target_os = "macos") {
+        let strict =
+            Connection::open_with_flags(&fixture.path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        assert!(
+            strict
+                .query_row("SELECT COUNT(*) FROM tasks", [], |row| row.get::<_, i64>(0))
+                .is_err(),
+            "the state this test is about: a strictly read-only open cannot read"
+        );
+    }
 
     let tasks = fixture.call("workspace_tasks", json!({ "list_id": PROJECTS }));
     assert_eq!(tasks["tasks"][0]["title"], json!("Visible"));
