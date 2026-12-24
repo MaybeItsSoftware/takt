@@ -106,7 +106,8 @@ Supabase project's OAuth 2.1 server (beta):
   `denyAuthorization`, which send the browser back to the assistant.
 - **Tokens** last an hour and are refreshed by the client. Supabase's OAuth
   tokens have the same audience and role as the apps' sessions, plus
-  `client_id`, so the sync server accepts them as they are.
+  `client_id`. The sync server accepts them for the four requests this server
+  makes (`assistant_may` in `sync-server/src/auth.rs`) and no others.
 - **Revoking.** Removing the connector in the assistant ends its use.
 
 ## Configuration

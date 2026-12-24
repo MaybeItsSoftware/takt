@@ -11,8 +11,8 @@
 use crate::AppState;
 use crate::error::{AppError, Result};
 use axum::extract::{Request, State};
-use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, Method};
 use axum::middleware::Next;
 use axum::response::Response;
 use jsonwebtoken::jwk::JwkSet;
@@ -33,6 +33,18 @@ pub struct Caller {
     pub email: Option<String>,
     /// The device's id, when it sent one.
     pub device: Option<Uuid>,
+    /// The OAuth client the access token was issued to, when it is a
+    /// connected assistant's (Claude.ai, ChatGPT) and not an app's or the
+    /// site's own sign-in.
+    pub oauth_client: Option<String>,
+}
+
+/// What a verified access token says of its bearer.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    pub account: Uuid,
+    pub email: Option<String>,
+    pub oauth_client: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,6 +54,9 @@ struct Claims {
     email: Option<String>,
     #[serde(default)]
     role: Option<String>,
+    /// Only on tokens the auth server's OAuth 2.1 server issued.
+    #[serde(default)]
+    client_id: Option<String>,
 }
 
 /// Checks Supabase access tokens.
@@ -145,7 +160,7 @@ impl Verifier {
 
     /// The caller a token proves, or `Unauthorized` for anything short of a
     /// valid, unexpired user token from this project.
-    pub async fn verify(&self, token: &str) -> Result<(Uuid, Option<String>)> {
+    pub async fn verify(&self, token: &str) -> Result<Verified> {
         let header = decode_header(token).map_err(|_| AppError::Unauthorized)?;
         let (key, alg) = if header.alg == Algorithm::HS256 {
             let secret = self.secret.clone().ok_or(AppError::Unauthorized)?;
@@ -184,7 +199,11 @@ impl Verifier {
             return Err(AppError::Unauthorized);
         }
         let account = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
-        Ok((account, claims.email))
+        Ok(Verified {
+            account,
+            email: claims.email,
+            oauth_client: claims.client_id,
+        })
     }
 }
 
@@ -210,6 +229,21 @@ fn device_id(headers: &HeaderMap) -> Result<Option<Uuid>> {
         .ok_or_else(|| AppError::BadRequest(format!("{DEVICE_HEADER} is not a uuid")))
 }
 
+/// The requests a connected assistant may make: those `takt-mcp` makes as the
+/// account's device (`cli/src/remote/accounts.rs`), and no others. The account
+/// itself and who its lists are shared with are for the owner, signed in to
+/// Takt. A list of what is allowed, so a new route is the owner's until it is
+/// added here.
+pub fn assistant_may(method: &Method, path: &str) -> bool {
+    matches!(
+        (method.as_str(), path),
+        ("GET", "/v1/account")
+            | ("POST", "/v1/devices")
+            | ("POST", "/v1/push")
+            | ("GET", "/v1/changes")
+    )
+}
+
 /// Middleware for every route that needs a signed-in user. Touches the
 /// device's `last_seen_at` on the way, so the device list shows which are
 /// still syncing — at most every five minutes, since every long-poll passes
@@ -220,7 +254,13 @@ pub async fn require_user(
     next: Next,
 ) -> Result<Response> {
     let token = bearer(request.headers()).ok_or(AppError::Unauthorized)?;
-    let (account, email) = state.verifier.verify(token).await?;
+    let verified = state.verifier.verify(token).await?;
+    if verified.oauth_client.is_some() && !assistant_may(request.method(), request.uri().path()) {
+        return Err(AppError::Forbidden(
+            "a connected assistant can't do this; use the Takt app".into(),
+        ));
+    }
+    let account = verified.account;
     let device = device_id(request.headers())?;
     if let Some(device) = device {
         sqlx::query(
@@ -234,8 +274,9 @@ pub async fn require_user(
     }
     request.extensions_mut().insert(Caller {
         account,
-        email,
+        email: verified.email,
         device,
+        oauth_client: verified.oauth_client,
     });
     Ok(next.run(request).await)
 }
@@ -279,9 +320,41 @@ Y0n5D5E5J6BugCwN/1kNn5nOxyExZhNLvA8XCzu2nnaT3ntsZXmuMzvf
     async fn a_token_signed_by_the_published_key_is_the_user() {
         let verifier = Verifier::with_jwks(ISSUER, &jwks()).expect("jwks");
         let token = es256("k1", &claims(ISSUER, "authenticated", 600));
-        let (account, email) = verifier.verify(&token).await.expect("valid");
-        assert_eq!(account.to_string(), USER);
-        assert_eq!(email.as_deref(), Some("me@example.com"));
+        let verified = verifier.verify(&token).await.expect("valid");
+        assert_eq!(verified.account.to_string(), USER);
+        assert_eq!(verified.email.as_deref(), Some("me@example.com"));
+        assert_eq!(verified.oauth_client, None);
+
+        let mut connector = claims(ISSUER, "authenticated", 600);
+        connector["client_id"] = json!("claude");
+        let verified = verifier
+            .verify(&es256("k1", &connector))
+            .await
+            .expect("valid");
+        assert_eq!(verified.oauth_client.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn an_assistant_may_only_work_as_a_device() {
+        for (method, path) in [
+            (Method::GET, "/v1/account"),
+            (Method::POST, "/v1/devices"),
+            (Method::POST, "/v1/push"),
+            (Method::GET, "/v1/changes"),
+        ] {
+            assert!(assistant_may(&method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::POST, "/v1/account"),
+            (Method::POST, "/v1/account/delete"),
+            (Method::POST, "/v1/account/delete/"),
+            (Method::POST, "/v1/sign-out"),
+            (Method::GET, "/v1/spaces"),
+            (Method::POST, "/v1/spaces"),
+            (Method::POST, "/v1/a-route-added-later"),
+        ] {
+            assert!(!assistant_may(&method, path), "{method} {path}");
+        }
     }
 
     #[tokio::test]
