@@ -97,6 +97,20 @@ fn jwt(user: Uuid, email: &str, issuer: &str, expires_in: i64) -> String {
     .expect("token")
 }
 
+/// A token as the auth server's OAuth 2.1 server issues one to a connected
+/// assistant: a session's audience and role, plus the client's id.
+fn assistant_jwt(user: Uuid, email: &str) -> String {
+    let claims = json!({"sub": user.to_string(), "email": email, "role": "authenticated",
+        "aud": "authenticated", "iss": ISSUER, "client_id": Uuid::new_v4().to_string(),
+        "exp": chrono::Utc::now().timestamp() + 3600});
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(SECRET.as_bytes()),
+    )
+    .expect("token")
+}
+
 impl Server {
     /// `token` is `<jwt>|<device id>` as the helpers below make it, or a bare
     /// jwt, or anything else to send as it is.
@@ -576,6 +590,102 @@ async fn deleting_an_account_takes_its_rows_devices_and_user(pool: PgPool) {
         "only the other account's row"
     );
     assert_eq!(count("SELECT COUNT(*) FROM devices").await, 1);
+}
+
+/// What `takt-mcp` does with an assistant's token: join as a device, push and
+/// pull.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_connected_assistant_works_as_a_device(pool: PgPool) {
+    let server = server(pool).await;
+    let (_, mac) = server.sign_up("me@example.com", "Mac").await;
+    let me = server.users.lock().expect("lock")["me@example.com"];
+    let device = Uuid::new_v4();
+    let assistant = format!("{}|{device}", assistant_jwt(me, "me@example.com"));
+
+    let account = server.send("GET", "/v1/account", &assistant, None).await;
+    assert_eq!(account["accountId"], me.to_string());
+    server
+        .send(
+            "POST",
+            "/v1/devices",
+            &assistant,
+            Some(json!({"id": device, "name": "AI assistants (remote MCP)", "platform": "mcp"})),
+        )
+        .await;
+    server
+        .push(
+            &assistant,
+            json!([{"table": "tasks", "id": "T1", "op": "upsert", "hlc": hlc(1000, "a"),
+                    "values": {"title": "from the assistant"}}]),
+        )
+        .await;
+    assert_eq!(ids(&server.changes(&assistant, "since=0").await), ["T1"]);
+    assert_eq!(ids(&server.changes(&mac, "since=0").await), ["T1"]);
+}
+
+/// The account, its device list and who its lists are shared with are the
+/// owner's, signed in to Takt itself.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_connected_assistant_leaves_the_account_to_its_owner(pool: PgPool) {
+    let server = server(pool.clone()).await;
+    let (mac_id, mac) = server.sign_up("me@example.com", "Mac").await;
+    let (_, friend) = server.sign_up("friend@example.com", "Phone").await;
+    let space = server.share_with(&mac, &friend, "L1").await;
+    server
+        .push(
+            &mac,
+            json!([{"table": "tasks", "id": "T1", "op": "upsert", "hlc": hlc(1000, "a"),
+                    "values": {"title": "x"}}]),
+        )
+        .await;
+    let friend_id = server.account_id(&friend).await;
+    let invite = server
+        .send("POST", &format!("/v1/spaces/{space}/invites"), &mac, None)
+        .await;
+    let code = invite["code"].as_str().expect("code");
+    let me = server.users.lock().expect("lock")["me@example.com"];
+    // Naming one of the owner's devices makes no difference.
+    let assistant = format!("{}|{mac_id}", assistant_jwt(me, "me@example.com"));
+
+    for (method, uri) in [
+        ("POST", "/v1/account/delete".to_owned()),
+        ("POST", "/v1/sign-out".to_owned()),
+        ("GET", "/v1/spaces".to_owned()),
+        ("POST", "/v1/spaces".to_owned()),
+        ("DELETE", format!("/v1/spaces/{space}")),
+        ("POST", format!("/v1/spaces/{space}/invites")),
+        ("DELETE", format!("/v1/spaces/{space}/members/{friend_id}")),
+        ("GET", format!("/v1/invites/{code}")),
+        ("POST", format!("/v1/invites/{code}/accept")),
+    ] {
+        let (status, body) = server
+            .call(
+                method,
+                &uri,
+                Some(&assistant),
+                Some(json!({"listId": "L2", "name": "Mine"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
+    }
+
+    // Nothing moved.
+    assert!(server.admin.0.lock().expect("lock").is_empty());
+    let account = server.send("GET", "/v1/account", &mac, None).await;
+    assert_eq!(account["devices"].as_array().expect("devices").len(), 1);
+    assert_eq!(ids(&server.changes(&mac, "since=0").await), ["T1"]);
+    let spaces = server.send("GET", "/v1/spaces", &mac, None).await;
+    assert_eq!(
+        spaces["spaces"][0]["members"]
+            .as_array()
+            .expect("members")
+            .len(),
+        2
+    );
+
+    // The owner, signed in to an app, still can.
+    server.send("POST", "/v1/account/delete", &mac, None).await;
+    assert_eq!(*server.admin.0.lock().expect("lock"), vec![me]);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

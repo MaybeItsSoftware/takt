@@ -446,6 +446,11 @@ are GRDB's `"yyyy-MM-dd HH:mm:ss.SSS"` text in UTC, and booleans are `0`/`1`.
   Supabase user. The app asks the user to confirm first. Every device keeps
   its local copy.
 
+A connected assistant (a token carrying the `client_id` of an OAuth client,
+`docs/remote-mcp.md`) works as one more device: `GET /v1/account`, `POST
+/v1/devices`, `POST /v1/push` and `GET /v1/changes`. Everything else answers
+it `403`.
+
 ### Signing in on the Mac and iPhone
 
 `Sources/TaktSync` holds both apps' half. `SyncServer` names the
