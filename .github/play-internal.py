@@ -33,11 +33,18 @@ def main():
     if cmd == "next-code":
         floor, reserved = int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else ""
         ceiling = int(sys.argv[5]) if len(sys.argv) > 5 else 2100000001
+        stuck = []
         used = [b["versionCode"] for b in call("GET", f"{base}/{edit}/bundles").get("bundles", [])]
         used += [a["versionCode"] for a in call("GET", f"{base}/{edit}/apks").get("apks", [])]
         for t in call("GET", f"{base}/{edit}/tracks").get("tracks", []):
-            used += [int(c) for r in t.get("releases", []) for c in r.get("versionCodes", [])]
+            here = [int(c) for r in t.get("releases", []) for c in r.get("versionCodes", [])]
+            used += here
+            if t["track"] == TRACK:
+                stuck = [c for c in here if c >= ceiling]
         call("DELETE", f"{base}/{edit}")
+        if stuck:
+            sys.exit(f"::error::internal testing holds {stuck}, from the watch range. Play refuses any lower number "
+                     "there, so this build could not be released. Nothing built")
         # A watch app shares the package but may number its builds in a range of its own.
         top = max((c for c in used if c < ceiling), default=0)
         code = floor
