@@ -75,6 +75,10 @@ struct CalendarSettingsView: View {
           }
           .font(theme.type.body)
           if calendar.preferences.twoWayCalendarID != nil {
+            Toggle("Put timed tasks on the calendar", isOn: taskEventsBinding)
+              .toggleStyle(ThemedToggleStyle())
+              .font(theme.type.body)
+              .accessibilityIdentifier("calendar.taskEvents")
             Toggle("Turn new events into tasks", isOn: importBinding)
               .toggleStyle(ThemedToggleStyle())
               .font(theme.type.body)
@@ -82,8 +86,12 @@ struct CalendarSettingsView: View {
         } header: {
           header("Two-way")
         } footer: {
-          Text("Timed tasks become events in this calendar. Moving or renaming one there moves or renames the task.")
+          if calendar.preferences.twoWayCalendarID != nil {
+            Text(
+              "Moving or renaming a task's event moves or renames the task. Taking timed tasks off the calendar deletes the events Takt made for them."
+            )
             .font(theme.type.caption).foregroundStyle(theme.muted)
+          }
         }
         .settingsRows()
 
@@ -118,6 +126,12 @@ struct CalendarSettingsView: View {
     Binding(
       get: { calendar.preferences.twoWayCalendarID ?? "" },
       set: { id in calendar.update { $0.twoWayCalendarID = id.isEmpty ? nil : id } })
+  }
+
+  private var taskEventsBinding: Binding<Bool> {
+    Binding(
+      get: { calendar.putsTasksOnCalendar },
+      set: { calendar.setPutsTasksOnCalendar($0) })
   }
 
   private var importBinding: Binding<Bool> {

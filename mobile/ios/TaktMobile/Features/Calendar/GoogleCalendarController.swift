@@ -22,6 +22,8 @@ final class GoogleCalendarController {
   var errorMessage: String?
   private(set) var preferences = GoogleCalendarPreferences(
     twoWayCalendarID: nil, importEvents: false, agendaCalendarIDs: [])
+  /// Whether timed tasks go on the two-way calendar as events.
+  private(set) var putsTasksOnCalendar = false
   private(set) var calendars: [GoogleCalendarChoice] = []
   /// Today's events and timed tasks, interleaved by time.
   private(set) var agenda: [GoogleCalendarAgendaItem] = []
@@ -46,6 +48,7 @@ final class GoogleCalendarController {
     client = GoogleCalendarClient(store: model.store) { try await auth.accessToken() }
     isConnected = auth.isConnected
     if let stored = try? model.store.googleCalendarPreferences() { preferences = stored }
+    if let stored = try? model.store.googleCalendarTaskEvents() { putsTasksOnCalendar = stored }
   }
 
   /// Installed from `featureInstallers`.
@@ -94,6 +97,7 @@ final class GoogleCalendarController {
     isBusy = true
     defer { isBusy = false }
     preferences = (try? store.googleCalendarPreferences()) ?? preferences
+    putsTasksOnCalendar = (try? store.googleCalendarTaskEvents()) ?? putsTasksOnCalendar
     do {
       if let summary = try await client.runPass() {
         lastSyncedAt = .now
@@ -145,6 +149,16 @@ final class GoogleCalendarController {
     do {
       try store.setGoogleCalendarPreferences(next)
       preferences = next
+      Task { await refresh() }
+    } catch {
+      report(error)
+    }
+  }
+
+  func setPutsTasksOnCalendar(_ on: Bool) {
+    do {
+      try store.setGoogleCalendarTaskEvents(on)
+      putsTasksOnCalendar = on
       Task { await refresh() }
     } catch {
       report(error)

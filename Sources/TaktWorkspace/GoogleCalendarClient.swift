@@ -4,7 +4,7 @@ import TaktRustCore
 /// The account's calendar choices (docs/google-calendar.md), kept in the
 /// workspace's synced preferences so every device agrees on them.
 public struct GoogleCalendarPreferences: Sendable, Equatable {
-  /// The calendar timed tasks are kept in step with; nil is two-way off.
+  /// The calendar Takt keeps in step with; nil is two-way off.
   public var twoWayCalendarID: String?
   /// Whether events created in Google on that calendar become tasks.
   public var importEvents: Bool
@@ -259,6 +259,18 @@ extension WorkspaceStore {
       calendarId: preferences.twoWayCalendarID, importEvents: preferences.importEvents,
       agendaCalendarIds: preferences.agendaCalendarIDs)
     try Self.mappingCoreErrors { try core.setGoogleCalendarSettings(settings: settings, nowMs: now.ms) }
+  }
+
+  /// Whether timed tasks go on the two-way calendar as events; off until
+  /// someone turns it on. Apart from the other choices, which are written
+  /// whole: changing one of those must not put this back.
+  public func googleCalendarTaskEvents() throws -> Bool {
+    try Self.mappingCoreErrors { try core.googleCalendarTaskEvents() }
+  }
+
+  /// Off, the next pass deletes the events Takt made for tasks.
+  public func setGoogleCalendarTaskEvents(_ on: Bool, now: Date = Date()) throws {
+    try Self.mappingCoreErrors { try core.setGoogleCalendarTaskEvents(on: on, nowMs: now.ms) }
   }
 
   /// The day's schedule from `events` and the workspace's timed tasks.

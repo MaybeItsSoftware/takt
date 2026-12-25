@@ -1213,9 +1213,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_google_calendar_settings(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_sync_token(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_redo_step(
     ): Int
@@ -1791,9 +1795,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_google_calendar_settings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_takt_core_fn_method_coreworkspace_google_calendar_task_events(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_set_google_calendar_settings(`ptr`: Long,`settings`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_google_calendar_sync_token(`ptr`: Long,`calendarId`: RustBuffer.ByValue,`syncToken`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_takt_core_fn_method_coreworkspace_set_google_calendar_task_events(`ptr`: Long,`on`: Byte,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_redo_step(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -3617,10 +3625,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_google_calendar_settings() and 0xFFFF) != 31668) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() and 0xFFFF) != 17534) {
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() and 0xFFFF) != 34748) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() and 0xFFFF) != 57859) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_sync_token() and 0xFFFF) != 27648) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() and 0xFFFF) != 62421) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_redo_step() and 0xFFFF) != 44009) {
@@ -5461,8 +5475,17 @@ public interface CoreWorkspaceInterface {
     fun `googleCalendarSettings`(): GoogleCalendarSettings
     
     /**
+     * Whether timed tasks go on the two-way calendar as events (off by
+     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
+     * a device changing another choice must not put this one back.
+     */
+    fun `googleCalendarTaskEvents`(): kotlin.Boolean
+    
+    /**
      * Stores the account's calendar choices. Choosing another two-way
      * calendar forgets the links to the old one's events, which stay there.
+     * Switching two-way sync off keeps them, so switching it on again finds
+     * each event it left.
      */
     fun `setGoogleCalendarSettings`(`settings`: GoogleCalendarSettings, `nowMs`: kotlin.Long)
     
@@ -5470,6 +5493,12 @@ public interface CoreWorkspaceInterface {
      * Where a calendar's feed carries on from; None starts it again.
      */
     fun `setGoogleCalendarSyncToken`(`calendarId`: kotlin.String, `syncToken`: kotlin.String?, `nowMs`: kotlin.Long)
+    
+    /**
+     * Turns task events on or off. Off, the next pass deletes the events
+     * Takt made for tasks; on, it makes them again.
+     */
+    fun `setGoogleCalendarTaskEvents`(`on`: kotlin.Boolean, `nowMs`: kotlin.Long)
     
     /**
      * Puts back one step taken back; see [`redo_step`].
@@ -7402,8 +7431,29 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
+     * Whether timed tasks go on the two-way calendar as events (off by
+     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
+     * a device changing another choice must not put this one back.
+     */
+    @Throws(CoreException::class)override fun `googleCalendarTaskEvents`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_google_calendar_task_events(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Stores the account's calendar choices. Choosing another two-way
      * calendar forgets the links to the old one's events, which stay there.
+     * Switching two-way sync off keeps them, so switching it on again finds
+     * each event it left.
      */
     @Throws(CoreException::class)override fun `setGoogleCalendarSettings`(`settings`: GoogleCalendarSettings, `nowMs`: kotlin.Long)
         = 
@@ -7432,6 +7482,25 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
         
         FfiConverterString.lower(`calendarId`),
         FfiConverterOptionalString.lower(`syncToken`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Turns task events on or off. Off, the next pass deletes the events
+     * Takt made for tasks; on, it makes them again.
+     */
+    @Throws(CoreException::class)override fun `setGoogleCalendarTaskEvents`(`on`: kotlin.Boolean, `nowMs`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_set_google_calendar_task_events(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),
         FfiConverterLong.lower(`nowMs`),_status)
 }
     }
@@ -18230,6 +18299,12 @@ data class GoogleCalendarEvent (
     var `taskId`: kotlin.String?
     , 
     var `htmlLink`: kotlin.String?
+    , 
+    /**
+     * A repeating event, or one changed occurrence of one. One task cannot
+     * stand for a series, so two-way sync leaves these alone.
+     */
+    var `repeats`: kotlin.Boolean = false 
     
 ){
     
@@ -18257,6 +18332,7 @@ public object FfiConverterTypeGoogleCalendarEvent: FfiConverterRustBuffer<Google
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -18271,7 +18347,8 @@ public object FfiConverterTypeGoogleCalendarEvent: FfiConverterRustBuffer<Google
             FfiConverterOptionalString.allocationSize(value.`endDate`) +
             FfiConverterOptionalLong.allocationSize(value.`updatedMs`) +
             FfiConverterOptionalString.allocationSize(value.`taskId`) +
-            FfiConverterOptionalString.allocationSize(value.`htmlLink`)
+            FfiConverterOptionalString.allocationSize(value.`htmlLink`) +
+            FfiConverterBoolean.allocationSize(value.`repeats`)
     )
 
     override fun write(value: GoogleCalendarEvent, buf: ByteBuffer) {
@@ -18286,6 +18363,7 @@ public object FfiConverterTypeGoogleCalendarEvent: FfiConverterRustBuffer<Google
             FfiConverterOptionalLong.write(value.`updatedMs`, buf)
             FfiConverterOptionalString.write(value.`taskId`, buf)
             FfiConverterOptionalString.write(value.`htmlLink`, buf)
+            FfiConverterBoolean.write(value.`repeats`, buf)
     }
 }
 
