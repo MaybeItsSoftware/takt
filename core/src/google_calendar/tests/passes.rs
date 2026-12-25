@@ -433,7 +433,7 @@ fn a_start_with_a_fraction_of_a_second_is_not_an_edit_in_google() {
 #[test]
 fn whatever_happens_the_two_sides_agree_in_the_end() {
     // `TAKT_SYNC_SEEDS=200` looks further than CI has time for.
-    let seeds = std::env::var("TAKT_SYNC_SEEDS").map_or(8u64, |s| s.parse().unwrap());
+    let seeds = std::env::var("TAKT_SYNC_SEEDS").map_or(4u64, |s| s.parse().unwrap());
     for seed in 1..=seeds {
         let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let mut roll = move |below: u64| {

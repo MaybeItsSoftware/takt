@@ -56,6 +56,11 @@ class GoogleCalendarController(private val container: AppContainer) {
         container.withSession { GoogleCalendarRepository(it.repository).observeSettings() }
             .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** Whether timed tasks go on the two-way calendar as events, for the whole account. */
+    val taskEvents: StateFlow<Boolean> =
+        container.withSession { GoogleCalendarRepository(it.repository).observeTaskEvents() }
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
     private val _calendars = MutableStateFlow<List<GoogleCalendarInfo>>(emptyList())
     val calendars: StateFlow<List<GoogleCalendarInfo>> = _calendars.asStateFlow()
 
@@ -189,6 +194,11 @@ class GoogleCalendarController(private val container: AppContainer) {
             val repository = repository()
             repository.setSettings(change(repository.settings()))
         }
+        refresh()
+    }
+
+    suspend fun setTaskEvents(on: Boolean) {
+        attempt { repository().setTaskEvents(on) }
         refresh()
     }
 

@@ -1127,8 +1127,17 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func googleCalendarSettings() throws  -> GoogleCalendarSettings
     
     /**
+     * Whether timed tasks go on the two-way calendar as events (off by
+     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
+     * a device changing another choice must not put this one back.
+     */
+    func googleCalendarTaskEvents() throws  -> Bool
+    
+    /**
      * Stores the account's calendar choices. Choosing another two-way
      * calendar forgets the links to the old one's events, which stay there.
+     * Switching two-way sync off keeps them, so switching it on again finds
+     * each event it left.
      */
     func setGoogleCalendarSettings(settings: GoogleCalendarSettings, nowMs: Int64) throws 
     
@@ -1136,6 +1145,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
      * Where a calendar's feed carries on from; None starts it again.
      */
     func setGoogleCalendarSyncToken(calendarId: String, syncToken: String?, nowMs: Int64) throws 
+    
+    /**
+     * Turns task events on or off. Off, the next pass deletes the events
+     * Takt made for tasks; on, it makes them again.
+     */
+    func setGoogleCalendarTaskEvents(on: Bool, nowMs: Int64) throws 
     
     /**
      * Puts back one step taken back; see [`redo_step`].
@@ -1469,6 +1484,12 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
      * "Assign Task" step.
      */
     func assignTask(taskId: String, assigneeAccountId: String?, nowMs: Int64) throws 
+    
+    /**
+     * Every automation in `workspace_id` as JSON, with when each next fires
+     * and what it has done, for a list.
+     */
+    func automationsJson(workspaceId: String, nowMs: Int64, zone: String) throws  -> String
     
     /**
      * Pairs the store with a sync server.
@@ -1902,6 +1923,13 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
      * Resets a running block's clock after the system clock jumped.
      */
     func rebaseFocusClock(id: String, elapsedSeconds: Int64, nowMs: Int64) throws 
+    
+    /**
+     * Fires every automation whose time has come, each as its own undo
+     * step, and turns off any that can no longer run; returns whether
+     * anything changed. A read when nothing is due (`automations.rs`).
+     */
+    func reconcileAutomations(nowMs: Int64, zone: String) throws  -> Bool
     
     /**
      * Applies every placed habit's options for `now`, outside the undo
@@ -2867,8 +2895,24 @@ open func googleCalendarSettings()throws  -> GoogleCalendarSettings  {
 }
     
     /**
+     * Whether timed tasks go on the two-way calendar as events (off by
+     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
+     * a device changing another choice must not put this one back.
+     */
+open func googleCalendarTaskEvents()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_google_calendar_task_events(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Stores the account's calendar choices. Choosing another two-way
      * calendar forgets the links to the old one's events, which stay there.
+     * Switching two-way sync off keeps them, so switching it on again finds
+     * each event it left.
      */
 open func setGoogleCalendarSettings(settings: GoogleCalendarSettings, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -2889,6 +2933,20 @@ open func setGoogleCalendarSyncToken(calendarId: String, syncToken: String?, now
             self.uniffiCloneHandle(),
         FfiConverterString.lower(calendarId),
         FfiConverterOptionString.lower(syncToken),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Turns task events on or off. Off, the next pass deletes the events
+     * Takt made for tasks; on, it makes them again.
+     */
+open func setGoogleCalendarTaskEvents(on: Bool, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_set_google_calendar_task_events(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(on),
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 }
@@ -3759,6 +3817,22 @@ open func assignTask(taskId: String, assigneeAccountId: String?, nowMs: Int64)th
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Every automation in `workspace_id` as JSON, with when each next fires
+     * and what it has done, for a list.
+     */
+open func automationsJson(workspaceId: String, nowMs: Int64, zone: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_automations_json(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(workspaceId),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(zone),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -4921,6 +4995,22 @@ open func rebaseFocusClock(id: String, elapsedSeconds: Int64, nowMs: Int64)throw
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Fires every automation whose time has come, each as its own undo
+     * step, and turns off any that can no longer run; returns whether
+     * anything changed. A read when nothing is due (`automations.rs`).
+     */
+open func reconcileAutomations(nowMs: Int64, zone: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_reconcile_automations(
+            self.uniffiCloneHandle(),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(zone),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -14140,6 +14230,11 @@ public struct GoogleCalendarEvent: Equatable, Hashable {
      */
     public var taskId: String?
     public var htmlLink: String?
+    /**
+     * A repeating event, or one changed occurrence of one. One task cannot
+     * stand for a series, so two-way sync leaves these alone.
+     */
+    public var repeats: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -14155,7 +14250,11 @@ public struct GoogleCalendarEvent: Equatable, Hashable {
          */startDate: String?, endDate: String?, updatedMs: Int64?, 
         /**
          * `extendedProperties.private.taktTaskId`.
-         */taskId: String?, htmlLink: String?) {
+         */taskId: String?, htmlLink: String?, 
+        /**
+         * A repeating event, or one changed occurrence of one. One task cannot
+         * stand for a series, so two-way sync leaves these alone.
+         */repeats: Bool = false) {
         self.id = id
         self.calendarId = calendarId
         self.status = status
@@ -14167,6 +14266,7 @@ public struct GoogleCalendarEvent: Equatable, Hashable {
         self.updatedMs = updatedMs
         self.taskId = taskId
         self.htmlLink = htmlLink
+        self.repeats = repeats
     }
 
     
@@ -14195,7 +14295,8 @@ public struct FfiConverterTypeGoogleCalendarEvent: FfiConverterRustBuffer {
                 endDate: FfiConverterOptionString.read(from: &buf), 
                 updatedMs: FfiConverterOptionInt64.read(from: &buf), 
                 taskId: FfiConverterOptionString.read(from: &buf), 
-                htmlLink: FfiConverterOptionString.read(from: &buf)
+                htmlLink: FfiConverterOptionString.read(from: &buf), 
+                repeats: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -14211,6 +14312,7 @@ public struct FfiConverterTypeGoogleCalendarEvent: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.updatedMs, into: &buf)
         FfiConverterOptionString.write(value.taskId, into: &buf)
         FfiConverterOptionString.write(value.htmlLink, into: &buf)
+        FfiConverterBool.write(value.repeats, into: &buf)
     }
 }
 
@@ -23277,6 +23379,10 @@ enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case DependencyCycle
     case MissingFilterList(id: String
     )
+    case MissingAutomation(id: String
+    )
+    case InvalidAutomation(detail: String
+    )
     case InvalidFilter(detail: String
     )
     case File(detail: String
@@ -23386,29 +23492,35 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
         case 25: return .MissingFilterList(
             id: try FfiConverterString.read(from: &buf)
             )
-        case 26: return .InvalidFilter(
+        case 26: return .MissingAutomation(
+            id: try FfiConverterString.read(from: &buf)
+            )
+        case 27: return .InvalidAutomation(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 27: return .File(
+        case 28: return .InvalidFilter(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 28: return .ColumnRefused(
+        case 29: return .File(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 29: return .InvalidRecurrence(
+        case 30: return .ColumnRefused(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 31: return .InvalidRecurrence(
             rule: try FfiConverterString.read(from: &buf)
             )
-        case 30: return .Checkvist(
+        case 32: return .Checkvist(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 31: return .InvalidEstimate
-        case 32: return .InvalidFollowUpRepeat(
+        case 33: return .InvalidEstimate
+        case 34: return .InvalidFollowUpRepeat(
             days: try FfiConverterUInt32.read(from: &buf)
             )
-        case 33: return .GoogleCalendar(
+        case 35: return .GoogleCalendar(
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 34: return .InvalidMetric(
+        case 36: return .InvalidMetric(
             detail: try FfiConverterString.read(from: &buf)
             )
 
@@ -23532,47 +23644,57 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             FfiConverterString.write(id, into: &buf)
             
         
-        case let .InvalidFilter(detail):
+        case let .MissingAutomation(id):
             writeInt(&buf, Int32(26))
-            FfiConverterString.write(detail, into: &buf)
+            FfiConverterString.write(id, into: &buf)
             
         
-        case let .File(detail):
+        case let .InvalidAutomation(detail):
             writeInt(&buf, Int32(27))
             FfiConverterString.write(detail, into: &buf)
             
         
-        case let .ColumnRefused(detail):
+        case let .InvalidFilter(detail):
             writeInt(&buf, Int32(28))
             FfiConverterString.write(detail, into: &buf)
             
         
-        case let .InvalidRecurrence(rule):
+        case let .File(detail):
             writeInt(&buf, Int32(29))
-            FfiConverterString.write(rule, into: &buf)
+            FfiConverterString.write(detail, into: &buf)
             
         
-        case let .Checkvist(detail):
+        case let .ColumnRefused(detail):
             writeInt(&buf, Int32(30))
             FfiConverterString.write(detail, into: &buf)
             
         
-        case .InvalidEstimate:
+        case let .InvalidRecurrence(rule):
             writeInt(&buf, Int32(31))
+            FfiConverterString.write(rule, into: &buf)
+            
+        
+        case let .Checkvist(detail):
+            writeInt(&buf, Int32(32))
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case .InvalidEstimate:
+            writeInt(&buf, Int32(33))
         
         
         case let .InvalidFollowUpRepeat(days):
-            writeInt(&buf, Int32(32))
+            writeInt(&buf, Int32(34))
             FfiConverterUInt32.write(days, into: &buf)
             
         
         case let .GoogleCalendar(detail):
-            writeInt(&buf, Int32(33))
+            writeInt(&buf, Int32(35))
             FfiConverterString.write(detail, into: &buf)
             
         
         case let .InvalidMetric(detail):
-            writeInt(&buf, Int32(34))
+            writeInt(&buf, Int32(36))
             FfiConverterString.write(detail, into: &buf)
             
         }
@@ -35157,10 +35279,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_google_calendar_settings() != 31668) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() != 17534) {
+    if (uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() != 34748) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() != 57859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_sync_token() != 27648) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() != 62421) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_redo_step() != 44009) {
@@ -35350,6 +35478,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_assign_task() != 7755) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_automations_json() != 16436) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_begin_sync() != 42313) {
@@ -35590,6 +35721,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_rebase_focus_clock() != 28872) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_reconcile_automations() != 5815) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_reconcile_habits() != 20214) {

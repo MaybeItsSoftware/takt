@@ -1286,6 +1286,28 @@ impl CoreWorkspace {
         Ok(())
     }
 
+    /// Whether timed tasks go on the two-way calendar as events (off by
+    /// default). Kept out of [`GoogleCalendarSettings`], which is written whole:
+    /// a device changing another choice must not put this one back.
+    pub fn google_calendar_task_events(&self) -> Result<bool, CoreError> {
+        Ok(preference(&self.lock(), PREF_TASK_EVENTS)?.as_deref() == Some("true"))
+    }
+
+    /// Turns task events on or off. Off, the next pass deletes the events
+    /// Takt made for tasks; on, it makes them again.
+    pub fn set_google_calendar_task_events(&self, on: bool, now_ms: i64) -> Result<(), CoreError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::setup::set_preference(
+            &transaction,
+            PREF_TASK_EVENTS,
+            Some(if on { "true" } else { "false" }),
+            now_ms,
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Starts a pass: None when two-way sync is off or another device holds
     /// the lease, otherwise the calendar and where its feed was left.
     pub fn google_calendar_begin_pass(
@@ -1709,27 +1731,6 @@ impl CoreWorkspace {
 }
 
 impl CoreWorkspace {
-    /// Whether timed tasks go on the two-way calendar as events (off by
-    /// default). Rust only, like the switch's only home, the Mac.
-    pub fn google_calendar_task_events(&self) -> Result<bool, CoreError> {
-        Ok(preference(&self.lock(), PREF_TASK_EVENTS)?.as_deref() == Some("true"))
-    }
-
-    /// Turns task events on or off. Off, the next pass deletes the events
-    /// Takt made for tasks; on, it makes them again.
-    pub fn set_google_calendar_task_events(&self, on: bool, now_ms: i64) -> Result<(), CoreError> {
-        let mut connection = self.lock();
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        crate::setup::set_preference(
-            &transaction,
-            PREF_TASK_EVENTS,
-            Some(if on { "true" } else { "false" }),
-            now_ms,
-        )?;
-        transaction.commit()?;
-        Ok(())
-    }
-
     /// The tasks that have an event on the two-way calendar now (linked,
     /// not detached). The Mac's Google Tasks mirror leaves them out, so a
     /// timed task shows once in Google Calendar, as its event, rather than

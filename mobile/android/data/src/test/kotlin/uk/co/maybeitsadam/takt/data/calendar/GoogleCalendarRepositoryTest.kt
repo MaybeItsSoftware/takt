@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import uk.co.maybeitsadam.takt.data.TestWorkspace
-import uk.co.maybeitsadam.takt.data.workspace.setPreference
 import uniffi.takt_core.GoogleCalendarAgendaKind
 import uniffi.takt_core.GoogleCalendarHttpRequest
 import uniffi.takt_core.GoogleCalendarSettings
@@ -39,9 +38,9 @@ class GoogleCalendarRepositoryTest {
 
     /** Two-way on, with timed tasks put on it as events (off by default). */
     private suspend fun TestWorkspace.enable(agenda: List<String> = emptyList()) {
-        GoogleCalendarRepository(repository, FakeGoogle { error("no requests") }) { clock.instant() }
-            .setSettings(GoogleCalendarSettings(calendar, false, agenda))
-        repository.setPreference("googleCalendar.taskEvents", "true")
+        val google = calendar(FakeGoogle { error("no requests") })
+        google.setSettings(GoogleCalendarSettings(calendar, false, agenda))
+        google.setTaskEvents(true)
     }
 
     @Test
@@ -51,6 +50,40 @@ class GoogleCalendarRepositoryTest {
             val google = FakeGoogle { error("nothing should be sent") }
             assertEquals(GoogleCalendarPassOutcome.Idle, w.calendar(google).pass("token"))
             assertTrue(google.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun timedTasksStayOffTheCalendarUntilTheSwitchIsOn(): Unit = runBlocking {
+        TestWorkspace().use { w ->
+            val task = w.timedTask("Write report")
+            val event = googleCalendarEventId(task)
+            val google = FakeGoogle { request ->
+                when (request.method) {
+                    "GET" -> GoogleCalendarAnswer(200, """{"items":[],"nextSyncToken":"s"}""")
+                    "DELETE" -> GoogleCalendarAnswer(204, "")
+                    else -> GoogleCalendarAnswer(200, """{"id":"$event","updated":"2026-10-02T09:00:01Z"}""")
+                }
+            }
+            val calendars = w.calendar(google)
+            calendars.setSettings(GoogleCalendarSettings(calendar, false, emptyList()))
+            assertEquals(false, calendars.observeTaskEvents().first())
+            calendars.pass("token")
+            assertEquals(listOf("GET"), google.sent.map { it.method })
+
+            calendars.setTaskEvents(true)
+            // Another choice saved from a page opened earlier leaves the switch alone.
+            calendars.setSettings(GoogleCalendarSettings(calendar, false, listOf(calendar)))
+            assertEquals(true, calendars.observeTaskEvents().first())
+            google.sent.clear()
+            calendars.pass("token")
+            assertEquals(listOf("GET", "POST"), google.sent.map { it.method })
+
+            calendars.setTaskEvents(false)
+            google.sent.clear()
+            calendars.pass("token")
+            assertEquals(listOf("GET", "DELETE"), google.sent.map { it.method })
+            assertTrue(google.sent.last().url.endsWith(event))
         }
     }
 
