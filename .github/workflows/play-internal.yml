@@ -4,6 +4,8 @@ name: Play internal testing
 # Runs only when a tag named internal/<anything> is pushed: `ship-android` does that.
 # The Google account it uses can release to testing tracks only, never to production,
 # and has no key file (Workload Identity Federation).
+# Phone app only. The watch app numbers its builds from 1000000000 up (wear/build.gradle.kts);
+# those are ignored, or the phone would jump into that range and never update normally again.
 on:
   push:
     tags: ["internal/*"]
@@ -30,7 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0 # the versionCode is the commit count
+          fetch-depth: 0 # the versionCode is main's commit count
 
       - name: Google sign-in (read version codes)
         id: pick
@@ -47,8 +49,8 @@ jobs:
         env:
           PLAY_TOKEN: ${{ steps.pick.outputs.access_token }}
         run: |
-          FLOOR=$(git rev-list --count HEAD)
-          CODE=$(python3 .github/play-internal.py next-code "$PACKAGE" "$FLOOR" )
+          FLOOR=$(git rev-list --count "$(git merge-base HEAD origin/main)")
+          CODE=$(python3 .github/play-internal.py next-code "$PACKAGE" "$FLOOR" "" 1000000000)
           echo "CODE=$CODE" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4

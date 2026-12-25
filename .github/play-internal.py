@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Google Play, INTERNAL TESTING track only. Standard library only.
 
-  play-internal.py next-code <package> <floor> [reserved last digits, e.g. 01]
+  play-internal.py next-code <package> <floor> [reserved last digits, e.g. 01] [ignore codes from here up]
   play-internal.py upload <package> <bundle.aab> <expected versionCode>
 
 PLAY_TOKEN is a short-lived access token from Workload Identity Federation; there is no key file.
@@ -32,17 +32,21 @@ def main():
     edit = call("POST", base, {})["id"]
     if cmd == "next-code":
         floor, reserved = int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else ""
+        ceiling = int(sys.argv[5]) if len(sys.argv) > 5 else 2100000001
         used = [b["versionCode"] for b in call("GET", f"{base}/{edit}/bundles").get("bundles", [])]
         used += [a["versionCode"] for a in call("GET", f"{base}/{edit}/apks").get("apks", [])]
         for t in call("GET", f"{base}/{edit}/tracks").get("tracks", []):
             used += [int(c) for r in t.get("releases", []) for c in r.get("versionCodes", [])]
         call("DELETE", f"{base}/{edit}")
-        top = max(used, default=0)
+        # A watch app shares the package but may number its builds in a range of its own.
+        top = max((c for c in used if c < ceiling), default=0)
         code = floor
         if floor <= top:
             code = top + 1
             while str(code)[-1] in reserved:
                 code += 1
+        if code > 2 * floor + 1000:
+            sys.exit(f"::error::Play's highest versionCode {top} is far above this app's own {floor}: another range? Nothing built")
         print(f"highest on Play {top}, this build {code}", file=sys.stderr)
         print(code)
     elif cmd == "upload":
