@@ -118,7 +118,7 @@ class GoogleCalendarRepositoryTest {
         TestWorkspace().use { w ->
             w.repository.bootstrapIfNeeded()
             w.enable()
-            w.repository.database.core.setGoogleCalendarSyncToken(calendar, "old", 0)
+            w.repository.database.core.setGoogleCalendarSyncToken(calendar, "old", w.clock.instant().toEpochMilli())
             val google = FakeGoogle { request ->
                 if (request.url.contains("syncToken=old")) {
                     GoogleCalendarAnswer(410, """{"error":{"message":"Sync token is no longer valid"}}""")
