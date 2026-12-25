@@ -1,0 +1,130 @@
+name: Play internal testing
+
+# Builds, signs and uploads this app to Google Play's INTERNAL TESTING track. Nothing else.
+# Runs only when a tag named internal/<anything> is pushed: `ship-android` does that.
+# The Google account it uses can release to testing tracks only, never to production,
+# and has no key file (Workload Identity Federation).
+on:
+  push:
+    tags: ["internal/*"]
+
+concurrency:
+  group: play-internal
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  internal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Only tags named internal/* may use this environment (repository settings).
+    environment: play-internal
+    env:
+      PACKAGE: uk.co.maybeitssoftware.takt
+      AAB: build/play/internal.aab
+      VERSION_NAME: "0.4.1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the versionCode is the commit count
+
+      - name: Google sign-in (read version codes)
+        id: pick
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/449660099774/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: play-internal-uploader@maybeitssoftware-admin.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Pick a versionCode above everything on Play
+        env:
+          PLAY_TOKEN: ${{ steps.pick.outputs.access_token }}
+        run: |
+          FLOOR=$(git rev-list --count HEAD)
+          CODE=$(python3 .github/play-internal.py next-code "$PACKAGE" "$FLOOR" )
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Install the NDK
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2
+        with:
+          tool: cargo-ndk
+
+      - name: Write signing config
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for v in ANDROID_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
+          done
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > mobile/android/keystore.properties
+
+      - name: Test and build
+        env:
+          TAKT_REVENUECAT_ANDROID_KEY: ${{ secrets.TAKT_REVENUECAT_ANDROID_KEY }}
+          TAKT_GOOGLE_WEB_CLIENT_ID: ${{ secrets.TAKT_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          # Without these the app could not sell Takt Sync or sign in with Google.
+          for v in TAKT_REVENUECAT_ANDROID_KEY TAKT_GOOGLE_WEB_CLIENT_ID; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is not set"; exit 1; }
+          done
+          # A tag like internal/v0.4.2-20261225-2200 names the version; otherwise the default above.
+          if [[ "$GITHUB_REF_NAME" =~ ^internal/v([0-9]+\.[0-9]+(\.[0-9]+)?)- ]]; then VERSION_NAME=${BASH_REMATCH[1]}; fi
+          TAKT_VERSION_CODE=$CODE ./scripts/build_play_bundle.sh "$VERSION_NAME"
+          mv "build/play/takt-$VERSION_NAME-$CODE.aab" "$AAB"
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f mobile/android/keystore.properties "$RUNNER_TEMP/upload.jks"
+
+      - name: Check it is signed with this app's upload key
+        run: |
+          jarsigner -verify "$AAB" | grep -q 'jar verified'
+          keytool -printcert -jarfile "$AAB" | grep -qF '3B:CF:B3:85:9F:65:F1:71:5D:1D:2A:4A:B7:AE:DD:00:46:29:CD:88:9C:5F:22:83:14:D6:37:46:D7:7F:AD:56' || { echo "::error::not signed with the upload key"; exit 1; }
+
+      - name: Google sign-in (upload)
+        id: push
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/449660099774/locations/global/workloadIdentityPools/github-actions/providers/github
+          service_account: play-internal-uploader@maybeitssoftware-admin.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Upload to internal testing
+        env:
+          PLAY_TOKEN: ${{ steps.push.outputs.access_token }}
+        run: python3 .github/play-internal.py upload "$PACKAGE" "$AAB" "$CODE"
