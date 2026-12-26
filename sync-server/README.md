@@ -30,9 +30,13 @@ see [`docs/self-hosting.md`](../docs/self-hosting.md).
 | --- | --- |
 | `DATABASE_URL` | Required. On Supabase, the **session** pooler (port 5432): `LISTEN` needs a session, which the transaction pooler (6543) doesn't keep. The server keeps its tables in a `sync` schema, which the Data API doesn't expose. |
 | `PORT` | Default 8080. |
-| `SUPABASE_URL` | Required. The project the apps sign in with, `https://<ref>.supabase.co`. Tokens are checked against its published keys (`/auth/v1/.well-known/jwks.json`). |
-| `SUPABASE_JWT_SECRET` | Only for a project still signing with the legacy shared secret (HS256). |
-| `SUPABASE_SECRET_KEY` | The project's secret API key, used only to delete the Supabase user when an account is deleted. Without it deleting answers 503. |
+| `AUTH_URLS` | Required (unless `SUPABASE_URL` is set). Comma-separated auth server base URLs (e.g. `https://auth.example.com,https://<ref>.supabase.co`). Incoming tokens are routed by unverified `iss` (`<base>/auth/v1`); unknown issuers get `401` without fetching any keys. |
+| `SUPABASE_URL` | Legacy single-issuer fallback for `AUTH_URLS`. |
+| `AUTH_JWT_SECRET` | Optional. Shared HS256 secret for auth servers signing with HS256 (falls back to `SUPABASE_JWT_SECRET`). |
+| `SUPABASE_JWT_SECRET` | Legacy fallback for `AUTH_JWT_SECRET`. |
+| `AUTH_ADMIN_URL` | Optional. Base URL for account deletion (`DELETE <base>/auth/v1/admin/users/:id`). Defaults to the first URL in `AUTH_URLS` (or `SUPABASE_URL` for `SUPABASE_SECRET_KEY`). |
+| `AUTH_ADMIN_JWT_SECRET` | Optional. Standalone GoTrue JWT secret; mints a 60-second HS256 `service_role` JWT per delete call. Takes precedence over `SUPABASE_SECRET_KEY`. |
+| `SUPABASE_SECRET_KEY` | Optional. Hosted Supabase secret API key, used only to delete the user when `AUTH_ADMIN_JWT_SECRET` is unset. Without either secret, deleting answers 503. |
 | `RUST_LOG` | Log filter, default `info`. Logs are JSON lines. |
 | `REQUIRE_SUBSCRIPTION` | Off unless set to `true`. Leave it off when you host your own: every feature is free. Takt's hosted server turns it on, and then pushing, pulling and the shared-list calls answer `402` to an account without Takt Sync. |
 | `COMP_ACCOUNTS` | Optional, with `REQUIRE_SUBSCRIPTION`. Comma-separated account ids that sync free. |

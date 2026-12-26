@@ -22,11 +22,12 @@ val keystoreProperties = Properties().apply {
 val prioritySyncServer = (findProperty("prioritySyncServer") as String?)?.trim()?.takeIf { it.isNotEmpty() }
     ?: "https://api.takt.maybeitssoftware.co.uk"
 
-// Accounts are Supabase Auth users (docs/sync.md). The publishable key is made
-// to ship in apps. Each can be pointed elsewhere with a gradle property.
+// Accounts live on Takt's self-hosted GoTrue auth server (docs/sync.md).
+// Standalone GoTrue ignores the apikey header, so a non-empty public
+// placeholder is sent. Each can be pointed elsewhere with a gradle property.
 fun stringProperty(name: String): String? = (findProperty(name) as String?)?.trim()?.takeIf { it.isNotEmpty() }
-val prioritySupabaseUrl = stringProperty("prioritySupabaseUrl") ?: "https://rsckzmldfpfjdrvulwke.supabase.co"
-val prioritySupabaseKey = stringProperty("prioritySupabaseKey") ?: "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U"
+val prioritySupabaseUrl = stringProperty("prioritySupabaseUrl") ?: "https://auth.takt.maybeitssoftware.co.uk"
+val prioritySupabaseKey = stringProperty("prioritySupabaseKey") ?: "takt-public"
 
 // `local.properties` beside settings.gradle.kts is gitignored, so a machine's
 // own values (the SDK path, a Google client id) can live there.

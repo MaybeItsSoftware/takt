@@ -99,9 +99,9 @@ Supabase project's OAuth 2.1 server (beta):
   path*, relative to its Site URL: `/oauth/consent/` on
   `https://takt.maybeitssoftware.co.uk`, served by GitHub Pages from
   `site/oauth/consent/index.html`. The page signs the user in if needed
-  (Google, Apple, or email and password, as the apps do). A Google or Apple
-  round trip comes back to the page's bare address, so that one URL must be
-  in the project's redirect list. The page then shows which assistant is
+  (Google, or email and password; `auth.takt` has no Apple sign-in set up).
+  A Google round trip comes back to the page's bare address, so that one URL
+  must be in the project's redirect list. The page then shows which assistant is
   asking, and calls supabase-js's `auth.oauth.approveAuthorization` or
   `denyAuthorization`, which send the browser back to the assistant.
 - **Tokens** last an hour and are refreshed by the client. Supabase's OAuth

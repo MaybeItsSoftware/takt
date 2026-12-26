@@ -30,15 +30,17 @@ use std::time::{Duration, Instant};
 use takt_core::sync::wire::{self, SyncAccountBody, SyncPull};
 use takt_core::workspace::CoreWorkspace;
 
-/// The hosted server, and the Supabase project whose accounts it trusts.
-/// The publishable key is meant to ship in apps.
+/// The hosted server, and the self-hosted GoTrue auth server whose accounts
+/// it trusts. Standalone GoTrue ignores the `apikey` header, so a non-empty
+/// public placeholder is sent.
 pub const HOSTED_SERVER: &str = "https://api.takt.maybeitssoftware.co.uk";
 const LEGACY_SERVERS: [&str; 2] = [
     "https://takt-sync.up.railway.app",
     "https://priority-sync.up.railway.app",
 ];
-const SUPABASE_URL: &str = "https://rsckzmldfpfjdrvulwke.supabase.co";
-const SUPABASE_KEY: &str = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U";
+const SUPABASE_URL: &str = "https://auth.takt.maybeitssoftware.co.uk";
+const SUPABASE_KEY: &str = "takt-public";
+const LEGACY_AUTH_HOST: &str = "rsckzmldfpfjdrvulwke.supabase.co";
 
 const DEVICE_HEADER: &str = "X-Priority-Device";
 const PUSH_BATCH: u32 = 100;
@@ -217,8 +219,24 @@ fn device_name() -> String {
 impl Sync {
     /// Reads the keychain and, when signed in, starts syncing.
     pub fn new(core: Arc<CoreWorkspace>) -> Self {
-        let credentials: Option<Credentials> = keychain::load("credentials");
-        let session: Option<Session> = keychain::load("session");
+        let mut credentials: Option<Credentials> = keychain::load("credentials");
+        let mut session: Option<Session> = keychain::load("session");
+        // A saved session from the retired hosted Supabase project cannot
+        // refresh against the new auth server. Drop it now so the app lands
+        // cleanly on "Signed out: sign in again" with the email prefilled.
+        if session
+            .as_ref()
+            .is_some_and(|s| s.is_from_host(LEGACY_AUTH_HOST))
+        {
+            session = None;
+            keychain::clear("session");
+            if let Some(creds) = credentials.as_mut()
+                && !creds.signed_out
+            {
+                creds.signed_out = true;
+                let _ = keychain::save("credentials", creds);
+            }
+        }
         let server = credentials
             .as_ref()
             .map(|c| current_server(&c.server_url))

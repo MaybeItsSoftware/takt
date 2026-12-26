@@ -36,6 +36,31 @@ impl Session {
     pub fn fresh(&self, now_s: i64) -> bool {
         self.expires_at - 60 > now_s
     }
+
+    /// Whether this session's JWT `iss` belongs to `host` (e.g. a retired
+    /// auth host). Returns false for non-JWT or unparseable tokens.
+    pub fn is_from_host(&self, host: &str) -> bool {
+        jwt_issuer(&self.access_token).is_some_and(|iss| {
+            takt_core::sync::endpoints::sync_normalised_url(iss, vec![])
+                .and_then(|url| {
+                    let rest = url.split_once("://")?.1;
+                    let authority = rest.split('/').next()?;
+                    let iss_host = authority.split(':').next()?;
+                    Some(iss_host.eq_ignore_ascii_case(host))
+                })
+                .unwrap_or(false)
+        })
+    }
+}
+
+fn jwt_issuer(token: &str) -> Option<String> {
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(payload))
+        .ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("iss").and_then(Value::as_str).map(str::to_string)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,6 +319,37 @@ mod tests {
         let (verifier, challenge) = pkce();
         assert_eq!(verifier.len(), 64);
         assert_eq!(challenge.len(), 43);
+    }
+
+    #[test]
+    fn sessions_from_the_retired_auth_host_are_recognised() {
+        let make = |iss: &str| {
+            let header =
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"ES256"}"#);
+            let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(json!({ "iss": iss }).to_string());
+            Session {
+                access_token: format!("{header}.{payload}.sig"),
+                refresh_token: "r".into(),
+                expires_at: 9999999999,
+                user_id: "u".into(),
+                email: Some("me@example.com".into()),
+                avatar_url: None,
+            }
+        };
+        let old = make("https://rsckzmldfpfjdrvulwke.supabase.co/auth/v1");
+        assert!(old.is_from_host("rsckzmldfpfjdrvulwke.supabase.co"));
+        assert!(!old.is_from_host("auth.takt.maybeitssoftware.co.uk"));
+
+        let current = make("https://auth.takt.maybeitssoftware.co.uk/auth/v1");
+        assert!(!current.is_from_host("rsckzmldfpfjdrvulwke.supabase.co"));
+        assert!(current.is_from_host("auth.takt.maybeitssoftware.co.uk"));
+
+        let opaque = Session {
+            access_token: "not-a-jwt".into(),
+            ..current
+        };
+        assert!(!opaque.is_from_host("rsckzmldfpfjdrvulwke.supabase.co"));
     }
 }
 

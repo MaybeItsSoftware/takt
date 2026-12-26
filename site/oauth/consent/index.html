@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--
   The consent step of connecting an AI assistant to Takt (docs/remote-mcp.md).
-  Supabase's OAuth 2.1 server sends the browser here with ?authorization_id=…
-  (the project's "Authorization path", relative to its Site URL). The user
+  Takt's OAuth 2.1 auth server sends the browser here with ?authorization_id=…
+  (the server's "Authorization path", relative to its Site URL). The user
   signs in with their Takt account if they aren't already, sees which
   assistant is asking, and allows or denies it; supabase-js then sends the
   browser back to the assistant with a code or a refusal.
@@ -489,12 +489,6 @@
         </svg>
         <span>Continue with Google</span>
       </button>
-      <button type="button" data-provider="apple">
-        <svg class="provider-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-        </svg>
-        <span>Continue with Apple</span>
-      </button>
     </div>
     <div class="or">or sign in with email</div>
     <form id="password-form">
@@ -552,11 +546,12 @@
 <script type="module">
   import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
-  // The project the apps sign in with; the publishable key is meant to ship.
-  const SUPABASE_URL = "https://rsckzmldfpfjdrvulwke.supabase.co";
-  const SUPABASE_KEY = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U";
-  // Kept across a Google or Apple round trip, so the redirect back is this
-  // page's bare address, one exact entry in the project's redirect list.
+  // Takt's self-hosted GoTrue auth server; standalone GoTrue ignores the
+  // apikey header, so a non-empty public placeholder is sent.
+  const SUPABASE_URL = "https://auth.takt.maybeitssoftware.co.uk";
+  const SUPABASE_KEY = "takt-public";
+  // Kept across the Google round trip, so the redirect back is this page's
+  // bare address, one exact entry in the auth server's redirect list.
   const PENDING = "takt.oauth.authorization_id";
 
   const $ = (id) => document.getElementById(id);

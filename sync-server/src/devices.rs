@@ -5,10 +5,12 @@
 
 use crate::AppState;
 use crate::auth::{Caller, DEVICE_HEADER};
+use crate::config::AdminConfig;
 use crate::error::{AppError, Result};
 use axum::extract::State;
 use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -189,22 +191,86 @@ pub trait AccountAdmin: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = std::result::Result<(), String>> + Send + '_>>;
 }
 
-/// Supabase's admin API, with the project's secret key.
+/// Lifetime of a minted GoTrue `service_role` admin token.
+const ADMIN_JWT_TTL_SECS: i64 = 60;
+
+#[derive(Debug, Serialize)]
+struct AdminClaims<'a> {
+    role: &'static str,
+    aud: &'static str,
+    iss: &'a str,
+    iat: i64,
+    exp: i64,
+}
+
+/// Mints a short-lived HS256 `service_role` JWT for standalone GoTrue's admin
+/// API (`/auth/v1/admin/users/:id`).
+pub fn mint_admin_jwt(issuer: &str, secret: &str) -> std::result::Result<String, String> {
+    let now = Utc::now().timestamp();
+    let claims = AdminClaims {
+        role: "service_role",
+        aud: "authenticated",
+        iss: issuer,
+        iat: now,
+        exp: now + ADMIN_JWT_TTL_SECS,
+    };
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .map_err(|e| format!("signing admin token: {e}"))
+}
+
+fn normalise_base(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed
+        .strip_suffix("/auth/v1")
+        .map(|base| base.trim_end_matches('/'))
+        .unwrap_or(trimmed)
+        .to_owned()
+}
+
+enum AdminAuth {
+    /// Hosted Supabase: static `sb_secret_…` key in both `apikey` and Bearer.
+    StaticKey(String),
+    /// Standalone GoTrue: mint a fresh HS256 `service_role` JWT per request.
+    JwtSecret(String),
+}
+
+/// GoTrue / Supabase Auth's admin API for deleting users.
 pub struct SupabaseAdmin {
     client: reqwest::Client,
     base: String,
-    secret_key: String,
+    auth: AdminAuth,
 }
 
 impl SupabaseAdmin {
+    /// Hosted Supabase mode: sends `secret_key` as `apikey` and Bearer token.
     pub fn new(supabase_url: &str, secret_key: String) -> Self {
+        Self::build(supabase_url, AdminAuth::StaticKey(secret_key))
+    }
+
+    /// Standalone GoTrue mode: mints a 60-second HS256 `service_role` JWT per call.
+    pub fn with_jwt_secret(auth_url: &str, jwt_secret: String) -> Self {
+        Self::build(auth_url, AdminAuth::JwtSecret(jwt_secret))
+    }
+
+    pub fn from_config(config: &AdminConfig) -> Self {
+        match config {
+            AdminConfig::Jwt { url, secret } => Self::with_jwt_secret(url, secret.clone()),
+            AdminConfig::StaticKey { url, key } => Self::new(url, key.clone()),
+        }
+    }
+
+    fn build(url: &str, auth: AdminAuth) -> Self {
         SupabaseAdmin {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .build()
                 .expect("a reqwest client with only a timeout builds"),
-            base: supabase_url.trim_end_matches('/').to_owned(),
-            secret_key,
+            base: normalise_base(url),
+            auth,
         }
     }
 }
@@ -215,22 +281,202 @@ impl AccountAdmin for SupabaseAdmin {
         user: Uuid,
     ) -> Pin<Box<dyn Future<Output = std::result::Result<(), String>> + Send + '_>> {
         Box::pin(async move {
-            let response = self
+            let mut request = self
                 .client
-                .delete(format!("{}/auth/v1/admin/users/{user}", self.base))
-                .header("apikey", &self.secret_key)
-                .bearer_auth(&self.secret_key)
-                .send()
-                .await
-                .map_err(|e| e.to_string())?;
+                .delete(format!("{}/auth/v1/admin/users/{user}", self.base));
+            request = match &self.auth {
+                AdminAuth::StaticKey(key) => request.header("apikey", key).bearer_auth(key),
+                AdminAuth::JwtSecret(secret) => {
+                    let issuer = format!("{}/auth/v1", self.base);
+                    let token = mint_admin_jwt(&issuer, secret)?;
+                    request.bearer_auth(token)
+                }
+            };
+            let response = request.send().await.map_err(|e| e.to_string())?;
             let status = response.status();
             // Already gone is as good as deleted.
             if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
                 Ok(())
             } else {
                 let body = response.text().await.unwrap_or_default();
-                Err(format!("supabase answered {status}: {body}"))
+                Err(format!("auth admin answered {status}: {body}"))
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Router;
+    use axum::extract::Path;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::delete;
+    use jsonwebtoken::{DecodingKey, Validation, decode, decode_header};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Deserialize)]
+    struct DecodedAdminClaims {
+        role: String,
+        aud: String,
+        iss: String,
+        iat: i64,
+        exp: i64,
+    }
+
+    #[test]
+    fn minted_admin_jwt_is_short_lived_service_role_token() {
+        let issuer = "https://auth.takt.maybeitssoftware.co.uk/auth/v1";
+        let secret = "gotrue-test-secret-with-plenty-of-entropy";
+        let before = Utc::now().timestamp();
+        let token = mint_admin_jwt(issuer, secret).expect("mint");
+        let after = Utc::now().timestamp();
+
+        let header = decode_header(&token).expect("header");
+        assert_eq!(header.alg, Algorithm::HS256);
+
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.set_audience(&["authenticated"]);
+        validation.set_issuer(&[issuer]);
+        let claims = decode::<DecodedAdminClaims>(
+            &token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &validation,
+        )
+        .expect("valid admin jwt")
+        .claims;
+
+        assert_eq!(claims.role, "service_role");
+        assert_eq!(claims.aud, "authenticated");
+        assert_eq!(claims.iss, issuer);
+        assert!(claims.iat >= before && claims.iat <= after);
+        assert_eq!(claims.exp - claims.iat, ADMIN_JWT_TTL_SECS);
+    }
+
+    #[tokio::test]
+    async fn jwt_admin_sends_signed_service_role_bearer_to_delete_user() {
+        #[derive(Default)]
+        struct Captured {
+            user: Option<String>,
+            auth: Option<String>,
+            apikey: Option<String>,
+        }
+        let captured = Arc::new(Mutex::new(Captured::default()));
+        let sink = Arc::clone(&captured);
+        let next_status = Arc::new(Mutex::new(StatusCode::OK));
+        let status_cell = Arc::clone(&next_status);
+
+        let app = Router::new().route(
+            "/auth/v1/admin/users/{id}",
+            delete(move |Path(id): Path<String>, headers: HeaderMap| {
+                let sink = Arc::clone(&sink);
+                let status_cell = Arc::clone(&status_cell);
+                async move {
+                    let mut guard = sink.lock().expect("lock");
+                    guard.user = Some(id);
+                    guard.auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    guard.apikey = headers
+                        .get("apikey")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    *status_cell.lock().expect("status")
+                }
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let secret = "gotrue-admin-jwt-secret";
+        let base = format!("http://{addr}");
+        let admin = SupabaseAdmin::with_jwt_secret(&base, secret.to_owned());
+        let user = Uuid::new_v4();
+
+        admin.delete_user(user).await.expect("delete succeeds");
+
+        let (seen_user, seen_auth, seen_apikey) = {
+            let guard = captured.lock().expect("lock");
+            (guard.user.clone(), guard.auth.clone(), guard.apikey.clone())
+        };
+        assert_eq!(seen_user.as_deref(), Some(user.to_string().as_str()));
+        assert_eq!(seen_apikey, None);
+        let token = seen_auth
+            .as_deref()
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .expect("bearer header");
+
+        let expected_issuer = format!("{base}/auth/v1");
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.set_audience(&["authenticated"]);
+        validation.set_issuer(&[&expected_issuer]);
+        let claims = decode::<DecodedAdminClaims>(
+            token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &validation,
+        )
+        .expect("server received valid service_role JWT")
+        .claims;
+        assert_eq!(claims.role, "service_role");
+        assert_eq!(claims.exp - claims.iat, ADMIN_JWT_TTL_SECS);
+
+        // 404 is treated as already deleted; 401 surfaces an error.
+        *next_status.lock().expect("status") = StatusCode::NOT_FOUND;
+        admin.delete_user(user).await.expect("404 is ok");
+        *next_status.lock().expect("status") = StatusCode::UNAUTHORIZED;
+        assert!(admin.delete_user(user).await.is_err());
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn static_key_admin_keeps_supabase_headers() {
+        let captured = Arc::new(Mutex::new((None::<String>, None::<String>)));
+        let sink = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/auth/v1/admin/users/{id}",
+            delete(move |headers: HeaderMap| {
+                let sink = Arc::clone(&sink);
+                async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    let apikey = headers
+                        .get("apikey")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    *sink.lock().expect("lock") = (auth, apikey);
+                    StatusCode::OK
+                }
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let admin = SupabaseAdmin::new(&format!("http://{addr}"), "sb_secret_legacy".into());
+        admin
+            .delete_user(Uuid::new_v4())
+            .await
+            .expect("delete succeeds");
+
+        let (auth, apikey) = captured.lock().expect("lock").clone();
+        assert_eq!(auth.as_deref(), Some("Bearer sb_secret_legacy"));
+        assert_eq!(apikey.as_deref(), Some("sb_secret_legacy"));
+
+        server.abort();
     }
 }

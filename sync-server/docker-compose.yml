@@ -3,19 +3,25 @@
 #
 #   cp .env.example .env      # then fill it in
 #   docker compose up -d --build
-#   curl http://localhost:8080/health    # {"ok":true}
+#   curl http://localhost:8080/health    # {"ok":true,"realtime":false}
+#
+# With standalone GoTrue (`ghcr.io/supabase/auth`) for accounts instead of
+# Supabase Cloud (create the `auth` schema in Postgres first, and put a proxy
+# that strips `/auth/v1` in front of port 9999):
+#
+#   docker compose --profile auth up -d --build
 #
 # With Caddy in front for HTTPS (set TAKT_DOMAIN in .env, and point the
 # domain's DNS at this machine first):
 #
 #   docker compose --profile tls up -d --build
 #
-# Accounts are still Supabase Auth users: the server checks every request's
-# token against SUPABASE_URL's published keys. It never signs anyone in.
+# The server checks every request's access token against the issuer(s) named
+# in AUTH_URLS (or SUPABASE_URL). It never signs anyone in itself.
 
 services:
   db:
-    image: postgres:16
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: takt
@@ -29,6 +35,48 @@ services:
       timeout: 5s
       retries: 10
 
+  auth:
+    image: ghcr.io/supabase/auth:${GOTRUE_VERSION:-v2.199.0}
+    profiles: ["auth"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: "0.0.0.0"
+      GOTRUE_API_PORT: "9999"
+      # Public URL including `/auth/v1`, matching the token `iss` claim (e.g.
+      # https://auth.example.com/auth/v1); your reverse proxy strips `/auth/v1`.
+      GOTRUE_API_EXTERNAL_URL: ${GOTRUE_API_EXTERNAL_URL:-}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_NAMESPACE: auth
+      # GoTrue runs its migrations in the `auth` schema; create the schema
+      # (`CREATE SCHEMA IF NOT EXISTS auth;`) before first boot.
+      GOTRUE_DB_DATABASE_URL: ${GOTRUE_DB_DATABASE_URL:-postgres://takt:${POSTGRES_PASSWORD}@db:5432/takt?search_path=auth}
+      GOTRUE_SITE_URL: ${GOTRUE_SITE_URL:-http://localhost:8080}
+      GOTRUE_URI_ALLOW_LIST: ${GOTRUE_URI_ALLOW_LIST:-takt://auth-callback}
+      GOTRUE_JWT_SECRET: ${GOTRUE_JWT_SECRET:-}
+      GOTRUE_JWT_EXP: ${GOTRUE_JWT_EXP:-3600}
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      # Optional JSON array of asymmetric JWKs (e.g. ES256) for JWKS signing.
+      GOTRUE_JWT_KEYS: ${GOTRUE_JWT_KEYS:-}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: ${GOTRUE_MAILER_AUTOCONFIRM:-false}
+      GOTRUE_SMTP_HOST: ${GOTRUE_SMTP_HOST:-}
+      GOTRUE_SMTP_PORT: ${GOTRUE_SMTP_PORT:-587}
+      GOTRUE_SMTP_USER: ${GOTRUE_SMTP_USER:-}
+      GOTRUE_SMTP_PASS: ${GOTRUE_SMTP_PASS:-}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${GOTRUE_SMTP_ADMIN_EMAIL:-}
+      GOTRUE_SMTP_SENDER_NAME: ${GOTRUE_SMTP_SENDER_NAME:-Takt}
+      GOTRUE_OAUTH_SERVER_ENABLED: ${GOTRUE_OAUTH_SERVER_ENABLED:-false}
+      GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH: ${GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH:-/oauth/consent/}
+      GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION: ${GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION:-false}
+    ports:
+      # Plain HTTP on loopback; put a TLS proxy that strips `/auth/v1` in front.
+      - "127.0.0.1:${AUTH_HOST_PORT:-9999}:9999"
+
   server:
     build: .
     restart: unless-stopped
@@ -40,12 +88,17 @@ services:
       # at boot. Point this at another Postgres (Supabase's session pooler on
       # port 5432, say) and drop the `db` service to use that instead.
       DATABASE_URL: postgres://takt:${POSTGRES_PASSWORD}@db:5432/takt
-      SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
-      # Optional: only for deleting accounts from the apps.
-      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
-      # Optional: only for a project still signing tokens with the legacy
-      # shared secret (HS256).
+      # Set AUTH_URLS (comma-separated base URLs) or legacy SUPABASE_URL.
+      AUTH_URLS: ${AUTH_URLS:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      # Optional: shared HS256 secret when an auth issuer signs with HS256.
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      # Optional: account deletion against standalone GoTrue (mints a 60 s
+      # service_role JWT) or hosted Supabase (static secret key).
+      AUTH_ADMIN_URL: ${AUTH_ADMIN_URL:-}
+      AUTH_ADMIN_JWT_SECRET: ${AUTH_ADMIN_JWT_SECRET:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
       RUST_LOG: ${RUST_LOG:-info}
       PORT: "8080"
     ports:

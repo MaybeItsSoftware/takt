@@ -65,7 +65,7 @@ class SyncEndpointCheckTest {
     fun saysWhichHalfFailed() {
         assertTrue(failure(Answers(project)).contains("Couldn't reach the sync server at sync.example.com"))
         assertTrue(failure(Answers("/health" to (200 to "<html>"), project)).contains("/health"))
-        assertTrue(failure(Answers(healthy)).contains("Couldn't reach the Supabase project"))
+        assertTrue(failure(Answers(healthy)).contains("Couldn't reach the auth server"))
         assertTrue(failure(Answers(healthy, "/auth/v1/settings" to (401 to "{}"))).contains("refused that key"))
         assertTrue(failure(Answers(healthy, "/auth/v1/settings" to (404 to ""))).contains("404"))
     }
