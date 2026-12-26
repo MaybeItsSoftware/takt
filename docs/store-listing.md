@@ -17,15 +17,56 @@ if sync or analytics change, change these.
 
 ## Shared text
 
-**Name** [30]: `Takt: tasks and focus`
+**Name** [30]: `Takt: to-do list & focus timer`
 
 **Subtitle** (App Store) [30]: `Plan the day, then do it`
 
 **Short description** (Play) [80]:
-`Tasks, lists and a focus timer that pick what's next. Syncs with your Mac.`
+`Tasks, a day plan and a focus timer that help you decide what to do next.`
 
 **Promotional text** (App Store) [170]:
 `Outline, board and matrix views of the same tasks, a day plan that knows how long you have, and a focus timer that keeps score.`
+
+**Play description** [4000], the text on Google Play (Android only; write the
+App Store one below separately):
+
+```
+Takt is a to-do list, day planner and focus timer. It helps you decide what to do next, then keeps time while you do it.
+
+PLAN YOUR TASKS
+• Lists and folders, with tasks nested as deep as you like
+• An outline that folds, a board, or an urgent and important matrix
+• Today: your day in order, with a forecast of when you will finish
+• Due and start dates, repeating tasks, estimates, tags, priorities and conditions such as "at home" or "low energy"
+• Quick add that reads dates, tags, priorities and time estimates as you type
+• Reminders
+
+FOCUS ON ONE THING
+• A ranked list of what to work on now, with the reasons
+• A focus timer that stays in your notifications while you work
+• A score for each session and points over time
+
+REVIEW
+• A timeline of your day, a list of what you finished and progress charts
+• Dailies: small habits you tick each day
+
+ON YOUR ANDROID PHONE
+• Works offline
+• A home screen widget, a Quick Settings tile and an app shortcut for adding tasks
+• Undo, with a history of your changes
+• Change the theme, or import your own
+
+SYNC
+• Takt works on one device with no account and no ads
+• Sign in to sync with Takt on your other devices, including the Mac app
+• Syncing through Takt's server may need Takt Sync, a paid yearly subscription. Google Play shows the price before you pay
+• A Takt Sync subscription renews each year until you cancel it in your Google Play account
+• The sync server is open source, and you can host it yourself without a subscription
+
+OPEN SOURCE AND PRIVACY
+Takt is open source under the GNU AGPL-3.0: github.com/MaybeItsSoftware/takt
+No ads and no analytics. Privacy policy: https://maybeitssoftware.co.uk/takt/privacy
+```
 
 **Description** [4000]:
 
