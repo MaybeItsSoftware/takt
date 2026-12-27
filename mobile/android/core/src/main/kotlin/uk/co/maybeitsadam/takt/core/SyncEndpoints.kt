@@ -7,31 +7,33 @@ import uniffi.takt_core.syncNormalisedUrl
 import uniffi.takt_core.syncResolveEndpoints
 
 /**
- * Where a device syncs: the sync server, and the Supabase project whose
- * accounts that server trusts. Takt's own unless "Use a different server"
- * names a self-hosted pair (docs/self-hosting.md). Typed endpoints are read
- * by the Rust core (`core/src/sync/endpoints.rs`), as on the Mac and iPhone.
+ * Where a device syncs: the sync server, and the auth server (self-hosted
+ * GoTrue or Supabase project) whose accounts it trusts. Takt's own unless
+ * "Use a different server" names a self-hosted pair (docs/self-hosting.md).
+ * Typed endpoints are read by the Rust core (`core/src/sync/endpoints.rs`),
+ * as on the Mac and iPhone.
  *
  * The three travel together because they only work together: the server
- * checks every access token against one Supabase project, so a session from
- * another project gets a token it refuses.
+ * checks every access token against one auth server, so a session from
+ * another auth server gets a token it refuses.
  */
 @Serializable
 data class SyncEndpoints(
     val serverURL: String,
     val supabaseURL: String,
-    /** The project's publishable key (`sb_publishable_…`) or legacy anon key, made to ship in apps. */
+    /** The auth server's API key (or a public placeholder for standalone GoTrue), made to ship in apps. */
     val supabaseKey: String,
 ) {
-    /** Accounts are [hosted]'s project, whatever server holds the rows. */
+    /** Accounts are [hosted]'s auth server, whatever server holds the rows. */
     fun usesAccountsOf(hosted: SyncEndpoints): Boolean = supabaseURL == hosted.supabaseURL && supabaseKey == hosted.supabaseKey
 
     companion object {
         /**
          * The endpoints as typed under "Use a different server". A blank
-         * server is [hosted]'s; a blank Supabase URL *and* key are [hosted]'s
-         * project. Throws [InvalidSyncEndpoints], with something to show, for
-         * anything else that can't be used.
+         * server is [hosted]'s; a blank auth URL *and* key are [hosted]'s
+         * auth server; an auth URL with a blank key uses the public
+         * placeholder for standalone GoTrue. Throws [InvalidSyncEndpoints],
+         * with something to show, for anything else that can't be used.
          */
         fun resolve(server: String, supabaseURL: String, supabaseKey: String, hosted: SyncEndpoints): SyncEndpoints {
             val resolution = syncResolveEndpoints(

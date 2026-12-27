@@ -9,7 +9,7 @@ import org.junit.Test
 
 /** "Use a different server": what the three typed fields resolve to. Mirrors `SyncEndpointsTests.swift`. */
 class SyncEndpointsTest {
-    private val hosted = SyncEndpoints("https://takt-sync.up.railway.app", "https://ref.supabase.co", "sb_publishable_hosted")
+    private val hosted = SyncEndpoints("https://api.takt.maybeitssoftware.co.uk", "https://auth.takt.maybeitssoftware.co.uk", "takt-public")
 
     private fun resolve(server: String = "", project: String = "", key: String = "") =
         SyncEndpoints.resolve(server, project, key, hosted)
@@ -47,15 +47,19 @@ class SyncEndpointsTest {
         val local = resolve("http://10.0.2.2:8080", "http://10.0.2.2:54321/auth/v1", "eyJhbGciOi.x.y")
         assertEquals("http://10.0.2.2:8080", local.serverURL)
         assertEquals("http://10.0.2.2:54321", local.supabaseURL)
+
+        val gotrue = resolve("sync.example.com", "https://auth.example.com/auth/v1/", "")
+        assertEquals("https://sync.example.com", gotrue.serverURL)
+        assertEquals("https://auth.example.com", gotrue.supabaseURL)
+        assertEquals("takt-public", gotrue.supabaseKey)
     }
 
     @Test
     fun whatCantBeUsedSaysWhy() {
         listOf(
             Triple("ftp://sync.example.com", "", "") to "sync server address",
-            Triple("", "https://abc.supabase.co", "") to "publishable key",
             Triple("", "", "sb_publishable_own") to "URL as well",
-            Triple("", "ftp://abc", "sb_publishable_own") to "Supabase URL isn't",
+            Triple("", "ftp://abc", "sb_publishable_own") to "auth server URL isn't",
             Triple("", "https://abc.supabase.co", "sb_secret_oops") to "secret key",
             Triple("", "https://abc.supabase.co", "sb_publishable own") to "space",
         ).forEach { (typed, expected) ->

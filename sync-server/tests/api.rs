@@ -14,7 +14,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use takt_sync_server::auth::Verifier;
+use takt_sync_server::auth::{MultiVerifier, Verifier};
 use takt_sync_server::devices::AccountAdmin;
 use takt_sync_server::{AppState, MIGRATOR, notify, router};
 use tokio::sync::watch;
@@ -50,13 +50,26 @@ async fn server(pool: PgPool) -> Server {
 }
 
 async fn server_with(pool: PgPool, billing: takt_sync_server::billing::Billing) -> Server {
+    server_with_verifier(
+        pool,
+        billing,
+        MultiVerifier::from_single(Verifier::with_secret(ISSUER, SECRET)),
+    )
+    .await
+}
+
+async fn server_with_verifier(
+    pool: PgPool,
+    billing: takt_sync_server::billing::Billing,
+    verifier: MultiVerifier,
+) -> Server {
     let realtime = takt_sync_server::realtime::prepare(&pool).await;
     let changes = notify::spawn_listener(&pool).await.expect("listen");
     let (stop, shutdown) = watch::channel(false);
     let admin = Arc::new(FakeAdmin::default());
     let state = AppState {
         pool,
-        verifier: Arc::new(Verifier::with_secret(ISSUER, SECRET)),
+        verifier: Arc::new(verifier),
         admin: Some(admin.clone()),
         changes,
         shutdown,
@@ -1384,4 +1397,60 @@ async fn a_restore_moves_the_purchase_and_comps_are_left_alone(pool: PgPool) {
     let (_, account) = server.call("GET", "/v1/account", Some(&new), None).await;
     assert_eq!(account["subscription"]["comp"], json!(true));
     assert_eq!(account["subscription"]["entitled"], json!(true));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn two_issuers_share_an_account_and_unknown_issuers_are_refused(pool: PgPool) {
+    const GOTRUE_ISSUER: &str = "https://auth.takt.example/auth/v1";
+    const GOTRUE_SECRET: &str = "gotrue-test-secret";
+    let verifier = MultiVerifier::new([
+        Verifier::with_secret(ISSUER, SECRET),
+        Verifier::with_secret(GOTRUE_ISSUER, GOTRUE_SECRET),
+    ]);
+    let server = server_with_verifier(
+        pool,
+        takt_sync_server::billing::Billing::default(),
+        verifier,
+    )
+    .await;
+
+    let user = Uuid::new_v4();
+    let sign = |issuer: &str, secret: &str| {
+        let claims = json!({"sub": user.to_string(), "email": "me@example.com",
+            "role": "authenticated", "aud": "authenticated", "iss": issuer,
+            "exp": chrono::Utc::now().timestamp() + 3600});
+        encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(secret.as_bytes()),
+        )
+        .expect("token")
+    };
+
+    let old_device = Uuid::new_v4();
+    let new_device = Uuid::new_v4();
+    let old_token = format!("{}|{old_device}", sign(ISSUER, SECRET));
+    let new_token = format!("{}|{new_device}", sign(GOTRUE_ISSUER, GOTRUE_SECRET));
+
+    // Device on the old issuer pushes; device on the new issuer pulls the same row.
+    server
+        .push(
+            &old_token,
+            json!([{"table": "tasks", "id": "T1", "op": "upsert", "hlc": hlc(1000, "old"),
+                    "values": {"title": "from supabase"}}]),
+        )
+        .await;
+    let page = server.changes(&new_token, "since=0").await;
+    assert_eq!(ids(&page), vec!["T1"]);
+    assert_eq!(page["rows"][0]["values"]["title"], "from supabase");
+
+    // Cross-issuer secret and unknown issuer both get 401.
+    let cross = sign(GOTRUE_ISSUER, SECRET);
+    let unknown = sign("https://unknown.example/auth/v1", GOTRUE_SECRET);
+    for token in [cross, unknown] {
+        let (status, _) = server
+            .call("GET", "/v1/changes?since=0", Some(&token), None)
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 }
