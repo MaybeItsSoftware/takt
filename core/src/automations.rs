@@ -812,7 +812,7 @@ fn fill(text: &str, fired: Option<&Fired>) -> String {
         .replace("{task.list}", &task.list)
 }
 
-fn filled<'a>(body: &'a Map<String, Value>, key: &str, fired: Option<&Fired>) -> Option<String> {
+fn filled(body: &Map<String, Value>, key: &str, fired: Option<&Fired>) -> Option<String> {
     text(body, key)
         .map(|value| fill(value, fired))
         .filter(|value| !value.trim().is_empty())
@@ -1054,13 +1054,13 @@ struct Due {
     key: String,
 }
 
+/// The firings due now, and the one-offs to turn off for being more than a
+/// week late, each as `(automation_id, missed_day)`.
+type Plan = (Vec<Due>, Vec<(String, String)>);
+
 /// What [`reconcile`] would do now: the firings due, and the one-offs to
 /// turn off for being more than a week late, with the day they were missed.
-fn plan(
-    connection: &Connection,
-    zone: &str,
-    now_ms: i64,
-) -> Result<(Vec<Due>, Vec<(String, String)>), CoreError> {
+fn plan(connection: &Connection, zone: &str, now_ms: i64) -> Result<Plan, CoreError> {
     let mut due = Vec::new();
     let mut missed = Vec::new();
     for automation in list(connection, None)? {
