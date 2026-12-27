@@ -27,7 +27,10 @@ server.
    `<project>/auth/v1`, audience and role `authenticated`, unexpired. The
    account is its `sub`. Without one the answer is `401` with
    `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource"`,
-   which is how an MCP client finds where to sign in.
+   which is how an MCP client finds where to sign in. A developer agent
+   that can't do that sign-in (OpenClaw, Claude Code, Cursor) sends an
+   *agent token* instead, `takt_pat_…`. The sync server keeps those, and
+   this server asks it whose one is ([`agent-auth.md`](agent-auth.md)).
 2. **Paid.** With `REQUIRE_SUBSCRIPTION` (the hosted server sets it), the
    account must have Takt Sync: `GET /v1/account` on the sync server, with
    the caller's token, must say `subscription.entitled` (`docs/sync.md`,
@@ -109,6 +112,8 @@ Supabase project's OAuth 2.1 server (beta):
   `client_id`. The sync server accepts them for the four requests this server
   makes (`assistant_may` in `sync-server/src/auth.rs`) and no others.
 - **Revoking.** Removing the connector in the assistant ends its use.
+- **Developer agents** use agent tokens rather than a registered client:
+  [`agent-auth.md`](agent-auth.md).
 
 ## Configuration
 

@@ -33,6 +33,9 @@ pub struct Caller {
     pub email: Option<String>,
     /// The device's id, when it sent one.
     pub device: Option<Uuid>,
+    /// The agent token the request came with (`tokens.rs`), when it came
+    /// with one rather than a Supabase sign-in.
+    pub agent_token: Option<Uuid>,
     /// The OAuth client the access token was issued to, when it is a
     /// connected assistant's (Claude.ai, ChatGPT) and not an app's or the
     /// site's own sign-in.
@@ -362,7 +365,25 @@ pub async fn require_user(
     next: Next,
 ) -> Result<Response> {
     let token = bearer(request.headers()).ok_or(AppError::Unauthorized)?;
-    let verified = state.verifier.verify(token).await?;
+    // An agent token (`tokens.rs`) works only as a device works, never on
+    // the account itself.
+    let (verified, agent_token) = if crate::tokens::is_agent_token(token) {
+        let (id, account) = crate::tokens::resolve(&state.pool, token).await?;
+        if !crate::tokens::agent_may(request.method(), request.uri().path()) {
+            return Err(AppError::Forbidden(
+                "an agent token can't do this; sign in to Takt".into(),
+            ));
+        }
+        state.agent_budget.spend(id)?;
+        let verified = Verified {
+            account,
+            email: None,
+            oauth_client: None,
+        };
+        (verified, Some(id))
+    } else {
+        (state.verifier.verify(token).await?, None)
+    };
     if verified.oauth_client.is_some() && !assistant_may(request.method(), request.uri().path()) {
         return Err(AppError::Forbidden(
             "a connected assistant can't do this; use the Takt app".into(),
@@ -384,6 +405,7 @@ pub async fn require_user(
         account,
         email: verified.email,
         device,
+        agent_token,
         oauth_client: verified.oauth_client,
     });
     Ok(next.run(request).await)
