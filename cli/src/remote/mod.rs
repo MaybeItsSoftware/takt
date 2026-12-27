@@ -26,7 +26,7 @@ mod auth;
 mod host;
 
 pub use accounts::{Accounts, SyncServer};
-pub use auth::Verifier;
+pub use auth::{MultiVerifier, Verifier};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -46,10 +46,12 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct Config {
     pub port: u16,
-    /// Auth server base URL (e.g. `https://auth.example.com` or
-    /// `https://<ref>.supabase.co`), from `AUTH_URL` falling back to
-    /// `SUPABASE_URL`.
-    pub auth_url: String,
+    /// Auth base URLs whose access tokens are accepted (e.g.
+    /// `https://auth.example.com`, `https://<ref>.supabase.co`), from
+    /// `AUTH_URLS` (comma-separated), falling back to `AUTH_URL`, then
+    /// `SUPABASE_URL`. The first entry is the primary issuer advertised in
+    /// the protected-resource metadata.
+    pub auth_urls: Vec<String>,
     /// Optional HS256 JWT secret (e.g. `GOTRUE_JWT_SECRET` or legacy Supabase
     /// secret), from `AUTH_JWT_SECRET` falling back to `SUPABASE_JWT_SECRET`.
     pub jwt_secret: Option<String>,
@@ -67,9 +69,26 @@ pub struct Config {
     pub require_subscription: bool,
 }
 
+fn parse_auth_urls(raw: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    for entry in raw.split(',') {
+        let base = auth::normalise_base(entry);
+        if !base.is_empty() && !urls.iter().any(|existing| existing == base) {
+            urls.push(base.to_owned());
+        }
+    }
+    urls
+}
+
 impl Config {
     pub fn from_env() -> Result<Config, String> {
         Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// The first configured auth base URL, advertised in the
+    /// protected-resource metadata as the sole authorization server.
+    pub fn primary_auth_url(&self) -> &str {
+        self.auth_urls.first().map(String::as_str).unwrap_or("")
     }
 
     pub(crate) fn from_lookup<F>(lookup: F) -> Result<Config, String>
@@ -82,15 +101,23 @@ impl Config {
                 .filter(|value| !value.is_empty())
         };
         let required = |key: &str| var(key).ok_or_else(|| format!("{key} is required"));
-        let auth_url = var("AUTH_URL")
-            .or_else(|| var("SUPABASE_URL"))
-            .ok_or_else(|| "AUTH_URL (or SUPABASE_URL) is required".to_owned())?;
+        let auth_urls = match var("AUTH_URLS") {
+            Some(raw) => parse_auth_urls(&raw),
+            None => var("AUTH_URL")
+                .or_else(|| var("SUPABASE_URL"))
+                .as_deref()
+                .map(parse_auth_urls)
+                .unwrap_or_default(),
+        };
+        if auth_urls.is_empty() {
+            return Err("AUTH_URLS, AUTH_URL, or SUPABASE_URL is required".to_owned());
+        }
         Ok(Config {
             port: var("PORT")
                 .map(|port| port.parse().map_err(|_| "PORT is not a port".to_owned()))
                 .transpose()?
                 .unwrap_or(8080),
-            auth_url,
+            auth_urls,
             jwt_secret: var("AUTH_JWT_SECRET").or_else(|| var("SUPABASE_JWT_SECRET")),
             sync_url: required("SYNC_SERVER_URL")?,
             public_url: var("PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned()),
@@ -113,7 +140,7 @@ impl Config {
 
 pub struct AppState {
     pub config: Config,
-    pub verifier: Verifier,
+    pub verifier: MultiVerifier,
     pub accounts: Accounts,
 }
 
@@ -126,7 +153,7 @@ pub fn log(severity: &str, message: &str) {
 }
 
 pub fn state(config: Config) -> Arc<AppState> {
-    let verifier = Verifier::for_project(&config.auth_url, config.jwt_secret.as_deref());
+    let verifier = MultiVerifier::for_projects(&config.auth_urls, config.jwt_secret.as_deref());
     let accounts = Accounts::new(
         config.data_dir.clone(),
         SyncServer {
@@ -193,7 +220,7 @@ async fn protected_resource(State(state): State<Arc<AppState>>, headers: HeaderM
     let base = base_url(&state, &headers);
     (
         [(header::CACHE_CONTROL, "public, max-age=3600")],
-        axum::Json(resource_metadata(&base, &state.config.auth_url)),
+        axum::Json(resource_metadata(&base, state.config.primary_auth_url())),
     )
         .into_response()
 }
@@ -379,8 +406,31 @@ mod tests {
     }
 
     #[test]
+    fn auth_urls_splits_normalises_and_takes_precedence() {
+        let cfg = config_from(&[
+            (
+                "AUTH_URLS",
+                " https://auth.takt.example/ , https://ref.supabase.co/auth/v1/ , https://auth.takt.example ",
+            ),
+            ("AUTH_URL", "https://ignored-auth.example"),
+            ("SUPABASE_URL", "https://ignored.supabase.co"),
+            ("AUTH_JWT_SECRET", "new-secret"),
+            ("SUPABASE_JWT_SECRET", "old-secret"),
+            ("SYNC_SERVER_URL", "http://takt-sync:8080"),
+        ])
+        .expect("config");
+        assert_eq!(
+            cfg.auth_urls,
+            vec!["https://auth.takt.example", "https://ref.supabase.co"]
+        );
+        assert_eq!(cfg.primary_auth_url(), "https://auth.takt.example");
+        assert_eq!(cfg.jwt_secret.as_deref(), Some("new-secret"));
+    }
+
+    #[test]
     fn auth_url_works_and_takes_precedence_over_supabase_url() {
         let cfg = config_from(&[
+            ("AUTH_URLS", "   "),
             ("AUTH_URL", "https://auth.takt.example"),
             ("SUPABASE_URL", "https://ref.supabase.co"),
             ("AUTH_JWT_SECRET", "new-secret"),
@@ -388,28 +438,39 @@ mod tests {
             ("SYNC_SERVER_URL", "http://takt-sync:8080"),
         ])
         .expect("config");
-        assert_eq!(cfg.auth_url, "https://auth.takt.example");
+        assert_eq!(cfg.auth_urls, vec!["https://auth.takt.example"]);
+        assert_eq!(cfg.primary_auth_url(), "https://auth.takt.example");
         assert_eq!(cfg.jwt_secret.as_deref(), Some("new-secret"));
     }
 
     #[test]
     fn supabase_url_and_secret_remain_fallbacks() {
         let cfg = config_from(&[
+            ("AUTH_URLS", "  "),
             ("AUTH_URL", "   "),
             ("SUPABASE_URL", "https://ref.supabase.co"),
             ("SUPABASE_JWT_SECRET", "legacy-secret"),
             ("SYNC_SERVER_URL", "http://takt-sync:8080"),
         ])
         .expect("config");
-        assert_eq!(cfg.auth_url, "https://ref.supabase.co");
+        assert_eq!(cfg.auth_urls, vec!["https://ref.supabase.co"]);
+        assert_eq!(cfg.primary_auth_url(), "https://ref.supabase.co");
         assert_eq!(cfg.jwt_secret.as_deref(), Some("legacy-secret"));
     }
 
     #[test]
-    fn missing_both_auth_url_and_supabase_url_fails() {
+    fn missing_auth_urls_fails() {
         let err = config_from(&[("SYNC_SERVER_URL", "http://takt-sync:8080")]).unwrap_err();
+        assert!(err.contains("AUTH_URLS"));
         assert!(err.contains("AUTH_URL"));
         assert!(err.contains("SUPABASE_URL"));
+
+        let err = config_from(&[
+            ("AUTH_URLS", " , , "),
+            ("SYNC_SERVER_URL", "http://takt-sync:8080"),
+        ])
+        .unwrap_err();
+        assert!(err.contains("AUTH_URLS"));
     }
 
     #[test]
@@ -427,6 +488,38 @@ mod tests {
         assert_eq!(
             gotrue["authorization_servers"],
             json!(["https://auth.takt.maybeitssoftware.co.uk/auth/v1"])
+        );
+    }
+
+    #[tokio::test]
+    async fn protected_resource_metadata_lists_only_the_primary_issuer() {
+        let cfg = config_from(&[
+            (
+                "AUTH_URLS",
+                "https://z-primary.example/, https://a-secondary.example/auth/v1/",
+            ),
+            ("PUBLIC_URL", "https://mcp.example"),
+            ("SYNC_SERVER_URL", "http://takt-sync:8080"),
+        ])
+        .expect("config");
+        let app_state = state(cfg);
+        assert_eq!(
+            app_state.verifier.issuers(),
+            vec![
+                "https://a-secondary.example/auth/v1",
+                "https://z-primary.example/auth/v1",
+            ]
+        );
+        let response = protected_resource(State(app_state), HeaderMap::new()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), MAX_BODY)
+            .await
+            .expect("body");
+        let metadata: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(metadata["resource"], json!("https://mcp.example/mcp"));
+        assert_eq!(
+            metadata["authorization_servers"],
+            json!(["https://z-primary.example/auth/v1"])
         );
     }
 

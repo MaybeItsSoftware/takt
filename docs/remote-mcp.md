@@ -114,7 +114,8 @@ Supabase project's OAuth 2.1 server (beta):
 
 | Variable | |
 |---|---|
-| `SUPABASE_URL` | Required. `https://<ref>.supabase.co`. |
+| `AUTH_URLS` | Comma-separated auth server base URLs (e.g. `https://auth.example.com,https://<ref>.supabase.co`), taking precedence over `AUTH_URL` and `SUPABASE_URL`. All listed servers are trusted to verify tokens, while only the first is advertised in the protected-resource metadata so already-connected assistants keep working during a changeover. |
+| `SUPABASE_URL` | Fallback when `AUTH_URLS` and `AUTH_URL` are unset. `https://<ref>.supabase.co`. |
 | `SYNC_SERVER_URL` | Required. The sync server, e.g. `https://api.takt.maybeitssoftware.co.uk`. |
 | `PUBLIC_URL` | This server's address as clients see it: `https://mcp.takt.maybeitssoftware.co.uk`, which the deploy script sets. Without it, it is taken from each request's `Host`, as `https`. |
 | `REQUIRE_SUBSCRIPTION` | Off unless `true`. Off means anyone signed in is served, which is what a self-hosted copy wants. |
