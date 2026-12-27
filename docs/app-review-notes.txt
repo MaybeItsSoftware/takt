@@ -17,7 +17,7 @@ Delete the account: "Settings" > "Sync" > "Delete account…".
 Optional Google Calendar: "Settings" > "Google Calendar" > "Connect Google Calendar". It needs a Google account of your own.
 
 4. EXTERNAL SERVICES
-- Takt's sync server (Google Cloud, Belgium) and Supabase (accounts and database, London), used only if you sign in to sync.
+- Takt's own sync and account server (hosted by Hetzner in Germany), used only if you sign in to sync.
 - Sign in with Apple and Google Sign-In, for sync accounts.
 - Resend, for sign-in and password-reset emails.
 - Apple In-App Purchase for Takt Sync (£1 a year, auto-renewing).
