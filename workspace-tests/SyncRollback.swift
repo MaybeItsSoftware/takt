@@ -2,7 +2,7 @@ import TestSQLite
 
 extension Database {
   /// Takes `v17_sync` back off a database, and `v18_themes_and_preferences`
-  /// and `v19_habit_options`, `v20_waiting_follow_ups`, `v21_task_dependencies`, `v22_matrix_order`, `v23_filter_lists`, `v24_condition_categories`, `v25_agent_instructions`, `v26_commitment_missed_stack`, `v27_condition_order_and_context`, `v28_synced_focus_context`, `v29_daily_contribution_skips`, `v30_google_calendar`, `v31_link_details`, `v32_follow_up_repeat`, `v33_recurrence_series`, `v34_condition_provides`, `v35_series_title`, `v36_task_agent_context` and the rest up to `v42_task_times` with it since they come later, so a test can rewind to an older schema. Its triggers name every column of the synced tables, so like the
+  /// and `v19_habit_options`, `v20_waiting_follow_ups`, `v21_task_dependencies`, `v22_matrix_order`, `v23_filter_lists`, `v24_condition_categories`, `v25_agent_instructions`, `v26_commitment_missed_stack`, `v27_condition_order_and_context`, `v28_synced_focus_context`, `v29_daily_contribution_skips`, `v30_google_calendar`, `v31_link_details`, `v32_follow_up_repeat`, `v33_recurrence_series`, `v34_condition_provides`, `v35_series_title`, `v36_task_agent_context` and the rest up to `v44_automations` with it since they come later, so a test can rewind to an older schema. Its triggers name every column of the synced tables, so like the
   /// undo journal's they have to come off before a column can be taken away.
   /// Reopening the store runs the migration again.
   func rollBackSyncMigration() throws {
@@ -77,8 +77,14 @@ extension Database {
       try execute(sql: "ALTER TABLE task_conditions DROP COLUMN \(column)")
     }
     // `v21_task_dependencies` and `v23_filter_lists` come later still: their
-    // tables go, triggers and all, as do `v37_shared_lists`'s.
-    for table in ["sync_push_plan", "sync_row_spaces", "sync_spaces", "calendar_event_links", "calendar_sync_tokens", "focus_contexts", "agent_instructions", "filter_lists", "task_dependencies", "sync_outbox", "sync_state", "sync_control", "themes", "preferences"] {
+    // tables go, triggers and all, as do `v37_shared_lists`'s and
+    // `v44_automations`'s.
+    for table in [
+      "automation_firings", "automations", "sync_push_plan", "sync_row_spaces", "sync_spaces",
+      "calendar_event_links", "calendar_sync_tokens", "focus_contexts", "agent_instructions",
+      "filter_lists", "task_dependencies", "sync_outbox", "sync_state", "sync_control",
+      "themes", "preferences",
+    ] {
       try execute(sql: "DROP TABLE IF EXISTS \(table)")
     }
     try execute(
@@ -90,6 +96,6 @@ extension Database {
         + "'v33_recurrence_series', 'v34_condition_provides', 'v35_series_title', "
         + "'v36_task_agent_context', 'v37_shared_lists', 'v38_task_authorship', "
         + "'v39_open_ended_focus', 'v40_list_priority', 'v41_device_and_list_conditions', "
-        + "'v42_task_times', 'v43_daily_lenses_and_metrics')")
+        + "'v42_task_times', 'v43_daily_lenses_and_metrics', 'v44_automations')")
   }
 }

@@ -5,8 +5,8 @@ in step: move or rename the event in Google and the task moves or renames;
 edit, complete or delete the task and the event follows.
 
 **Task events are off by default** (the synced preference
-`googleCalendar.taskEvents`, set only on the Mac: *Put timed tasks on the
-calendar as events*). Off, tasks reach Google Calendar through the Mac's
+`googleCalendar.taskEvents`: *Put timed tasks on the calendar*, on the Mac,
+the iPhone and Android). Off, tasks reach Google Calendar through the Mac's
 Google Tasks mirror (docs/google-tasks.md) instead, on their day but without
 their time, since Google Tasks keeps no time. Turning it off makes each pass
 treat every task as wanting no event, so the events Takt made for tasks are
@@ -30,7 +30,7 @@ With task events on, an **open** task becomes an event in the two-way calendar w
 | --- | --- |
 | a start (`planning.start_at_ms`) | starts at the start, lasts the estimate (30 min without one) |
 | no start, a due **time** (`dueAt` with no `planning.due_date`) | ends at the due time, starts the estimate earlier |
-| a due **date** only, or nothing | no event |
+| a start on a **day** without a time (its start is that day's midnight), a due **date** only, or nothing | no event |
 
 Archived tasks, tasks in archived lists and list-like items never become
 events. Nothing older than a day is created, so switching it on does not
@@ -42,7 +42,11 @@ Afterwards:
 - **Completing** the task keeps the event (it happened) and prefixes its
   title with `✓ `. Reopening removes the prefix.
 - **Cancelling** it, deleting it, archiving it or clearing its time deletes
-  the event.
+  the event, if Takt made it. An event made in Google and imported is never
+  deleted by Takt; it is only let go of.
+- **Making the event repeat in Google** detaches the task: one task cannot
+  stand for a series, and ticking or deleting it would do so to every
+  occurrence.
 - **Deleting the event in Google** detaches the task: it is left exactly as
   it is, and no event is recreated until the task's time changes. Deleting a
   calendar slot is ambiguous — done, dropped or just unscheduled — so the
@@ -60,7 +64,9 @@ Afterwards:
 The description, location, attendees and colour are Google's and never
 written after creation, so a note added to the event in Google survives. A
 remote edit that turns the event all-day is ignored for timing (its title
-still counts) and the next local change puts the time back.
+still counts) and the same pass puts the time back, naming `date: null`
+because Google's `PATCH` merges and refuses a start with both. An event left
+without a title gets the task's back.
 
 ## Identity, and why two devices are safe
 
@@ -72,7 +78,9 @@ second insert gets `409`, and the core's fallback request patches the event
 in place (also restoring one deleted earlier, which Google keeps as
 `cancelled`). The task id is also written to
 `extendedProperties.private.taktTaskId`, so an event is recognised even when
-the link row has not reached this device yet.
+the link row has not reached this device yet. The tag alone never moves a
+task away from the event it is linked to: a copy of an event, and each changed
+occurrence of a series, carries the tag too.
 
 On top of that, **only one device pushes at a time**. The lease is the synced
 preference `googleCalendar.lease` (`{"device": <sync device id>, "until": ms}`,
@@ -98,6 +106,8 @@ Google gives us. Completion only travels from Takt to Google. Whatever the
 merge settles is written to whichever side lacks it and becomes the new
 agreed state. A remote change the task cannot take (a start past its due
 date) is refused by the editor's own checks, and Takt's value is pushed back.
+Until that write goes through, what the event holds is stored as the agreed
+state, so a write Google refused is sent again on the next pass.
 
 ## Events made in Google
 
@@ -106,7 +116,9 @@ link is not a task, so by default only tasks sync. With **Sync events too, not j
 `googleCalendar.importEvents`), a timed, non-cancelled event in the two-way
 calendar that ends no more than a day ago becomes a task in the Inbox — the
 title, a start at the event's start, an estimate of its length — and the
-event is tagged with the new task's id.
+event is tagged with the new task's id. The link is stored with the task, so
+a pass cut off before the tag is written does not import it twice. Repeating
+events are not imported.
 
 ## Incremental sync
 
@@ -122,6 +134,14 @@ the pushes to send. Each push's answer goes back through
 - **`410 Gone`** on the list: the token has expired; the client clears it and
   starts again with a full list.
 - An event not in an incremental page is assumed unchanged.
+- A token stored before the calendar was last chosen is not used: choosing a
+  calendar forgets the links to another, so its events are read whole again.
+  Switching two-way off keeps the links, and on again finds each event.
+
+`core/src/google_calendar/tests/fake.rs` is a Google Calendar in memory that
+keeps state and refuses what Google documents it refuses; `tests/passes.rs`
+runs whole passes against it, including a seeded run of random edits, refusals
+and lost connections (`TAKT_SYNC_SEEDS=200` for a longer one).
 
 Sync tokens are per device and per calendar, in the local
 `calendar_sync_tokens` table; they are never synced.

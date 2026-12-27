@@ -3,6 +3,9 @@ use std::sync::Arc;
 use super::*;
 use crate::schema::migrate_workspace;
 
+mod fake;
+mod passes;
+
 const HOUR: i64 = 60 * 60 * 1000;
 const NOW: i64 = 1_800_000_000_000;
 
@@ -81,6 +84,7 @@ fn event(
         updated_ms: Some(updated),
         task_id: task.map(str::to_string),
         html_link: None,
+        repeats: false,
     }
 }
 
@@ -215,6 +219,7 @@ fn task(id: &str, title: &str, start: i64, changed: i64) -> LocalTask {
         id: id.into(),
         title: title.into(),
         shape: Some((Anchor::Start, start, start + HOUR)),
+        starts_on_day: false,
         is_open: true,
         done: false,
         changed_ms: changed,
@@ -297,6 +302,7 @@ fn fields_merge_separately() {
     );
     let decisions = decide(&[local], &[base], &[remote], false, false, NOW);
     assert!(decisions.contains(&Decision::WriteTask {
+        event_id: "e-t".into(),
         task_id: "t".into(),
         title: "Write the report".into(),
         start: NOW + 2 * HOUR,
