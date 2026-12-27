@@ -45,7 +45,7 @@ import uk.co.maybeitsadam.takt.ui.theme.parseHexColor
 
 /**
  * Google Calendar (docs/google-calendar.md): connect this phone, choose the
- * calendar timed tasks are kept in step with, whether events made there become
+ * calendar to sync with, whether timed tasks go on it and events made there become
  * tasks, and which calendars Today shows. The choices sync; the grant doesn't.
  */
 @Composable
@@ -80,7 +80,7 @@ private fun GoogleCalendarPlugin(calendar: GoogleCalendarController) {
     if (!connected) {
         Section(
             "Google Calendar",
-            footer = "Timed tasks go on a calendar you choose and stay in step with it, and Today shows the day's events.",
+            footer = "Today shows the day's events. You can also put timed tasks on a calendar and keep the two in step.",
         ) {
             Row(Modifier.padding(Metrics.md)) {
                 PButton("Connect Google Calendar", modifier = Modifier.testTag("calendar_connect"), onClick = connect)
@@ -91,6 +91,7 @@ private fun GoogleCalendarPlugin(calendar: GoogleCalendarController) {
     }
 
     val settings by calendar.settings.collectAsStateWithLifecycle()
+    val taskEvents by calendar.taskEvents.collectAsStateWithLifecycle()
     val calendars by calendar.calendars.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { calendar.loadCalendars() }
     val current = settings
@@ -103,7 +104,7 @@ private fun GoogleCalendarPlugin(calendar: GoogleCalendarController) {
         footer = "Only one device writes to the calendar at a time. Make a calendar called Takt in Google Calendar to keep tasks apart.",
     ) {
         Text(
-            "Keep timed tasks in", style = TaktTheme.type.label, color = TaktTheme.colors.mutedText,
+            "Calendar to sync with", style = TaktTheme.type.label, color = TaktTheme.colors.mutedText,
             modifier = Modifier.padding(start = Metrics.md, end = Metrics.md, top = Metrics.md),
         )
         ChoiceRow("Off", selected = current?.calendarId == null, tag = "calendar_two_way_off") {
@@ -116,6 +117,15 @@ private fun GoogleCalendarPlugin(calendar: GoogleCalendarController) {
             }
         }
         Hairline()
+        SwitchRow(
+            "Put timed tasks on the calendar",
+            checked = taskEvents && current?.calendarId != null,
+            enabled = current?.calendarId != null,
+            onCheckedChange = { on -> scope.launch { calendar.setTaskEvents(on) } },
+            detail = TASK_EVENTS_DETAIL,
+            modifier = Modifier.padding(horizontal = Metrics.md).testTag("calendar_task_events"),
+        )
+        Hairline(color = TaktTheme.colors.borderMuted)
         SwitchRow(
             "Turn new events into tasks",
             checked = current?.importEvents == true,
@@ -189,6 +199,9 @@ private fun CalendarCheckRow(title: String, color: androidx.compose.ui.graphics.
         }
     }
 }
+
+private const val TASK_EVENTS_DETAIL =
+    "Moving or renaming the event moves or renames the task. Turning this off deletes the events Takt made for tasks."
 
 private val DOT = 10.dp
 private val BOX = 20.dp
