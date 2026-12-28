@@ -446,6 +446,19 @@ are GRDB's `"yyyy-MM-dd HH:mm:ss.SSS"` text in UTC, and booleans are `0`/`1`.
   Supabase user. The app asks the user to confirm first. Every device keeps
   its local copy.
 
+  The body may be empty, or carry what the server needs to revoke Sign in with
+  Apple: `{ "apple": { "code", "client": "app" } }`. GoTrue keeps no Apple
+  token after a native sign-in, so the iPhone shows Apple's sheet again for a
+  fresh authorization code, which the server swaps for a token and revokes.
+  That happens after the account is deleted, so Apple can't stop it, and the
+  answer adds `"appleRevoked": true | false`. On `false` the app says how to
+  remove Takt in the iPhone's settings.
+
+  The Mac and Android apps don't send this yet. They sign in with Apple on the
+  web, where GoTrue hands the session a `provider_refresh_token`; they should
+  sign in again before deleting and send that as `{ "apple": {
+  "refreshToken", "client": "web" } }`.
+
 A connected assistant (a token carrying the `client_id` of an OAuth client,
 `docs/remote-mcp.md`) works as one more device: `GET /v1/account`, `POST
 /v1/devices`, `POST /v1/push` and `GET /v1/changes`. Everything else answers

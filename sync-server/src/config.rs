@@ -1,3 +1,4 @@
+pub use crate::apple::AppleConfig;
 use std::env;
 
 /// Credentials for deleting accounts (`POST /v1/account/delete`).
@@ -24,6 +25,9 @@ pub struct Config {
     /// Admin credentials for deleting accounts, or `None` when account deletion
     /// is not configured.
     pub admin: Option<AdminConfig>,
+    /// Credentials for revoking Sign in with Apple grants on account deletion,
+    /// or `None` when Apple revocation is not configured.
+    pub apple: Option<AppleConfig>,
 }
 
 fn normalise_base_url(raw: &str) -> &str {
@@ -99,6 +103,41 @@ impl Config {
         } else {
             None
         };
+        let apple_private_key = non_empty("APPLE_SIGNIN_PRIVATE_KEY")
+            .map(|pem| pem.replace("\\n", "\n"))
+            .or_else(|| {
+                let path = non_empty("APPLE_SIGNIN_PRIVATE_KEY_FILE")?;
+                match std::fs::read_to_string(&path) {
+                    Ok(contents) => {
+                        let trimmed = contents.trim();
+                        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            path = %path,
+                            %error,
+                            "could not read APPLE_SIGNIN_PRIVATE_KEY_FILE"
+                        );
+                        None
+                    }
+                }
+            });
+        let apple = match (
+            non_empty("APPLE_TEAM_ID"),
+            non_empty("APPLE_SIGNIN_KEY_ID"),
+            apple_private_key,
+        ) {
+            (Some(team_id), Some(key_id), Some(private_key)) => Some(AppleConfig {
+                team_id,
+                key_id,
+                private_key,
+                app_id: non_empty("APPLE_APP_ID")
+                    .unwrap_or_else(|| crate::apple::DEFAULT_APP_ID.to_owned()),
+                services_id: non_empty("APPLE_SERVICES_ID")
+                    .unwrap_or_else(|| crate::apple::DEFAULT_SERVICES_ID.to_owned()),
+            }),
+            _ => None,
+        };
         Ok(Config {
             database_url,
             port,
@@ -106,6 +145,7 @@ impl Config {
             auth_jwt_secret: non_empty("AUTH_JWT_SECRET")
                 .or_else(|| non_empty("SUPABASE_JWT_SECRET")),
             admin,
+            apple,
         })
     }
 }
@@ -240,5 +280,95 @@ mod tests {
             err,
             ConfigError::Missing("AUTH_URLS or SUPABASE_URL")
         ));
+    }
+
+    #[test]
+    fn apple_config_reads_inline_key_unescapes_newlines_and_applies_defaults() {
+        let cfg = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            ("AUTH_URLS", "https://auth.takt.example"),
+            ("APPLE_TEAM_ID", "TEAM123456"),
+            ("APPLE_SIGNIN_KEY_ID", "KEY9876543"),
+            (
+                "APPLE_SIGNIN_PRIVATE_KEY",
+                "-----BEGIN PRIVATE KEY-----\\nbody\\n-----END PRIVATE KEY-----",
+            ),
+        ])
+        .expect("config");
+        let apple = cfg.apple.expect("apple configured");
+        assert_eq!(apple.team_id, "TEAM123456");
+        assert_eq!(apple.key_id, "KEY9876543");
+        assert_eq!(
+            apple.private_key,
+            "-----BEGIN PRIVATE KEY-----\nbody\n-----END PRIVATE KEY-----"
+        );
+        assert_eq!(apple.app_id, "uk.co.maybeitssoftware.takt");
+        assert_eq!(apple.services_id, "uk.co.maybeitssoftware.takt.signin");
+
+        let custom = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            ("AUTH_URLS", "https://auth.takt.example"),
+            ("APPLE_TEAM_ID", "TEAM123456"),
+            ("APPLE_SIGNIN_KEY_ID", "KEY9876543"),
+            ("APPLE_SIGNIN_PRIVATE_KEY", "pem-data"),
+            ("APPLE_APP_ID", "com.example.app"),
+            ("APPLE_SERVICES_ID", "com.example.web"),
+        ])
+        .expect("config")
+        .apple
+        .expect("apple configured");
+        assert_eq!(custom.app_id, "com.example.app");
+        assert_eq!(custom.services_id, "com.example.web");
+    }
+
+    #[test]
+    fn apple_config_reads_key_file_and_returns_none_when_incomplete_or_unreadable() {
+        let cfg = from_pairs(&[
+            ("DATABASE_URL", "postgres://localhost/takt"),
+            ("AUTH_URLS", "https://auth.takt.example"),
+            ("APPLE_TEAM_ID", "TEAM123456"),
+            ("APPLE_SIGNIN_KEY_ID", "KEY9876543"),
+            (
+                "APPLE_SIGNIN_PRIVATE_KEY_FILE",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/apple_test_key.p8"
+                ),
+            ),
+        ])
+        .expect("config");
+        assert!(cfg.apple.is_some());
+
+        // Missing any of team id, key id, or key (including an unreadable path) => None, not Err.
+        for extra in [
+            vec![
+                ("APPLE_TEAM_ID", "TEAM123456"),
+                ("APPLE_SIGNIN_KEY_ID", "KEY1"),
+            ],
+            vec![
+                ("APPLE_TEAM_ID", "TEAM123456"),
+                ("APPLE_SIGNIN_PRIVATE_KEY", "pem"),
+            ],
+            vec![
+                ("APPLE_SIGNIN_KEY_ID", "KEY1"),
+                ("APPLE_SIGNIN_PRIVATE_KEY", "pem"),
+            ],
+            vec![
+                ("APPLE_TEAM_ID", "TEAM123456"),
+                ("APPLE_SIGNIN_KEY_ID", "KEY1"),
+                (
+                    "APPLE_SIGNIN_PRIVATE_KEY_FILE",
+                    "/nonexistent/takt-apple-key-does-not-exist.p8",
+                ),
+            ],
+        ] {
+            let mut pairs = vec![
+                ("DATABASE_URL", "postgres://localhost/takt"),
+                ("AUTH_URLS", "https://auth.takt.example"),
+            ];
+            pairs.extend(extra);
+            let cfg = from_pairs(&pairs).expect("boot never fails on missing apple config");
+            assert_eq!(cfg.apple, None);
+        }
     }
 }

@@ -332,8 +332,23 @@ public struct HTTPSyncTransport: SyncTransport {
 
   /// Deletes the account: its rows, its devices and the Supabase user. The
   /// apps ask the person to confirm first.
-  public func deleteAccount() async throws {
-    _ = try await send(post("v1/account/delete", body: Self.emptyObject))
+  ///
+  /// `appleAuthorizationCode`, fresh from Apple's sheet, lets the server
+  /// revoke Sign in with Apple. The answer is whether it did; nil when the
+  /// server didn't say.
+  @discardableResult
+  public func deleteAccount(appleAuthorizationCode: String? = nil) async throws -> Bool? {
+    var body = Self.emptyObject
+    if let code = appleAuthorizationCode {
+      body = try JSONEncoder().encode(["apple": ["code": code, "client": "app"]])
+    }
+    let answer = try await send(post("v1/account/delete", body: body))
+    // The account is gone by now, so an answer that can't be read is no failure.
+    return (try? JSONDecoder().decode(DeleteAnswer.self, from: answer))?.appleRevoked
+  }
+
+  private struct DeleteAnswer: Decodable {
+    var appleRevoked: Bool?
   }
 
   /// Any other request to the server: the shared-list routes, whose paths

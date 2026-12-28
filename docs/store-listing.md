@@ -165,7 +165,9 @@ recording under App Review Information → Attachment. CI runs
 six, pass 4000 characters, hold a password, or quote a label the iPhone app no
 longer shows. Change the notes when you rename one.
 
-**Account deletion:** Settings → Sync → Delete account (guideline 5.1.1(v)).
+**Account deletion:** Settings → Sync → Delete account (guideline 5.1.1(v)). An
+account that signs in with Apple is asked to confirm with Apple, and the server
+revokes it; that needs the `APPLE_*` settings in `sync-server/README.md`.
 
 **Screenshots:** 6.9" iPhone (1320×2868) and 13" iPad (2064×2752) — the
 build runs on iPad (`TARGETED_DEVICE_FAMILY` 1,2), so both are required. Three to five: Today, the outline, Focus with the timer, the

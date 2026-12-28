@@ -24,6 +24,9 @@ final class SyncController {
   let session: SyncSession
   /// The last sign-in attempt's failure, for the settings screen.
   var signInError: String?
+  /// The account is deleted but Apple still lists Takt for the person; the
+  /// settings screen says how to remove it, and clears this.
+  var needsAppleRemoval = false
   var isSigningIn = false
 
   @ObservationIgnored private let logger = Logger(subsystem: "uk.co.maybeitssoftware.takt", category: "SyncController")
@@ -136,9 +139,18 @@ final class SyncController {
   }
 
   /// Deletes the account on the server. True when it is gone.
+  ///
+  /// `appleAuthorizationCode` is for an account that signs in with Apple.
+  /// If Apple's side wasn't revoked, `needsAppleRemoval` says so.
   @discardableResult
-  func deleteAccount() async -> Bool {
-    await attempt { try await self.session.deleteAccount() }
+  func deleteAccount(appleAuthorizationCode: String? = nil) async -> Bool {
+    let usesApple = session.usesApple
+    var appleRevoked: Bool?
+    let deleted = await attempt {
+      appleRevoked = try await self.session.deleteAccount(appleAuthorizationCode: appleAuthorizationCode)
+    }
+    needsAppleRemoval = deleted && usesApple && appleRevoked != true
+    return deleted
   }
 
   @discardableResult

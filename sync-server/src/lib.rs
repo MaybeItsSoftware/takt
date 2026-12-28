@@ -10,6 +10,7 @@
 //! or a shared list it is a member of. A device sees the rows of the spaces
 //! its account is in, and no others.
 
+pub mod apple;
 pub mod auth;
 pub mod billing;
 pub mod changes;
@@ -50,6 +51,10 @@ pub struct AppState {
     /// Deletes Supabase users; `None` without the project's secret key, when
     /// deleting an account says it isn't set up.
     pub admin: Option<Arc<dyn devices::AccountAdmin>>,
+    /// Revokes Sign in with Apple grants after an account is deleted; `None`
+    /// without the Apple key, when deletion still proceeds and reports
+    /// `appleRevoked: false`.
+    pub apple: Option<Arc<dyn apple::AppleRevoker>>,
     /// Bumped whenever any process commits a push. See `notify.rs`.
     pub changes: watch::Receiver<u64>,
     /// Flips to true on SIGTERM so long-polls answer at once rather than
