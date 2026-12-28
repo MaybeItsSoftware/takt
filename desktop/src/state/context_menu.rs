@@ -140,6 +140,9 @@ impl App {
         if is_list {
             entries.push(self.item("taskPromoteList", "Pin to the sidebar"));
         }
+        if self.places_on() {
+            entries.push(self.item(super::places::TASK_PLACES, "Places…"));
+        }
         entries.push(self.item("taskAddLink", "Add a link…"));
         let links = self.task_links(task_id);
         for (ix, link) in links.iter().enumerate().take(5) {

@@ -324,6 +324,12 @@ resets there and then. A client built before it ignores the rows and never
 resets; on it the context simply carries over, and a reset another device
 made reaches it as an ordinary context change.
 
+Places on the map came with no migration, for the same reason: they are
+`preferences` rows, `places.place.<id>` for a place as JSON and
+`places.link.<series id>.<place id>` for a task tied to one
+(`core/src/places.rs`, [places](places.md)). A client built before them
+keeps and syncs the rows and shows nothing of them.
+
 `v37_shared_lists` adds three tables of the device's own, none of them
 synced or journalled: `sync_spaces` (the shared lists this account is in, as
 the last pull listed them: space, list, role, members), `sync_row_spaces`

@@ -8,10 +8,11 @@ use crate::keys::Bindings;
 use crate::state::sidebar::RowKind;
 use crate::state::{App, Overlay, Region};
 use crate::text_field::TextField;
+use takt_core::keymap::{CommandEntry, CommandSurface};
 use takt_core::palette::{PaletteCandidate, palette_rank, palette_rank_commands};
 
 /// What picking a row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     Command(String),
     /// A command typed in full: `due fri`, `tag errand`.
@@ -161,14 +162,28 @@ pub fn apply(app: &mut App, pick: Pick) {
 }
 
 fn commands(app: &App, query: &str) -> Vec<Item> {
-    let runnable: Vec<_> = app
+    let mut runnable: Vec<_> = app
         .bindings
         .commands
         .iter()
         .filter(|entry| app.palette_can_run(&entry.id))
         .cloned()
         .collect();
-    let ranked = palette_rank_commands(query.into(), runnable, app.prefs.recent_commands.clone());
+    runnable.extend(app.place_commands().map(|(id, title)| CommandEntry {
+        id: id.into(),
+        title: title.into(),
+        group: "Places".into(),
+        keys: Vec::new(),
+        surface_keys: Vec::new(),
+        surface: CommandSurface::Anywhere,
+        motion: false,
+        note: None,
+    }));
+    let ranked = palette_rank_commands(
+        query.into(),
+        runnable.clone(),
+        app.prefs.recent_commands.clone(),
+    );
     let typed = crate::state::typed::describe(query).map(|label| Item {
         title: label,
         detail: if app.selected().is_some() {
@@ -184,7 +199,7 @@ fn commands(app: &App, query: &str) -> Vec<Item> {
         .chain(
             ranked
                 .into_iter()
-                .filter_map(|id| app.bindings.entry(&id))
+                .filter_map(|id| runnable.iter().find(|entry| entry.id == id))
                 .map(|entry| Item {
                     title: entry.title.clone(),
                     detail: entry.group.clone(),

@@ -222,6 +222,7 @@ impl App {
             ViewMode::Outline if self.scope == Scope::Today => self.today_ids(),
             ViewMode::Board | ViewMode::Matrix => self.board_ids(),
             ViewMode::Outline => self.rows.iter().map(|row| row.task.id.clone()).collect(),
+            ViewMode::Map => self.place_task_ids(),
         }
     }
 

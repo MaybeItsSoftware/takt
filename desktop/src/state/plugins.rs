@@ -21,6 +21,7 @@ pub enum Plugin {
     Obsidian,
     MarkdownEditor,
     MetricSources,
+    Places,
     Mcp,
     Celebration,
 }
@@ -35,7 +36,7 @@ pub const GOOGLE_SWITCH: &str = "google";
 
 impl Plugin {
     /// In the order the page lists them.
-    pub const ALL: [Plugin; 9] = [
+    pub const ALL: [Plugin; 10] = [
         Plugin::GoogleCalendar,
         Plugin::GoogleTasks,
         Plugin::GoogleDrive,
@@ -43,6 +44,7 @@ impl Plugin {
         Plugin::Obsidian,
         Plugin::MarkdownEditor,
         Plugin::MetricSources,
+        Plugin::Places,
         Plugin::Mcp,
         Plugin::Celebration,
     ];
@@ -57,6 +59,7 @@ impl Plugin {
             Plugin::Obsidian => "obsidian",
             Plugin::MarkdownEditor => "markdown-editor",
             Plugin::MetricSources => "metric-sources",
+            Plugin::Places => "places",
             Plugin::Mcp => "mcp",
             Plugin::Celebration => "celebration",
         }
@@ -72,6 +75,7 @@ impl Plugin {
             Plugin::Obsidian => "Obsidian",
             Plugin::MarkdownEditor => "Markdown editor",
             Plugin::MetricSources => "Progress metrics",
+            Plugin::Places => "Places",
             Plugin::Mcp => "MCP",
             Plugin::Celebration => "Celebration",
         }
@@ -91,6 +95,9 @@ impl Plugin {
             }
             Plugin::MetricSources => {
                 "Read word and page counts from Obsidian, Beat, Google Docs, Apple Pages, or external tools."
+            }
+            Plugin::Places => {
+                "Tie tasks to places and see them on a map. The map comes from OpenStreetMap, which is told the area you look at."
             }
             Plugin::Mcp => "Add Takt's MCP server to the assistants on this Mac.",
             Plugin::Celebration => "A row's flourish and a quiet sound as a task is finished.",
@@ -265,6 +272,7 @@ impl App {
             // Nothing to set up, and nothing changes until it is asked for.
             Plugin::MarkdownEditor => true,
             Plugin::MetricSources => true,
+            Plugin::Places => self.has_places(),
             Plugin::Mcp => !p.ai_off,
             Plugin::Celebration => self.celebration_style() != super::celebration::Style::None,
         }
@@ -288,6 +296,7 @@ impl App {
                 }
                 self.notes_editor = None;
             }
+            Plugin::Places if !on => self.close_map(),
             Plugin::Celebration if !on => {
                 self.celebrating.clear();
                 self.celebration = None;
