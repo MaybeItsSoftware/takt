@@ -98,9 +98,26 @@ pub fn reminders(
     let tasks = open_dated_tasks(connection, zone)?;
 
     let mut out = Vec::new();
+    let to_come = |at: &i64| *at > now_ms && *at < end_ms;
     if settings.due_time {
         for task in &tasks {
-            if let Some(at) = task.due_at_ms.filter(|at| *at > now_ms && *at < end_ms) {
+            // A start at a time of day rings too: it is what a calendar
+            // event used to do. One that is also the due time rings once.
+            if let Some(at) = task
+                .start_at_ms
+                .filter(to_come)
+                .filter(|at| task.due_at_ms != Some(*at))
+            {
+                out.push(Reminder {
+                    id: format!("start.{}", task.id),
+                    kind: ReminderKind::DueTime,
+                    fire_at_ms: at,
+                    title: "Starting now".into(),
+                    body: task.title.clone(),
+                    task_id: Some(task.id.clone()),
+                });
+            }
+            if let Some(at) = task.due_at_ms.filter(to_come) {
                 out.push(Reminder {
                     id: format!("due.{}", task.id),
                     kind: ReminderKind::DueTime,
@@ -167,33 +184,50 @@ pub fn reminders(
     Ok(out)
 }
 
-/// An open task with a due time or a due day, and the local day it falls on.
+/// An open task with a start time, a due time or a due day.
 struct DatedTask {
     id: String,
     title: String,
     due_at_ms: Option<i64>,
     due_day: Option<NaiveDate>,
+    /// A start at a time of day; a start on a day alone is not one.
+    start_at_ms: Option<i64>,
 }
 
 /// Open tasks (not lists, not archived, not inside a closed or archived
-/// list item) that have a due time or a due day.
+/// list item) that have a start, a due time or a due day.
 fn open_dated_tasks(connection: &Connection, zone: Tz) -> Result<Vec<DatedTask>, CoreError> {
     let inactive = crate::focus::inactive_container_items(connection, None)?;
-    let rows: Vec<(String, String, Option<String>, Option<String>)> = all(
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<Row> = all(
         connection,
-        "SELECT t.id, t.title, t.dueAt, m.planningJSON FROM tasks t
+        "SELECT t.id, t.title, t.dueAt, m.planningJSON, m.startAt FROM tasks t
          LEFT JOIN task_metadata m ON m.taskId = t.id
          WHERE t.status = 'open' AND t.archivedAt IS NULL
            AND COALESCE(t.itemKind, 'task') = 'task'
-           AND (t.dueAt IS NOT NULL OR m.planningJSON IS NOT NULL)
+           AND (t.dueAt IS NOT NULL OR m.planningJSON IS NOT NULL OR m.startAt IS NOT NULL)
          ORDER BY t.dueAt, t.sortOrder, t.id",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        },
     )?;
     Ok(rows
         .into_iter()
         .filter(|(id, ..)| !inactive.contains(id))
-        .filter_map(|(id, title, due_at, planning)| {
+        .map(|(id, title, due_at, planning, start_at)| {
             let due_at_ms = due_at
                 .as_deref()
                 .and_then(parse_stored)
@@ -204,12 +238,18 @@ fn open_dated_tasks(connection: &Connection, zone: Tz) -> Result<Vec<DatedTask>,
                 .and_then(|planning| planning.due_date)
                 .and_then(|day| NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok());
             let due_day = due_at_ms.map(|at| local_day(at, zone)).or(planned_day);
-            due_day.map(|due_day| DatedTask {
+            let start_at_ms = start_at
+                .as_deref()
+                .and_then(parse_stored)
+                .filter(|at| at.with_timezone(&zone).time() != NaiveTime::MIN)
+                .map(|at| at.timestamp_millis());
+            DatedTask {
                 id,
                 title,
                 due_at_ms,
-                due_day: Some(due_day),
-            })
+                due_day,
+                start_at_ms,
+            }
         })
         .collect())
 }

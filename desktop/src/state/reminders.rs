@@ -77,7 +77,7 @@ impl App {
             (
                 "remind-due-time",
                 "Reminders",
-                "When a task's due time comes",
+                "When a task's start or due time comes",
                 on(p.remind_due_time),
             ),
             (

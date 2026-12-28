@@ -360,7 +360,7 @@ impl SettingRow {
                 "What the agent panel and quick ask run: Claude Code on its own profile or one of yours (a ~/.claude-<name> folder or a claude-<name> command), or Codex. New threads use it."
             }
             "key-hints" => "A small marking with the key beside buttons and rows that have one.",
-            "remind-due-time" => "A notification when a task's due time comes.",
+            "remind-due-time" => "A notification when a task's start or due time comes.",
             "remind-due-today" => "Each morning, a notification listing what is due that day.",
             "remind-due-today-at" => "When the morning reminder comes.",
             "remind-dailies" => "Each evening, a notification if dailies are still left.",
@@ -402,7 +402,7 @@ impl SettingRow {
                 "The Google calendar timed tasks go to, and that changes come back from."
             }
             "google-task-events" => {
-                "Off (the default), timed tasks go to Google Tasks, which Google Calendar shows on their day but without their time, and the events Takt made for them are deleted. On, each becomes an event at its time, and moving or renaming it there moves or renames the task."
+                "Off (the default), timed tasks go to Google Tasks, which Google Calendar shows on their day with the time in the title, and the events Takt made for them are deleted. On, each becomes an event at its time, and moving or renaming it there moves or renames the task."
             }
             "google-import-events" => {
                 "Off (the default), events you add in the calendar stay events. On, they come in as tasks as well, and moving or renaming one there moves or renames the task."

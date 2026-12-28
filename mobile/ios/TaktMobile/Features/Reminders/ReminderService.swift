@@ -69,7 +69,7 @@ struct ReminderSettingsSection: View {
 
   var body: some View {
     Section {
-      toggle("At a task's due time", \.dueTime, id: "settings.reminders.dueTime")
+      toggle("At a task's start or due time", \.dueTime, id: "settings.reminders.dueTime")
       toggle("Due today", \.dueToday, id: "settings.reminders.dueToday")
       if preferences.dueToday { time("Each morning at", \.dueTodayMinute) }
       toggle("Dailies left", \.dailiesLeft, id: "settings.reminders.dailiesLeft")
