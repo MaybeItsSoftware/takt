@@ -11,10 +11,11 @@ mod celebrate;
 mod chrome;
 mod commitment;
 mod dock;
-mod fading_text;
+pub mod fading_text;
 pub mod icons;
 mod link_preview;
 mod log_time;
+mod map;
 pub mod menus;
 mod notes_editor;
 pub mod panel;
@@ -143,6 +144,8 @@ pub struct Takt {
     platform_live: bool,
     /// Where the board's link ends were drawn, for the lines over them.
     board_links: board_links::Shared,
+    /// The Places plugin's map, made when it is first shown.
+    map: Option<gpui::Entity<crate::places::view::MapView>>,
     /// The board card and the card's subtask row under the pointer.
     hover_card: Option<String>,
     hover_row: Option<String>,
@@ -254,6 +257,7 @@ impl Takt {
             settings_wanted_front: false,
             platform_live: false,
             board_links: Default::default(),
+            map: None,
             hover_card: None,
             hover_row: None,
         };
@@ -1143,6 +1147,9 @@ impl Takt {
     }
 
     fn command_key(&mut self, keystroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
+        if self.map_key(keystroke, cx) {
+            return true;
+        }
         let Some(key) = spell(&Press::from_keystroke(keystroke)) else {
             return false;
         };
@@ -1840,6 +1847,7 @@ impl Render for Takt {
             window.appearance(),
             &self.app.prefs.appearance,
         );
+        self.prepare_map(t, cx);
         let settings = self.is_settings_window(window);
         // Sheets and pickers come up in the window in front.
         let popups = if settings {

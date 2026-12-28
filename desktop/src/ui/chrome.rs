@@ -2,7 +2,9 @@ use super::*;
 
 impl Takt {
     pub(super) fn title_bar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let modes = [ViewMode::Board, ViewMode::Outline, ViewMode::Matrix];
+        let modes = [ViewMode::Board, ViewMode::Outline, ViewMode::Matrix]
+            .into_iter()
+            .chain(self.app.places_on().then_some(ViewMode::Map));
         div()
             .h(px(TITLE_BAR_HEIGHT))
             .flex_none()
@@ -33,7 +35,7 @@ impl Takt {
                 div()
                     .flex()
                     .gap_1()
-                    .children(modes.into_iter().enumerate().map(|(ix, mode)| {
+                    .children(modes.enumerate().map(|(ix, mode)| {
                         let current = self.app.view_mode == mode;
                         div()
                             .id(("mode", ix))
@@ -1418,5 +1420,7 @@ fn mode_command(mode: ViewMode) -> &'static str {
         ViewMode::Board => "goBoard",
         ViewMode::Outline => "goOutline",
         ViewMode::Matrix => "goMatrix",
+        // Not in the catalogue, so it has no key to hint at.
+        ViewMode::Map => "",
     }
 }

@@ -13,6 +13,7 @@ mod google;
 mod keys;
 mod material_symbols;
 mod overlay;
+mod places;
 mod platform;
 mod state;
 mod sync;
