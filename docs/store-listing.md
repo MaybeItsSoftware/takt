@@ -136,6 +136,7 @@ user, not used for tracking, purpose **App Functionality** only:
 | Contact Info → Email Address | the sync account |
 | User Content → Other User Content | the synced tasks, notes and lists |
 | Identifiers → User ID | the account id that keys the synced rows |
+| Purchases → Purchase History | Takt Sync, which RevenueCat records against the account id |
 | Identifiers → Device ID | each signed-in device's generated id and name, for the devices list |
 
 Everything else: not collected. Collection only happens if the user signs in
@@ -146,20 +147,24 @@ to sync; that's still "collected" for Apple's purposes.
 **Export compliance:** already answered in the build
 (`ITSAppUsesNonExemptEncryption = NO`; it uses only HTTPS).
 
-**Sign-in for review:** App Review needs a working account.
-`scripts/review_account.sh` creates `appreview@maybeitssoftware.co.uk` with a
-password (confirmed, so it never needs mail) and prints the password; put it
-under App Review Information → Sign-In Information. Give the account a `comp`
-entitlement (`docs/sync.md`) so the reviewer can sync without buying Takt Sync;
-the notes say it has one.
+**Sign-in for review:** App Review needs a working account on Takt's own auth
+server (`auth.takt`). `TAKT_HOST=user@server scripts/review_account.sh` creates
+`appreview@maybeitssoftware.co.uk`, or gives it a new password, grants it Takt
+Sync as a `comp` entitlement (`docs/sync.md`) so the reviewer can sync without
+buying it, and signs in once to check. It prints the password; put it under App
+Review Information → Sign-In Information. `--check` changes nothing.
 
 **Review notes:** App Review held 1.0 on 17 November 2026 under guideline 2.1
 (Information Needed) and asked for six things. Paste
 [`app-review-notes.txt`](app-review-notes.txt) whole into App Review
 Information → Notes. It answers them in Apple's order. For item 1, record the
 screen on a physical iPhone running the latest iOS, from launch: add and
-complete a task, a Focus session, Settings → Sync → sign in with the review
-account, the Takt Sync purchase sheet (Sandbox), and Delete account. Attach the
+complete a task, a Focus session, then Settings → Sync → sign in with a
+throwaway account made for the recording, the Takt Sync purchase sheet
+(TestFlight purchases are Sandbox ones), and Delete account. **Never delete the
+review account in the recording**: App Review signs in with it afterwards.
+Don't use Sign in with Apple or Google with your own Apple ID or address for the
+throwaway, or it may open, and then delete, your real account. Attach the
 recording under App Review Information → Attachment. CI runs
 `scripts/check_app_review_notes.py`, which fails if the notes drop one of the
 six, pass 4000 characters, hold a password, or quote a label the iPhone app no
