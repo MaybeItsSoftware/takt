@@ -64,6 +64,10 @@ final class ThemeStore {
     didSet { defaults.set(deviceAppearance.rawValue, forKey: Keys.deviceAppearance) }
   }
 
+  /// The reader's own faces and text size, laid over whichever theme is in
+  /// force. Kept on this device and never synced, as on Android.
+  private(set) var typography: ThemeTypographyOverride
+
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private weak var model: WorkspaceModel?
   @ObservationIgnored private var rows: [StoredTheme] = []
@@ -78,6 +82,8 @@ final class ThemeStore {
     static let deviceEnabled = "theme.device.enabled"
     static let deviceSelected = "theme.device.selected"
     static let deviceAppearance = "theme.device.appearance"
+    /// The override as JSON, under the key and shape Android stores.
+    static let typography = "themeTypographyOverride"
   }
 
   init(defaults: UserDefaults = .standard) {
@@ -89,6 +95,9 @@ final class ThemeStore {
     deviceSelectedIdentifier = defaults.string(forKey: Keys.deviceSelected) ?? standard
     deviceAppearance =
       defaults.string(forKey: Keys.deviceAppearance).flatMap(AppearanceChoice.init(rawValue:)) ?? .system
+    typography =
+      defaults.data(forKey: Keys.typography)
+      .flatMap { try? JSONDecoder().decode(ThemeTypographyOverride.self, from: $0) } ?? ThemeTypographyOverride()
     theme = .standard
     theme = resolveTheme()
   }
@@ -146,6 +155,26 @@ final class ThemeStore {
     } else {
       write { try $0.setPreference(WorkspacePreferenceKey.themeAppearance, choice.rawValue) }
     }
+  }
+
+  // MARK: Fonts
+
+  /// The theme in force as it ships, before the reader's own type choices.
+  var themeSpecification: ThemeSpecification {
+    let identifier = effectiveIdentifier
+    return available.first { $0.identifier == identifier } ?? BuiltInThemeSpecifications.defaultTheme(for: .ios)
+  }
+
+  /// Sets the faces and text size for this device. An empty override hands
+  /// everything back to the theme.
+  func setTypography(_ override: ThemeTypographyOverride) {
+    typography = override
+    if override.isEmpty {
+      defaults.removeObject(forKey: Keys.typography)
+    } else if let data = try? JSONEncoder().encode(override) {
+      defaults.set(data, forKey: Keys.typography)
+    }
+    refresh()
   }
 
   // MARK: Imported themes
@@ -269,10 +298,7 @@ final class ThemeStore {
   // MARK: Resolution
 
   private func resolveTheme() -> Theme {
-    let identifier = effectiveIdentifier
-    let specification =
-      available.first { $0.identifier == identifier } ?? BuiltInThemeSpecifications.defaultTheme(for: .ios)
-    return Theme(specification: specification, displayScale: UIScreen.main.scale)
+    Theme(specification: typography.applied(to: themeSpecification), displayScale: UIScreen.main.scale)
   }
 
   private func refresh() {
