@@ -127,8 +127,62 @@ pub(super) fn field_line<V: EntityInputHandler>(
         .into_any_element()
 }
 
+/// A run with no spaces longer than this is cut into pieces, or a pasted
+/// address would be one piece wider than its box.
+const LONG_WORD: usize = 24;
+/// The longest piece such a run is cut into.
+const LONG_WORD_PIECE: usize = 12;
+
+/// Where a line may wrap, as byte offsets into it: before each word, and
+/// inside a word too long to fit (after its punctuation where it has some).
+fn wrap_cuts(line: &str) -> Vec<usize> {
+    let mut cuts = Vec::new();
+    let mut start = 0;
+    for word in line.split_inclusive(char::is_whitespace) {
+        if start > 0 && !word.starts_with(char::is_whitespace) {
+            cuts.push(start);
+        }
+        let bare = word.trim_end();
+        if bare.chars().count() > LONG_WORD {
+            let mut length = 0;
+            for (ix, c) in bare.char_indices() {
+                length += 1;
+                let next = ix + c.len_utf8();
+                let punctuated = length >= LONG_WORD_PIECE / 2 && "/?&=#-_.,:;".contains(c);
+                if next < bare.len() && (length == LONG_WORD_PIECE || punctuated) {
+                    cuts.push(start + next);
+                    length = 0;
+                }
+            }
+        }
+        start += word.len();
+    }
+    cuts
+}
+
+/// The field being typed into: wrapped when it holds several lines, else
+/// one clipped line.
+pub(super) fn editing_field<V: EntityInputHandler>(
+    field: &TextField,
+    placeholder: &str,
+    t: Tokens,
+    hook: Option<InputHook<V>>,
+) -> AnyElement {
+    if field.multiline {
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(wrapped_field(field, placeholder, t, hook))
+            .into_any_element()
+    } else {
+        field_line(field, placeholder, t, hook)
+    }
+}
+
 /// The field as lines that wrap at words, for a box narrower than its
-/// text: the notes editor, the agent's message. Each line is a child of the
+/// text: the notes editor, the inspector's notes, the agent's message. Each line is a child of the
 /// element that scrolls them, so the caret's line can be scrolled to.
 pub(super) fn wrapped_field<V: EntityInputHandler>(
     field: &TextField,
@@ -160,14 +214,7 @@ pub(super) fn wrapped_field<V: EntityInputHandler>(
                 marked.end,
                 field.cursor,
             ];
-            // Each word starts a piece, so the line can wrap between them.
-            let mut previous_space = false;
-            for (ix, c) in line.char_indices() {
-                if previous_space && !c.is_whitespace() {
-                    cuts.push(line_start + ix);
-                }
-                previous_space = c.is_whitespace();
-            }
+            cuts.extend(wrap_cuts(line).into_iter().map(|ix| line_start + ix));
             cuts.retain(|cut| (line_start..=line_end).contains(cut));
             cuts.sort_unstable();
             cuts.dedup();
@@ -181,6 +228,7 @@ pub(super) fn wrapped_field<V: EntityInputHandler>(
                 let composing = from >= marked.start && to <= marked.end && from < to;
                 pieces.push(
                     div()
+                        .debug_selector(|| format!("field-piece-{from}"))
                         .whitespace_nowrap()
                         .when(selected, |d| d.bg(t.accent.opacity(0.3)))
                         .when(composing, |d| d.underline())
@@ -750,4 +798,76 @@ pub(super) fn spinner(id: &'static str, size: f32, colour: Hsla) -> AnyElement {
             },
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use gpui::{TestAppContext, WindowAppearance};
+    use takt_core::theme::model::CoreThemePlatform;
+
+    const WIDTH: f32 = 240.;
+
+    struct Box240(TextField);
+
+    impl Render for Box240 {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let theme = crate::state::library::Theme(Box::new(
+                takt_core::theme::builtins::default_theme(CoreThemePlatform::Macos).clone(),
+            ));
+            let t = Tokens::of(&theme, WindowAppearance::Light, "light");
+            div()
+                .w(px(WIDTH))
+                .flex()
+                .child(editing_field::<Takt>(&self.0, "", t, None))
+        }
+    }
+
+    /// Pasting into notes used to run off the side of the inspector.
+    #[gpui::test]
+    fn pasted_text_stays_inside_the_notes_box(cx: &mut TestAppContext) {
+        let paste = format!(
+            "short line\n{}\nhttps://example.com/{}?q={}",
+            "a long sentence that has to wrap ".repeat(8),
+            "segment/".repeat(12),
+            "x".repeat(200),
+        );
+        let mut field = TextField::multiline("");
+        field.insert(&paste);
+        let (_, cx) = cx.add_window_view(|_, _| Box240(field.clone()));
+        cx.run_until_parked();
+        let mut drawn = 0;
+        for from in 0..paste.len() {
+            let selector: &'static str = Box::leak(format!("field-piece-{from}").into_boxed_str());
+            if let Some(bounds) = cx.debug_bounds(selector) {
+                drawn += 1;
+                assert!(
+                    bounds.left() >= px(0.) && bounds.right() <= px(WIDTH),
+                    "the piece at byte {from} is drawn outside the box: {bounds:?}"
+                );
+            }
+        }
+        assert!(drawn > 40, "only {drawn} pieces were drawn");
+    }
+
+    #[test]
+    fn a_line_wraps_before_words_and_inside_very_long_ones() {
+        assert_eq!(wrap_cuts("one two  three"), vec![4, 9]);
+        assert_eq!(wrap_cuts("internationalisation"), Vec::<usize>::new());
+        for line in [
+            "https://example.com/a/very/long/path?with=a&query=string",
+            "éééééééééééééééééééééééééééééééééééééééé",
+            "see abcdefghijklmnopqrstuvwxyzabcdefghij now",
+        ] {
+            let mut ends = wrap_cuts(line);
+            ends.push(line.len());
+            let mut from = 0;
+            for to in ends {
+                // Slicing panics off a character boundary.
+                let piece = &line[from..to];
+                assert!(piece.trim_end().chars().count() <= LONG_WORD, "{piece:?}");
+                from = to;
+            }
+        }
+    }
 }

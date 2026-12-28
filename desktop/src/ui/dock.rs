@@ -212,7 +212,7 @@ impl Takt {
                             .border_color(t.accent)
                             .bg(t.background)
                             .flex()
-                            .child(field_line(&self.field, "", t, self.input_hook()))
+                            .child(editing_field(&self.field, "", t, self.input_hook()))
                             .into_any_element()
                     } else {
                         let tone = if stop.empty {
