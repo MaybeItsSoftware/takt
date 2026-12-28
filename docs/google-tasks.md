@@ -18,17 +18,41 @@ and anything deeper is mirrored flat rather than pushed into a shape Google
 will refuse.
 
 Google Tasks stores a due **day** and silently discards any time sent with it.
-The day is taken in your calendar and sent as midnight UTC; reading one back
-reverses that. Doing either half naively moves a late-evening task to the wrong
-day, in opposite directions on either side of Greenwich.
+The day is taken in your own time zone and sent as midnight UTC. So that the
+time is not lost, a timed task carries it at the front of its Google title:
 
-A task typed in Google Tasks comes in with that day and no time. With
+| Task has | Google title | Google day |
+| --- | --- | --- |
+| a start time | `18:00 · Physio` | the start's |
+| a start time and an estimate ending the same day | `18:00–19:30 · Physio` | the start's |
+| a due time, no start time | `18:00 · Physio` | the deadline's |
+| a due date, no start time | `Physio` | the deadline's |
+| only a start day | `Physio` | the start's |
+
+The start wins over a later deadline: it is when you mean to do the task, and
+where its calendar event would have been. A title that already says the same
+time (`Physio 6pm`) is left alone. A due "time" of midnight, or the midnight
+UTC an imported Checkvist date is stored as, counts as a date.
+
+The prefix exists only in Google. Takt's title is never written from it, and an
+existing prefix is replaced, not stacked. Editing the time in Google does not
+move the task: it is a rewritten title, and Takt's goes back over it.
+
+A task typed in Google Tasks comes in due that day, as a date with no time. A
+title typed with the prefix (`18:00 · Physio`) comes in as `Physio` starting
+then. With
 **Read times from task titles** on (off by default), a written time in its
 title — `14:00`, `2pm`, `9.30am` — is its start on that day, and a range —
-`14:00–15:00`, `2-3pm`, `9.30am to 11` — its start and length; such a task
-is due by the end of its day rather than at noon, because a start after its
-deadline is refused. Words such as "tonight" don't count, nor does a bare
-`2-3`. The title itself is left as it is.
+`14:00–15:00`, `2-3pm`, `9.30am to 11` — its start and length. Words such as "tonight" don't count, nor does a bare
+`2-3`. A title read this way is left as it is.
+
+Google Tasks cannot ring at a time it does not keep, so timed reminders come
+from Takt's own apps (docs/reminders.md).
+
+**Only the Mac app runs the mirror.** A task added on a phone reaches Google
+Tasks once the Mac has synced it and run a pass. A task with an event on the
+two-way calendar (docs/google-calendar.md) is left out, so nothing shows in
+Google Calendar twice.
 
 Turning Google Tasks off stops the mirror and leaves Google Tasks as it was.
 **Remove Takt's lists from Google Tasks** (on the Google page whenever the
@@ -92,14 +116,13 @@ than being dropped.
 
 ## How it is put together
 
-Three pieces, deliberately separate, because the interesting part is the
-decision and the decision should be readable without a network:
+The deciding is the Rust core's, so it can be tested without a network:
 
 | Piece | Where | What it is |
 | --- | --- | --- |
-| `GoogleTasksMirror` | `Sources/TaktCore/` | Pure. Given both sides and what was last pushed, returns the operations and the conflicts. All the rules above live here, and so do their tests. |
-| `NativeGoogleTasksIntegrationPlugin` | `Takt/Plugins/Native/GoogleTasks/` | Transport. Lists, tasks, create, patch, delete, and paging. Knows nothing about when. |
-| `GoogleTasksMirrorService` | `Takt/Plugins/Native/GoogleTasks/` | The driver. Snapshots the workspace, runs the planner, carries out the plan, writes the ledger and the log. |
+| Planner | `core/src/google_tasks.rs` | Pure. Given both sides and what was last pushed, returns the operations and the conflicts. |
+| Projection and adoption | `core/src/google_tasks/mirror.rs` | What each task looks like in Google (title, day, what is left out), and what a task typed there becomes. |
+| Driver | `desktop/src/google/tasks.rs` | HTTP, the ledger and the log. |
 
 ### The ledger
 

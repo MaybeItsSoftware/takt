@@ -7,8 +7,10 @@ edit, complete or delete the task and the event follows.
 **Task events are off by default** (the synced preference
 `googleCalendar.taskEvents`: *Put timed tasks on the calendar*, on the Mac,
 the iPhone and Android). Off, tasks reach Google Calendar through the Mac's
-Google Tasks mirror (docs/google-tasks.md) instead, on their day but without
-their time, since Google Tasks keeps no time. Turning it off makes each pass
+Google Tasks mirror (docs/google-tasks.md) instead, on their day, with the
+time at the front of the title since Google Tasks keeps none. Turning it on is
+the deliberate way to block time: each timed task is then an event, and not
+also a Google Task. Turning it off makes each pass
 treat every task as wanting no event, so the events Takt made for tasks are
 deleted and their links dropped, which puts the tasks back in the Tasks
 mirror. The one exception is an event made in Google and imported as a task

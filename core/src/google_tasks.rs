@@ -27,6 +27,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::swift_text;
 
+mod mirror;
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct GoogleTasksLocalList {
     pub id: String,
