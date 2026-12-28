@@ -38,6 +38,9 @@ private struct SyncSettingsForm: View {
   @State private var usesOtherServer = false
   @State private var isConfirmingSignOut = false
   @State private var isConfirmingDelete = false
+  /// Apple's sheet didn't answer with a code, and why: offers deleting without it.
+  @State private var isOfferingDeleteWithoutApple = false
+  @State private var appleProblem = ""
   /// The nonce whose hash went into the Apple request, kept for Supabase.
   @State private var appleNonce = ""
   /// What "Forgot password?" or "Create account" sent.
@@ -79,6 +82,22 @@ private struct SyncSettingsForm: View {
           .background(theme.raised, in: RoundedRectangle(cornerRadius: theme.radius.panel))
           .overlay(RoundedRectangle(cornerRadius: theme.radius.panel).strokeBorder(theme.border, lineWidth: theme.stroke))
       }
+    }
+    // On the list, not the delete row, which goes when the account does.
+    .alert("Delete without Apple?", isPresented: $isOfferingDeleteWithoutApple) {
+      Button("Delete anyway", role: .destructive) { Task { await controller.deleteAccount() } }
+        .accessibilityIdentifier("sync.deleteWithoutApple")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("\(appleProblem) Your account can still be deleted, but you would remove Takt from your Apple Account yourself.")
+    }
+    .alert("Account deleted", isPresented: $controller.needsAppleRemoval) {
+      Button("OK") {}
+    } message: {
+      Text(
+        "Takt is still listed in your Apple Account. To remove it, open the Settings app, tap your name, "
+          + "then Sign in with Apple, and choose Takt."
+      )
     }
   }
 
@@ -191,12 +210,13 @@ private struct SyncSettingsForm: View {
       Button("Delete account…", role: .destructive) { isConfirmingDelete = true }
         .accessibilityIdentifier("sync.deleteAccount")
         .confirmationDialog("Delete your sync account?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-          Button("Delete account", role: .destructive) { Task { await controller.deleteAccount() } }
+          Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             .accessibilityIdentifier("sync.confirmDelete")
         } message: {
           Text(
             "This deletes \(session.email ?? "your account") and everything synced to it, and signs out every device. "
               + "Each device keeps its own copy of the workspace, and this iPhone keeps its tasks. It can't be undone."
+              + (session.usesApple ? " Apple will ask you to confirm it's you." : "")
           )
         }
     } footer: {
@@ -338,6 +358,24 @@ private struct SyncSettingsForm: View {
       // Closing the sheet is an answer, not a failure.
       if (error as? ASAuthorizationError)?.code == .canceled { return }
       controller.signInError = error.localizedDescription
+    }
+  }
+
+  /// Deletes the account. One that signs in with Apple asks Apple first, for
+  /// the code the server needs to revoke it; someone who can't give one can
+  /// still delete.
+  private func deleteAccount() async {
+    guard session.usesApple else {
+      await controller.deleteAccount()
+      return
+    }
+    do {
+      let code = try await AppleReauthorization.code(for: session.appleUserID)
+      await controller.deleteAccount(appleAuthorizationCode: code)
+    } catch {
+      appleProblem =
+        error as? SyncError == .cancelled ? "Apple didn't confirm it's you." : error.localizedDescription
+      isOfferingDeleteWithoutApple = true
     }
   }
 

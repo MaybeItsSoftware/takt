@@ -252,3 +252,7 @@ cd mobile/android
   `takt://auth-callback` is missing from the project's Redirect URLs.
 - **"Delete account" answers that it isn't set up.** Set
   `SUPABASE_SECRET_KEY` on the server.
+- **"Takt is still listed in your Apple Account" after deleting.** The account
+  is gone, but the server couldn't revoke Sign in with Apple. That needs
+  `APPLE_TEAM_ID`, `APPLE_SIGNIN_KEY_ID` and the key itself, from the team that
+  signs the app.

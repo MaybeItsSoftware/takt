@@ -14,6 +14,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use takt_sync_server::apple::{AppleClient, AppleCredential, AppleGrant, AppleRevoker};
 use takt_sync_server::auth::{MultiVerifier, Verifier};
 use takt_sync_server::devices::AccountAdmin;
 use takt_sync_server::{AppState, MIGRATOR, notify, router};
@@ -26,21 +27,67 @@ const SECRET: &str = "test-jwt-secret";
 
 /// Stands in for Supabase's admin API, recording whom it deleted.
 #[derive(Default)]
-struct FakeAdmin(Mutex<Vec<Uuid>>);
+struct FakeAdmin(Mutex<Vec<Uuid>>, Mutex<Option<String>>);
 
 impl AccountAdmin for FakeAdmin {
     fn delete_user(
         &self,
         user: Uuid,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+        if let Some(error) = self.1.lock().expect("lock").clone() {
+            return Box::pin(async move { Err(error) });
+        }
         self.0.lock().expect("lock").push(user);
         Box::pin(async { Ok(()) })
+    }
+}
+
+/// Stands in for Apple's token endpoints, recording grants and observing
+/// committed database state when revocation runs.
+struct FakeApple {
+    pool: PgPool,
+    grants: Mutex<Vec<AppleGrant>>,
+    rows_when_called: Mutex<Vec<i64>>,
+    error: Mutex<Option<String>>,
+}
+
+impl FakeApple {
+    fn new(pool: PgPool) -> Self {
+        FakeApple {
+            pool,
+            grants: Mutex::default(),
+            rows_when_called: Mutex::default(),
+            error: Mutex::default(),
+        }
+    }
+}
+
+impl AppleRevoker for FakeApple {
+    fn revoke(
+        &self,
+        grant: AppleGrant,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+        self.grants.lock().expect("lock").push(grant);
+        let error = self.error.lock().expect("lock").clone();
+        let pool = self.pool.clone();
+        Box::pin(async move {
+            let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rows")
+                .fetch_one(&pool)
+                .await
+                .expect("count rows during revoke");
+            self.rows_when_called.lock().expect("lock").push(remaining);
+            match error {
+                Some(message) => Err(message),
+                None => Ok(()),
+            }
+        })
     }
 }
 
 struct Server {
     app: Router,
     admin: Arc<FakeAdmin>,
+    apple: Arc<FakeApple>,
     users: Mutex<HashMap<String, Uuid>>,
     _stop: watch::Sender<bool>,
 }
@@ -63,14 +110,25 @@ async fn server_with_verifier(
     billing: takt_sync_server::billing::Billing,
     verifier: MultiVerifier,
 ) -> Server {
+    server_with_options(pool, billing, verifier, true).await
+}
+
+async fn server_with_options(
+    pool: PgPool,
+    billing: takt_sync_server::billing::Billing,
+    verifier: MultiVerifier,
+    with_apple: bool,
+) -> Server {
     let realtime = takt_sync_server::realtime::prepare(&pool).await;
     let changes = notify::spawn_listener(&pool).await.expect("listen");
     let (stop, shutdown) = watch::channel(false);
     let admin = Arc::new(FakeAdmin::default());
+    let apple = Arc::new(FakeApple::new(pool.clone()));
     let state = AppState {
         pool,
         verifier: Arc::new(verifier),
         admin: Some(admin.clone()),
+        apple: with_apple.then(|| apple.clone() as Arc<dyn AppleRevoker>),
         changes,
         shutdown,
         realtime,
@@ -80,6 +138,7 @@ async fn server_with_verifier(
     Server {
         app: router(state),
         admin,
+        apple,
         users: Mutex::default(),
         _stop: stop,
     }
@@ -1687,4 +1746,212 @@ async fn two_issuers_share_an_account_and_unknown_issuers_are_refused(pool: PgPo
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
+}
+
+impl Server {
+    async fn call_raw(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        content_type: Option<&str>,
+        raw_body: &'static str,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(token) = token {
+            let (jwt, device) = token.split_once('|').unwrap_or((token, ""));
+            request = request.header("authorization", format!("Bearer {jwt}"));
+            if !device.is_empty() {
+                request = request.header("x-priority-device", device);
+            }
+        }
+        if let Some(ct) = content_type {
+            request = request.header("content-type", ct);
+        }
+        let request = request.body(Body::from(raw_body)).expect("request");
+        let response = self.app.clone().oneshot(request).await.expect("response");
+        let status = response.status();
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, value)
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn deleting_an_account_revokes_apple_grant_after_committing(pool: PgPool) {
+    let server = server(pool.clone()).await;
+    let (_, token) = server.sign_up("apple@example.com", "Phone").await;
+    server
+        .push(
+            &token,
+            json!([{"table": "tasks", "id": "T1", "op": "upsert", "hlc": hlc(1000, "p"),
+                    "values": {"title": "x"}}]),
+        )
+        .await;
+    let me = server.users.lock().expect("lock")["apple@example.com"];
+
+    let (status, body) = server
+        .call(
+            "POST",
+            "/v1/account/delete",
+            Some(&token),
+            Some(json!({ "apple": { "code": "apple-code-1", "client": "app" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true, "appleRevoked": true }));
+    assert_eq!(*server.admin.0.lock().expect("lock"), vec![me]);
+    assert_eq!(
+        *server.apple.grants.lock().expect("lock"),
+        vec![AppleGrant {
+            credential: AppleCredential::Code("apple-code-1".into()),
+            client: AppleClient::App,
+        }]
+    );
+    assert_eq!(
+        *server.apple.rows_when_called.lock().expect("lock"),
+        vec![0],
+        "rows were committed as deleted before Apple revocation ran"
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn apple_revocation_failure_or_unconfigured_server_still_deletes_account(pool: PgPool) {
+    let server = server(pool.clone()).await;
+    let (_, token) = server.sign_up("apple@example.com", "Phone").await;
+    server
+        .push(
+            &token,
+            json!([{"table": "tasks", "id": "T1", "op": "upsert", "hlc": hlc(1000, "p"),
+                    "values": {"title": "x"}}]),
+        )
+        .await;
+    *server.apple.error.lock().expect("lock") =
+        Some("apple token exchange: 400 Bad Request (invalid_grant)".into());
+
+    let (status, body) = server
+        .call(
+            "POST",
+            "/v1/account/delete",
+            Some(&token),
+            Some(json!({ "apple": { "code": "expired" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true, "appleRevoked": false }));
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rows")
+        .fetch_one(&pool)
+        .await
+        .expect("rows");
+    let devices: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices")
+        .fetch_one(&pool)
+        .await
+        .expect("devices");
+    assert_eq!(rows, 0);
+    assert_eq!(devices, 0);
+
+    // Server without Apple credentials configured: still 200 with appleRevoked false.
+    let unconfigured = server_with_options(
+        pool.clone(),
+        takt_sync_server::billing::Billing::default(),
+        MultiVerifier::from_single(Verifier::with_secret(ISSUER, SECRET)),
+        false,
+    )
+    .await;
+    let (_, token2) = unconfigured.sign_up("apple2@example.com", "Phone").await;
+    let (status, body) = unconfigured
+        .call(
+            "POST",
+            "/v1/account/delete",
+            Some(&token2),
+            Some(json!({ "apple": { "code": "any-code" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true, "appleRevoked": false }));
+    let devices: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices")
+        .fetch_one(&pool)
+        .await
+        .expect("devices");
+    assert_eq!(devices, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn delete_account_without_grant_or_with_bad_body_or_admin_failure(pool: PgPool) {
+    let server = server(pool.clone()).await;
+    let (_, first) = server.sign_up("one@example.com", "Mac").await;
+    let (_, second) = server.sign_up("two@example.com", "Phone").await;
+    let (_, third) = server.sign_up("three@example.com", "Phone").await;
+    server
+        .push(
+            &third,
+            json!([{"table": "tasks", "id": "T3", "op": "upsert", "hlc": hlc(1000, "p"),
+                    "values": {"title": "keep"}}]),
+        )
+        .await;
+
+    // Empty body (no content-type) and `{}` both answer `{"ok": true}` without touching Apple.
+    let (status, body) = server
+        .call_raw("POST", "/v1/account/delete", Some(&first), None, "")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true }));
+
+    let (status, body) = server
+        .call("POST", "/v1/account/delete", Some(&second), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true }));
+    assert!(server.apple.grants.lock().expect("lock").is_empty());
+
+    // Malformed JSON and incomplete grant both fail with 400 before anything is deleted.
+    for bad in [
+        "{not-json",
+        r#"{"apple":{}}"#,
+        r#"{"apple":{"code":"x","client":"watch"}}"#,
+    ] {
+        let (status, _) = server
+            .call_raw(
+                "POST",
+                "/v1/account/delete",
+                Some(&third),
+                Some("application/json"),
+                bad,
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(server.admin.0.lock().expect("lock").len(), 2);
+    assert!(server.apple.grants.lock().expect("lock").is_empty());
+
+    // Admin failure rolls back the deletion and never calls Apple revocation.
+    *server.admin.1.lock().expect("lock") = Some("auth admin down".into());
+    let (status, _) = server
+        .call(
+            "POST",
+            "/v1/account/delete",
+            Some(&third),
+            Some(json!({ "apple": { "code": "must-not-be-spent" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(
+        server.apple.grants.lock().expect("lock").is_empty(),
+        "failed deletion must never spend the Apple code"
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rows")
+        .fetch_one(&pool)
+        .await
+        .expect("rows");
+    let devices: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices")
+        .fetch_one(&pool)
+        .await
+        .expect("devices");
+    assert_eq!(rows, 1);
+    assert_eq!(devices, 1);
 }

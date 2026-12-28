@@ -4,9 +4,11 @@
 //! server only learns of a device when it registers itself after signing in.
 
 use crate::AppState;
+use crate::apple::AppleGrant;
 use crate::auth::{Caller, DEVICE_HEADER};
 use crate::config::AdminConfig;
 use crate::error::{AppError, Result};
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -143,14 +146,33 @@ pub async fn sign_out(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Default, Deserialize)]
+struct DeleteAccountRequest {
+    apple: Option<AppleGrant>,
+}
+
+fn parse_delete_request(body: &[u8]) -> Result<DeleteAccountRequest> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(DeleteAccountRequest::default());
+    }
+    serde_json::from_slice(body)
+        .map_err(|_| AppError::BadRequest("malformed account deletion request".into()))
+}
+
 /// `POST /v1/account/delete`: deletes every row in the account's own space,
 /// its devices, and then the Supabase user, after handing each list it
 /// shares to the member longest in it, so the email is free and no token
 /// can be refreshed. Each device keeps its own local copy.
+///
+/// When the body carries `{ "apple": AppleGrant }`, the grant is revoked at
+/// Apple only after the database transaction commits, inside a spawned task so
+/// a client that disconnects early does not cancel the revocation.
 pub async fn delete_account(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
+    body: Bytes,
 ) -> Result<Json<Value>> {
+    let request = parse_delete_request(&body)?;
     let Some(admin) = state.admin.as_deref() else {
         return Err(AppError::Unavailable(
             "deleting accounts isn't set up on this server".into(),
@@ -183,7 +205,45 @@ pub async fn delete_account(
         .map_err(AppError::Internal)?;
     tx.commit().await?;
     tracing::info!(account = %caller.account, "deleted an account");
-    Ok(Json(json!({ "ok": true })))
+
+    let Some(grant) = request.apple else {
+        return Ok(Json(json!({ "ok": true })));
+    };
+    let Some(revoker) = state.apple.as_ref() else {
+        tracing::warn!(
+            account = %caller.account,
+            "deleted account without revoking Sign in with Apple: revocation is not configured"
+        );
+        return Ok(Json(json!({ "ok": true, "appleRevoked": false })));
+    };
+    let account = caller.account;
+    let revoker = Arc::clone(revoker);
+    let apple_revoked = match tokio::spawn(async move {
+        match revoker.revoke(grant).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(
+                    %account,
+                    %error,
+                    "deleted account, but Sign in with Apple revocation failed"
+                );
+                false
+            }
+        }
+    })
+    .await
+    {
+        Ok(revoked) => revoked,
+        Err(error) => {
+            tracing::warn!(
+                %account,
+                %error,
+                "deleted account, but Sign in with Apple revocation task failed"
+            );
+            false
+        }
+    };
+    Ok(Json(json!({ "ok": true, "appleRevoked": apple_revoked })))
 }
 
 /// What the server needs of Supabase's admin API. A trait so the tests can

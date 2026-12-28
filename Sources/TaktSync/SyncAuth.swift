@@ -17,12 +17,22 @@ public struct SyncAuthUser: Equatable, Sendable {
   /// profile — for the account button. Nil for an email-and-password account.
   public var name: String?
   public var avatarURL: URL?
+  /// Whether Sign in with Apple is one of the account's ways in, so deleting
+  /// it has an Apple grant to revoke.
+  public var usesApple: Bool
+  /// Apple's own id for the person, when Supabase has said it.
+  public var appleUserID: String?
 
-  public init(id: String, email: String?, name: String? = nil, avatarURL: URL? = nil) {
+  public init(
+    id: String, email: String?, name: String? = nil, avatarURL: URL? = nil, usesApple: Bool = false,
+    appleUserID: String? = nil
+  ) {
     self.id = id
     self.email = email
     self.name = name
     self.avatarURL = avatarURL
+    self.usesApple = usesApple
+    self.appleUserID = appleUserID
   }
 }
 
@@ -154,13 +164,18 @@ public final class SupabaseSyncAuth: SyncAuthenticating {
     try? await client.signOut(scope: .local)
   }
 
-  private static func user(_ user: User) -> SyncAuthUser {
+  static func user(_ user: User) -> SyncAuthUser {
     // Google writes `avatar_url` and `picture`, GitHub-style providers only
     // the first; the name is `full_name` or `name` depending on the provider.
     let metadata = user.userMetadata
     let avatar = (metadata["avatar_url"]?.stringValue ?? metadata["picture"]?.stringValue).flatMap(URL.init(string:))
     let name = metadata["full_name"]?.stringValue ?? metadata["name"]?.stringValue
-    return SyncAuthUser(id: user.id.uuidString.lowercased(), email: user.email, name: name, avatarURL: avatar)
+    let apple = user.identities?.first { $0.provider == "apple" }
+    let providers = user.appMetadata["providers"]?.arrayValue?.compactMap(\.stringValue) ?? []
+    return SyncAuthUser(
+      id: user.id.uuidString.lowercased(), email: user.email, name: name, avatarURL: avatar,
+      usesApple: apple != nil || providers.contains("apple"),
+      appleUserID: apple?.identityData?["sub"]?.stringValue)
   }
 
   /// A refresh Supabase refused, or no session to refresh, is signed out.

@@ -1,6 +1,7 @@
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use std::time::Duration;
+use takt_sync_server::apple::{AppleRevoker, AppleSignIn};
 use takt_sync_server::auth::MultiVerifier;
 use takt_sync_server::config::Config;
 use takt_sync_server::devices::{AccountAdmin, SupabaseAdmin};
@@ -31,6 +32,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {
             tracing::warn!(
                 "deleting accounts is off: set AUTH_ADMIN_JWT_SECRET or SUPABASE_SECRET_KEY"
+            );
+            None
+        }
+    };
+    let apple = match &config.apple {
+        Some(apple_config) => match AppleSignIn::new(apple_config) {
+            Ok(revoker) => Some(Arc::new(revoker) as Arc<dyn AppleRevoker>),
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "Sign in with Apple revocation is off: bad private key"
+                );
+                None
+            }
+        },
+        None => {
+            tracing::warn!(
+                "Sign in with Apple revocation is off: set APPLE_TEAM_ID, APPLE_SIGNIN_KEY_ID and APPLE_SIGNIN_PRIVATE_KEY (or APPLE_SIGNIN_PRIVATE_KEY_FILE)"
             );
             None
         }
@@ -81,6 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         verifier,
         admin,
+        apple,
         changes,
         shutdown,
         realtime,

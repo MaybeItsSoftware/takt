@@ -140,6 +140,9 @@ public final class SyncSession {
 
   /// The email shown as "Signed in as …": the account's, once known.
   public var email: String? { account?.email ?? credentials?.email }
+  /// Whether the account signs in with Apple, and Apple's id for the person.
+  public var usesApple: Bool { auth.currentUser?.usesApple ?? false }
+  public var appleUserID: String? { auth.currentUser?.appleUserID }
 
   // MARK: - Rhythm
 
@@ -346,12 +349,17 @@ public final class SyncSession {
   /// Deletes the account: its rows on the server, its devices and the
   /// Supabase user. Each device keeps its own copy of the workspace. The
   /// apps ask the person to confirm first.
-  public func deleteAccount() async throws {
-    try await signedInCall { try await $0.deleteAccount() }
+  ///
+  /// For an account that `usesApple`, pass a fresh authorization code so the
+  /// server can revoke Sign in with Apple. True when it did.
+  @discardableResult
+  public func deleteAccount(appleAuthorizationCode: String? = nil) async throws -> Bool? {
+    let appleRevoked = try await signedInCall { try await $0.deleteAccount(appleAuthorizationCode: appleAuthorizationCode) }
     await auth.signOut()
     try forget()
     rememberedEmail = nil
     rememberedServerURL = nil
+    return appleRevoked
   }
 
   // MARK: - Server
