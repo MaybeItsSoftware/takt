@@ -612,12 +612,13 @@ mod tests {
         assert!(err.contains("400"), "{err}");
         assert!(err.contains("invalid_grant"), "{err}");
 
-        let guard = mock.lock().expect("lock");
-        assert_eq!(guard.token_forms.len(), 1);
-        assert!(guard.revoke_forms.is_empty());
+        {
+            let guard = mock.lock().expect("lock");
+            assert_eq!(guard.token_forms.len(), 1);
+            assert!(guard.revoke_forms.is_empty());
+        }
 
         // Even a 5xx on /auth/token is never retried because codes are single-use.
-        drop(guard);
         mock.lock().expect("lock").token_replies.push_back((
             StatusCode::SERVICE_UNAVAILABLE,
             "upstream unavailable".into(),
