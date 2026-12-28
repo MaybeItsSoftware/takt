@@ -50,4 +50,26 @@ final class FontSettingsTests: XCTestCase {
         Theme.ResolvedFace(ThemeFontFace(families: [family.name], design: family.design)).family, family.name)
     }
   }
+
+  /// Widgets and the Live Activity run in their own extension process, so
+  /// they only see a chosen family if the extension registers its font files
+  /// too.
+  func testWidgetExtensionRegistersEveryAppFontFamily() throws {
+    let appFonts = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "UIAppFonts") as? [String])
+    let familyFonts = Set(
+      appFonts.filter {
+        $0 != "GoogleSansSignIn-Medium.ttf" && !$0.contains("MaterialSymbols")
+      })
+    XCTAssertFalse(familyFonts.isEmpty)
+
+    let widgetURL = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+      .appendingPathComponent("TaktWidgets.appex")
+    let widgetBundle = try XCTUnwrap(Bundle(url: widgetURL))
+    let widgetFonts = Set(
+      try XCTUnwrap(widgetBundle.object(forInfoDictionaryKey: "UIAppFonts") as? [String]))
+
+    let missing = familyFonts.subtracting(widgetFonts).sorted()
+    XCTAssertTrue(missing.isEmpty, "TaktWidgets is missing fonts: \(missing)")
+  }
 }
