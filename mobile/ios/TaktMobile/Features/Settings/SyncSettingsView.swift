@@ -426,14 +426,16 @@ private struct TaktSyncSection: View {
 
   private var session: SyncSession { controller.session }
   private var subscription: SyncSubscription? { session.account?.subscription }
-  private var isActive: Bool { subscription?.active == true || purchase.isActive }
+  /// Has Takt Sync, bought or given. Not `active`, which a server that isn't
+  /// charging yet reports for every account: the purchase would never show.
+  private var isEntitled: Bool { subscription?.entitled == true || purchase.isActive }
 
   var body: some View {
     Section {
       LabeledContent("Takt Sync") {
-        Text(statusText).foregroundStyle(isActive ? theme.ink : theme.muted)
+        Text(statusText).foregroundStyle(isEntitled ? theme.ink : theme.muted)
       }
-      if !isActive {
+      if !isEntitled {
         if purchase.isAvailable {
           Button {
             Task { await purchase.subscribe(then: refreshed) }
@@ -483,7 +485,7 @@ private struct TaktSyncSection: View {
 
   private var statusText: String {
     if subscription?.comp == true { return "Included" }
-    guard isActive else { return "Not subscribed" }
+    guard isEntitled else { return "Not subscribed" }
     if let until = subscription?.expiresDate {
       return "Until \(until.formatted(date: .abbreviated, time: .omitted))"
     }
