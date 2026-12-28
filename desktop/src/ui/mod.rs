@@ -1222,11 +1222,13 @@ impl Takt {
             FieldKey::Text(_) => return false,
             FieldKey::Copy | FieldKey::Cut | FieldKey::Paste => {}
             FieldKey::Commit => {
-                let pick = self.overlay.picked().unwrap_or(overlay::Pick::Nothing);
-                self.overlay.reset();
-                overlay::apply(&mut self.app, pick);
-                if self.app.overlay.is_some() {
-                    self.overlay.refresh(&self.app);
+                if !self.overlay.fill(&self.app) {
+                    let pick = self.overlay.picked().unwrap_or(overlay::Pick::Nothing);
+                    self.overlay.reset();
+                    overlay::apply(&mut self.app, pick);
+                    if self.app.overlay.is_some() {
+                        self.overlay.refresh(&self.app);
+                    }
                 }
             }
             FieldKey::Cancel => {

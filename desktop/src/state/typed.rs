@@ -6,22 +6,73 @@
 use super::store::now_ms;
 use super::{App, Overlay, Region};
 use takt_core::command::{NamedHours, PaletteCommand, parse, resolve};
+use takt_core::recurrence::periodic_cadence;
 
-/// Whether `input` is a command the palette can run on the selection, and
-/// what to call it in the palette's first row.
-pub fn describe(input: &str) -> Option<String> {
-    let label = match parse(input) {
-        PaletteCommand::Unknown { .. } => return None,
-        PaletteCommand::Due { raw } => format!("Due {raw}"),
-        PaletteCommand::SetStart { raw } => format!("Start {raw}"),
-        PaletteCommand::SetRecurrence { raw } => format!("Repeat {raw}"),
-        PaletteCommand::Tag { tag } => format!("Tag #{tag}"),
-        PaletteCommand::Untag { tag } => format!("Remove tag #{tag}"),
-        PaletteCommand::Priority { rank } => format!("Priority {rank}"),
-        PaletteCommand::List { query } => format!("Go to list \u{201c}{query}\u{201d}"),
+/// What the palette makes of a typed line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typed {
+    /// Nothing this app can run.
+    Not,
+    /// A command whose date or repeat rule can't be read, and why.
+    Unreadable(String),
+    /// A command to run: its row's title, and whether it acts on a task.
+    Runs { label: String, needs_task: bool },
+}
+
+/// Reads `input` without running it. `zone` is where its date words land.
+pub fn read(input: &str, zone: &str) -> Typed {
+    use PaletteCommand as C;
+    let command = parse(input);
+    let needs_task = !matches!(
+        command,
+        C::List { .. }
+            | C::Undo
+            | C::ToggleTimer
+            | C::AddSibling
+            | C::ExitParent
+            | C::ExpandAll
+            | C::CollapseAll
+            | C::Search
+            | C::OpenCommandPalette
+    );
+    let label = match command {
+        // The parser knows these from the old Mac app; this one has no
+        // way to run them from here, so the palette's own rows answer.
+        C::Unknown { .. }
+        | C::OpenPreferences
+        | C::OpenMainWindow
+        | C::OpenDiagnostics
+        | C::ReloadCheckvistLists
+        | C::UploadOfflineTasks
+        | C::OpenLink
+        | C::PauseTimer
+        | C::ToggleHideFuture
+        | C::SyncGoogleCalendar
+        | C::RefreshMcpPath
+        | C::CopyMcpClientConfig
+        | C::OpenMcpGuide
+        | C::QuickAdd
+        | C::ToggleContext
+        | C::ToggleChildrenInMenus => return Typed::Not,
+        C::Due { raw } if when(&raw, zone).is_none() => return unreadable(&raw, "a date"),
+        C::SetStart { raw } if when(&raw, zone).is_none() => return unreadable(&raw, "a date"),
+        C::SetRecurrence { raw } if periodic_cadence(raw.clone()).is_none() => {
+            return unreadable(&raw, "a repeat rule");
+        }
+        C::Due { raw } => format!("Due {raw}"),
+        C::SetStart { raw } => format!("Start {raw}"),
+        C::SetRecurrence { raw } => format!("Repeat {raw}"),
+        C::Tag { tag } => format!("Tag #{tag}"),
+        C::Untag { tag } => format!("Remove tag #{tag}"),
+        C::Priority { rank } => format!("Priority {rank}"),
+        C::List { query } => format!("Go to list \u{201c}{query}\u{201d}"),
         _ => input.trim().to_string(),
     };
-    Some(label)
+    Typed::Runs { label, needs_task }
+}
+
+fn unreadable(raw: &str, what: &str) -> Typed {
+    Typed::Unreadable(format!("Couldn't read \u{201c}{raw}\u{201d} as {what}."))
 }
 
 /// A resolved `due`/`start` value: a day, or a moment in milliseconds.
@@ -64,6 +115,21 @@ impl App {
     /// Runs a typed palette command on the selection.
     pub fn apply_typed(&mut self, input: &str) {
         let zone = self.store.zone.clone();
+        match read(input, &zone) {
+            Typed::Not => {
+                self.message = Some(format!("\u{201c}{input}\u{201d} isn't a command."));
+                return;
+            }
+            Typed::Unreadable(why) => {
+                self.message = Some(why);
+                return;
+            }
+            Typed::Runs { needs_task, .. } if needs_task && self.selected_task.is_none() => {
+                self.message = Some("Select a task first.".into());
+                return;
+            }
+            Typed::Runs { .. } => {}
+        }
         match parse(input) {
             PaletteCommand::Done => self.with_selected(|app, id| app.set_status(id, "completed")),
             PaletteCommand::Undone => self.with_selected(|app, id| app.set_status(id, "open")),
@@ -83,9 +149,7 @@ impl App {
                         planning.due_date = None;
                     }
                 }),
-                None => {
-                    self.message = Some(format!("Couldn't read \u{201c}{raw}\u{201d} as a date."))
-                }
+                None => {}
             },
             PaletteCommand::ClearDue => self.edit_selected(|edit| {
                 edit.due_at_ms = None;
@@ -99,12 +163,8 @@ impl App {
                     Some(When::Moment(ms)) => Some(ms),
                     None => None,
                 };
-                match start {
-                    Some(start) => self.schedule_selected(Some(start)),
-                    None => {
-                        self.message =
-                            Some(format!("Couldn't read \u{201c}{raw}\u{201d} as a date."))
-                    }
+                if start.is_some() {
+                    self.schedule_selected(start);
                 }
             }
             PaletteCommand::ClearStart => self.schedule_selected(None),
@@ -157,11 +217,9 @@ impl App {
                     self.start_focus_on_selected(false);
                 }
             }
-            PaletteCommand::ToggleHideFuture => self.run("planHideCompleted", None),
             PaletteCommand::List { query } => self.go_to_list_named(&query),
-            other => {
-                self.message = Some(format!("{other:?} isn't in the Rust app yet."));
-            }
+            // `read` has turned these away.
+            _ => {}
         }
     }
 
@@ -200,11 +258,34 @@ impl App {
 mod tests {
     use super::*;
 
+    fn label(input: &str) -> Option<String> {
+        match read(input, "Europe/London") {
+            Typed::Runs { label, .. } => Some(label),
+            _ => None,
+        }
+    }
+
     #[test]
     fn typed_commands_are_named_and_unknown_ones_are_not() {
-        assert_eq!(describe("due tomorrow").as_deref(), Some("Due tomorrow"));
-        assert_eq!(describe("tag errand").as_deref(), Some("Tag #errand"));
-        assert_eq!(describe("make tea"), None);
+        assert_eq!(
+            label("due tomorrow 9am").as_deref(),
+            Some("Due tomorrow 9am")
+        );
+        assert_eq!(label("tag errand").as_deref(), Some("Tag #errand"));
+        assert_eq!(label("make tea"), None);
+    }
+
+    #[test]
+    fn what_cannot_run_is_not_offered() {
+        for input in ["settings", "quick add", "open link", "pause timer", "gcal"] {
+            assert_eq!(read(input, "Europe/London"), Typed::Not, "{input}");
+        }
+        for input in ["due whenever", "start focus", "repeat fortnightly"] {
+            assert!(
+                matches!(read(input, "Europe/London"), Typed::Unreadable(_)),
+                "{input}"
+            );
+        }
     }
 
     #[test]

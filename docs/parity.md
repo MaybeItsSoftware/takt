@@ -31,7 +31,7 @@ Last checked against `main` on 6 October 2026.
 | Undo, redo and history | Done | Same journal and the same labels |
 | Search | Done | In the Find tab, under commands and lists |
 | Command palette | Done | The Find tab, by touch: commands, lists and tasks in one field, ranked by the core (`core/src/palette.rs`). `Ctrl+K` with a hardware keyboard. See [the phones' UX](mobile-ux.md) |
-| Typed command language (`CommandEngine`) | Not on a phone | It has no surface on the Mac either |
+| Typed commands (`due tomorrow 9am`) | Not on a phone | On the Mac they are typed into the palette |
 
 ## Dailies and habits
 
