@@ -62,10 +62,14 @@ final class CommandEngineCommandParsingTests: XCTestCase {
   func testParseTagCommand() {
     XCTAssertEqual(CommandEngine.parse("tag urgent"), .tag("urgent"))
     XCTAssertEqual(CommandEngine.parse("tag  spaced "), .tag("spaced"))
+    XCTAssertEqual(CommandEngine.parse("tag #errand"), .tag("errand"))
+    XCTAssertEqual(CommandEngine.parse("tag #"), .unknown("tag #"))
   }
 
   func testParseUntagCommand() {
     XCTAssertEqual(CommandEngine.parse("untag urgent"), .untag("urgent"))
+    XCTAssertEqual(CommandEngine.parse("untag #errand"), .untag("errand"))
+    XCTAssertEqual(CommandEngine.parse("untag #"), .unknown("untag #"))
   }
 
   // MARK: - List
@@ -77,18 +81,15 @@ final class CommandEngineCommandParsingTests: XCTestCase {
   // MARK: - Priority
 
   func testParsePriorityRanks() {
-    for rank in 1...9 {
+    for rank in 1...4 {
       XCTAssertEqual(CommandEngine.parse("priority \(rank)"), .priority(rank))
     }
   }
 
   func testParsePriorityOutOfRange() {
-    XCTAssertEqual(CommandEngine.parse("priority 0"), .unknown("priority 0"))
-  }
-
-  func testParsePriorityAcceptsAnyPositiveRank() {
-    XCTAssertEqual(CommandEngine.parse("priority 10"), .priority(10))
-    XCTAssertEqual(CommandEngine.parse("priority 99"), .priority(99))
+    for input in ["priority 0", "priority 5", "priority 10", "priority 99"] {
+      XCTAssertEqual(CommandEngine.parse(input), .unknown(input))
+    }
   }
 
   func testParsePriorityBack() {

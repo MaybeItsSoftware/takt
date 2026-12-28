@@ -163,7 +163,7 @@ public enum CommandEngine {
       submitImmediately: false),
     .init(
       label: "Set priority", command: "priority ",
-      preview: "Set priority rank within parent scope (any number)", keybind: "1-9",
+      preview: "Set priority rank within parent scope (1-4)", keybind: "1-4",
       submitImmediately: false),
     .init(
       label: "Send to priority back", command: "priority back",

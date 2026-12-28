@@ -289,6 +289,12 @@ mod tests {
     }
 
     #[test]
+    fn out_of_range_priority_is_rejected_and_hashed_tag_keeps_one_hash() {
+        assert_eq!(read("priority 5", "Europe/London"), Typed::Not);
+        assert_eq!(label("tag #errand").as_deref(), Some("Tag #errand"));
+    }
+
+    #[test]
     fn a_day_resolves_to_a_day_and_a_time_to_a_moment() {
         assert!(matches!(
             when("tomorrow", "Europe/London"),
