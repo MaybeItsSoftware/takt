@@ -40,11 +40,13 @@ move the task: it is a rewritten title, and Takt's goes back over it.
 
 A task typed in Google Tasks comes in due that day, as a date with no time. A
 title typed with the prefix (`18:00 · Physio`) comes in as `Physio` starting
-then. With
-**Read times from task titles** on (off by default), a written time in its
-title — `14:00`, `2pm`, `9.30am` — is its start on that day, and a range —
-`14:00–15:00`, `2-3pm`, `9.30am to 11` — its start and length. Words such as "tonight" don't count, nor does a bare
-`2-3`. A title read this way is left as it is.
+then. A typed `00:00 · ` prefix stays in the title: Takt reads midnight as a
+day with no time, so it has no start reminder. A typed time the clocks skip
+over moves on an hour. With **Read times from task titles** on (off by
+default), a written time in its title — `14:00`, `2pm`, `9.30am` — is its
+start on that day, and a range — `14:00–15:00`, `2-3pm`, `9.30am to 11` — its
+start and length. Words such as "tonight" don't count, nor does a bare `2-3`.
+A title read this way is left as it is.
 
 Google Tasks cannot ring at a time it does not keep, so timed reminders come
 from Takt's own apps (docs/reminders.md).

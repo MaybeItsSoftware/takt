@@ -181,12 +181,23 @@ pub(super) fn project(
 /// The start, and the end when a range ends after it starts, on `day`.
 fn times_on(times: (Clock, Option<Clock>), day: NaiveDate, zone: Tz) -> Option<(i64, Option<i64>)> {
     let at = |(hour, minute): Clock| {
-        zone.from_local_datetime(&day.and_hms_opt(hour, minute, 0)?)
-            .earliest()
-            .map(|t| t.timestamp_millis())
+        let naive = day.and_hms_opt(hour, minute, 0)?;
+        Some(crate::periodic::resolve(zone, naive).timestamp_millis())
     };
     let start = at(times.0)?;
-    Some((start, times.1.and_then(at).filter(|end| *end > start)))
+    // A start the clocks skipped has moved later: the range keeps its
+    // written length, so its end moves with it.
+    let skipped = local(start, zone).is_none_or(|(_, time)| clock(time) != times.0);
+    let minutes = |(hour, minute): Clock| i64::from(hour) * 60 + i64::from(minute);
+    let end = times.1.and_then(|written| {
+        if skipped {
+            let length = minutes(written) - minutes(times.0);
+            (length > 0).then(|| start + length * 60_000)
+        } else {
+            at(written).filter(|end| *end > start)
+        }
+    });
+    Some((start, end))
 }
 
 impl CoreWorkspace {
@@ -292,8 +303,11 @@ impl CoreWorkspace {
             .due
             .as_deref()
             .and_then(|d| NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok());
-        // Without a day there is nowhere to put a time: the title stays.
-        let prefix = day.and_then(|_| strip_timed_title(&payload.title));
+        // Without a day there is nowhere to put a time, and midnight reads
+        // as a day with no time, so those prefixes stay in the title.
+        let prefix = day
+            .and_then(|_| strip_timed_title(&payload.title))
+            .filter(|(_, start, _)| *start != (0, 0));
         if payload.notes.is_empty() && day.is_none() {
             return false;
         }

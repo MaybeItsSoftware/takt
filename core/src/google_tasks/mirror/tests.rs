@@ -246,6 +246,63 @@ fn a_prefix_without_a_day_is_left_in_the_title() {
     );
 }
 
+#[test]
+fn a_midnight_prefix_is_left_in_the_title() {
+    let f = Fixture::new("midnight");
+    let day = "2027-03-14";
+    for read_titles in [false, true] {
+        let (id, landed) = f.adopt("00:00 \u{b7} Flight", Some(day), read_titles);
+        assert!(landed);
+        let saved = f.core.editor_snapshot(id.clone()).unwrap();
+        assert_eq!(saved.title, "00:00 \u{b7} Flight");
+        let planning = saved.planning.unwrap();
+        assert_eq!(planning.due_date.as_deref(), Some(day));
+        if !read_titles {
+            assert_eq!(planning.start_at_ms, None);
+        }
+        let back = f.mirrored(&id);
+        assert_eq!(back.title, "00:00 \u{b7} Flight");
+        assert_eq!(back.due, due(day));
+    }
+    let (id, landed) = f.adopt("00:00\u{2013}01:00 \u{b7} Flight", Some(day), false);
+    assert!(landed);
+    let saved = f.core.editor_snapshot(id.clone()).unwrap();
+    assert_eq!(saved.title, "00:00\u{2013}01:00 \u{b7} Flight");
+    assert_eq!(f.mirrored(&id).title, "00:00\u{2013}01:00 \u{b7} Flight");
+}
+
+#[test]
+fn a_skipped_clock_change_time_moves_later() {
+    // London springs forward on 2027-03-28: 01:00 GMT jumps to 02:00 BST.
+    let f = Fixture::new("spring");
+    let day = "2027-03-28";
+    let (id, landed) = f.adopt("01:30 \u{b7} Physio", Some(day), false);
+    assert!(landed);
+    let saved = f.core.editor_snapshot(id.clone()).unwrap();
+    assert_eq!(saved.title, "Physio");
+    assert_eq!(saved.planning.unwrap().start_at_ms, Some(at(day, 2, 30)));
+    assert_eq!(f.mirrored(&id).title, "02:30 \u{b7} Physio");
+
+    let (range_id, landed) = f.adopt("01:30\u{2013}02:00 \u{b7} Physio", Some(day), false);
+    assert!(landed);
+    let saved = f.core.editor_snapshot(range_id).unwrap();
+    assert_eq!(saved.title, "Physio");
+    assert_eq!(saved.planning.unwrap().start_at_ms, Some(at(day, 2, 30)));
+    assert_eq!(saved.estimate_seconds, Some(1800));
+
+    // A range keeps its written length when its start is skipped, and is
+    // measured in real time when only its end is.
+    for (typed, start, seconds) in [
+        ("01:15\u{2013}02:30 \u{b7} Physio", at(day, 2, 15), 75 * 60),
+        ("00:30\u{2013}01:30 \u{b7} Physio", at(day, 0, 30), 60 * 60),
+    ] {
+        let (id, _) = f.adopt(typed, Some(day), false);
+        let saved = f.core.editor_snapshot(id).unwrap();
+        assert_eq!(saved.planning.unwrap().start_at_ms, Some(start));
+        assert_eq!(saved.estimate_seconds, Some(seconds));
+    }
+}
+
 /// The whole round trip: a task mirrored before times were shown is updated
 /// in place, once, and Takt's title is never touched.
 #[test]
