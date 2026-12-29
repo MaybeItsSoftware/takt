@@ -72,8 +72,8 @@ without notice. `map_tiles` in `desktop.json` points one Mac at another server
 from somewhere we can change for everyone, and the credit with it.
 
 OpenStreetMap's servers see the area being looked at, and the IP address. They
-are not sent task or place names. The privacy policy has to say so before this
-ships.
+are not sent task or place names. The privacy policy says so under "Places and
+the map".
 
 **No address search.** OpenStreetMap's search, Nominatim, is free too, but its
 [policy](https://operations.osmfoundation.org/policies/nominatim/) caps an app
