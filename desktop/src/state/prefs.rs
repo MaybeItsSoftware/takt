@@ -81,10 +81,9 @@ pub struct Prefs {
     pub google_client_id: Option<String>,
     /// The Desktop client's secret, which Google wants on token calls.
     pub google_client_secret: Option<String>,
-    /// Where the map's tiles come from, in place of OpenStreetMap
-    /// (`places::tiles::is_template`): it can ask an app to stop, and this
-    /// changes without an update.
-    pub map_tiles: Option<String>,
+    /// The map's style (`places::styles`): one of OpenFreeMap's by its id,
+    /// or the https address of any other, which only this file can give.
+    pub map_style: String,
     pub google_calendar: bool,
     pub google_tasks: bool,
     /// `fold_google_switches` has run: the inner switches above only seed.
@@ -177,7 +176,7 @@ impl Default for Prefs {
             google_tasks_title_times: false,
             google_client_id: None,
             google_client_secret: None,
-            map_tiles: None,
+            map_style: crate::places::styles::DEFAULT.into(),
             google_calendar: false,
             google_tasks: false,
             google_switches_folded: false,

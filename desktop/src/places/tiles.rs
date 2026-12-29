@@ -1,145 +1,163 @@
-//! Map tiles, fetched as they come into view and kept on disk.
+//! The map drawn in squares, by MapLibre from OpenFreeMap's vector map.
 //!
-//! OpenStreetMap's tile servers are run on donations, and their usage policy
-//! (https://operations.osmfoundation.org/policies/tiles/) is what shapes
-//! this: requests name the app, tiles are kept for as long as the server
-//! says and then asked for conditionally, only tiles on screen are ever
-//! fetched, and a refusal stops the asking for a while. The address can be
-//! changed without an update (`Prefs::map_tiles`).
+//! One thread of its own draws them, since MapLibre belongs to the thread it
+//! was made on and a square can take as long as its data takes to arrive.
+//! Only squares on screen are ever drawn, so nothing is fetched that isn't
+//! looked at. MapLibre keeps what it fetches on disk for as long as the
+//! server says, and what has been seen can be drawn again with no network.
+//! See docs/places.md.
 
-use super::geo::TileId;
-use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use super::geo::{TILE, TileId};
+use gpui::RenderImage;
+use maplibre_native::{ImageRenderer, ImageRendererBuilder, ResourceOptions, Tile};
+use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
-pub const OPENSTREETMAP: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const USER_AGENT: &str = concat!(
-    "Takt/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://takt.maybeitssoftware.co.uk)"
-);
-/// How long a tile is kept when the server doesn't say, the least the
-/// policy allows.
-const DEFAULT_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
-/// Tiles not asked about again in this long leave the disk.
-const KEPT: Duration = Duration::from_secs(60 * 24 * 3600);
-const WORKERS: usize = 2;
+/// Squares kept past those on screen, for going back to. Each is 4 MB on a
+/// Retina display.
+const SPARE: usize = 12;
+/// How long before what couldn't be drawn is tried again.
 const RETRY: Duration = Duration::from_secs(60);
-/// After the server refuses or asks for less.
-const REFUSED: Duration = Duration::from_secs(15 * 60);
+/// MapLibre and what it holds are let go after this long with nothing to draw.
+const IDLE: Duration = Duration::from_secs(60);
+/// How long quitting waits for the square being drawn.
+const LEAVING: Duration = Duration::from_secs(1);
 
-/// Whether an address can stand in for OpenStreetMap's.
-pub fn is_template(address: &str) -> bool {
-    address.starts_with("https://")
-        && ["{z}", "{x}", "{y}"]
-            .iter()
-            .all(|part| address.contains(part))
-}
-
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct Kept {
-    etag: Option<String>,
-    modified: Option<String>,
-    fresh_until: u64,
+/// How the map is to look: the address of its style, and how many pixels
+/// there are to a point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    pub style: String,
+    pub scale: f32,
 }
 
 #[derive(Default)]
 struct State {
-    /// What is on disk, and when it goes stale (seconds since 1970).
-    held: HashMap<TileId, u64>,
-    looked: HashSet<TileId>,
-    /// On screen and not yet fetched, the first wanted last.
+    look: Option<Look>,
+    drawn: HashMap<TileId, Arc<RenderImage>>,
+    /// The squares drawn, the one shown longest ago first.
+    shown: VecDeque<TileId>,
+    /// On screen and not yet drawn, the first wanted last.
     wanted: Vec<TileId>,
-    fetching: HashSet<TileId>,
+    drawing: Option<TileId>,
     failed: HashMap<TileId, Instant>,
-    refused_at: Option<Instant>,
-    workers: usize,
-    swept: bool,
+    /// Images for the window to let go of.
+    done_with: Vec<Arc<RenderImage>>,
+    drawer: Option<JoinHandle<()>>,
+    closed: bool,
 }
 
 struct Shared {
-    folder: PathBuf,
-    template: String,
-    agent: ureq::Agent,
+    cache: PathBuf,
     state: Mutex<State>,
-    /// Called from a worker when a tile has come.
+    woken: Condvar,
+    /// Called from the drawing thread when a square is done, or can't be.
     arrived: Box<dyn Fn() + Send + Sync>,
 }
 
-#[derive(Clone)]
 pub struct Tiles(Arc<Shared>);
 
-enum Fetched {
-    New { fresh_until: u64 },
-    Refused,
-    Failed,
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+/// What to put on screen.
+pub struct Shown {
+    /// The squares asked for, those that have been drawn.
+    pub images: Vec<Option<Arc<RenderImage>>>,
+    /// Images no longer kept, for the window to let go of too.
+    pub done_with: Vec<Arc<RenderImage>>,
 }
 
 impl Tiles {
-    pub fn new(cache: &Path, template: &str, arrived: impl Fn() + Send + Sync + 'static) -> Tiles {
-        use std::hash::{Hash, Hasher};
-        // Another server's tiles are another map.
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        template.hash(&mut hasher);
+    pub fn new(cache: &Path, arrived: impl Fn() + Send + Sync + 'static) -> Tiles {
         Tiles(Arc::new(Shared {
-            folder: cache.join(format!("tiles/{:016x}", hasher.finish())),
-            template: template.to_string(),
-            agent: ureq::AgentBuilder::new()
-                .timeout(Duration::from_secs(20))
-                .user_agent(USER_AGENT)
-                .build(),
+            cache: cache.to_path_buf(),
             state: Mutex::default(),
+            woken: Condvar::new(),
             arrived: Box::new(arrived),
         }))
     }
 
-    /// The files of the tiles on screen, where they have come. Those that
-    /// haven't, or have gone stale, are fetched; any still waiting from
-    /// where the map was before are forgotten.
-    pub fn show(&self, visible: &[TileId]) -> Vec<Option<PathBuf>> {
+    /// The squares on screen, where they have been drawn. Those that haven't
+    /// are, and any still waiting from where the map was before are
+    /// forgotten.
+    pub fn show(&self, look: &Look, visible: &[TileId]) -> Shown {
         let mut state = self.0.state();
-        let now = now();
-        let paused = state.refused_at.is_some_and(|at| at.elapsed() < REFUSED);
+        if state.look.as_ref() != Some(look) {
+            state.look = Some(look.clone());
+            let old: Vec<_> = state.drawn.drain().map(|(_, image)| image).collect();
+            state.done_with.extend(old);
+            state.shown.clear();
+            state.failed.clear();
+            state.drawing = None;
+        }
         state.wanted.clear();
-        let mut files = Vec::with_capacity(visible.len());
+        let mut images = Vec::with_capacity(visible.len());
         for id in visible {
-            if state.looked.insert(*id)
-                && let Some(kept) = self.0.kept(*id)
+            let image = state.drawn.get(id).cloned();
+            if image.is_some() {
+                state.shown.retain(|other| other != id);
+                state.shown.push_back(*id);
+            } else if state.drawing != Some(*id)
+                && !state.wanted.contains(id)
+                && state.failed.get(id).is_none_or(|at| at.elapsed() >= RETRY)
             {
-                state.held.insert(*id, kept.fresh_until);
-            }
-            let fresh_until = state.held.get(id).copied();
-            files.push(fresh_until.map(|_| self.0.file(*id)));
-            let waiting = state.fetching.contains(id)
-                || state.wanted.contains(id)
-                || state.failed.get(id).is_some_and(|at| at.elapsed() < RETRY);
-            if !paused && !waiting && fresh_until.is_none_or(|until| until <= now) {
                 state.wanted.push(*id);
             }
+            images.push(image);
         }
         state.wanted.reverse();
-        while state.workers < WORKERS && state.workers < state.wanted.len() {
-            state.workers += 1;
-            let shared = self.0.clone();
-            std::thread::spawn(move || shared.work());
+        while state.shown.len() > visible.len() + SPARE {
+            if let Some(id) = state.shown.pop_front()
+                && let Some(image) = state.drawn.remove(&id)
+            {
+                state.done_with.push(image);
+            }
         }
-        files
+        if !state.wanted.is_empty() {
+            if state.drawer.is_none() {
+                let shared = self.0.clone();
+                state.drawer = Some(std::thread::spawn(move || shared.work()));
+            }
+            self.0.woken.notify_one();
+        }
+        Shown {
+            images,
+            done_with: std::mem::take(&mut state.done_with),
+        }
     }
 
-    /// Whether the last tiles asked for didn't come.
+    /// What to call as the app quits. MapLibre is C++, which takes down what
+    /// it shares as the process ends; a thread still drawing with it then
+    /// would crash.
+    pub fn leaver(&self) -> impl Fn() + 'static {
+        let shared = self.0.clone();
+        move || {
+            if !shared.leave() {
+                // SAFETY: `_exit` takes a status and doesn't return. A
+                // square waiting on the network can't be called off, so the
+                // process ends without the taking down.
+                unsafe { _exit(0) }
+            }
+        }
+    }
+
+    /// Whether the last squares wanted couldn't be drawn.
     pub fn in_trouble(&self) -> bool {
         let state = self.0.state();
-        state.refused_at.is_some_and(|at| at.elapsed() < REFUSED)
-            || state.failed.values().any(|at| at.elapsed() < RETRY)
+        state.failed.values().any(|at| at.elapsed() < RETRY)
+    }
+}
+
+unsafe extern "C" {
+    fn _exit(status: std::ffi::c_int) -> !;
+}
+
+impl Drop for Tiles {
+    fn drop(&mut self) {
+        self.0.state().closed = true;
+        self.0.woken.notify_one();
     }
 }
 
@@ -150,269 +168,291 @@ impl Shared {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn file(&self, id: TileId) -> PathBuf {
-        self.folder
-            .join(format!("{}/{}/{}.png", id.zoom, id.x, id.y))
+    /// Has the drawing thread finish. False when it hasn't in [`LEAVING`].
+    fn leave(&self) -> bool {
+        let drawer = {
+            let mut state = self.state();
+            state.closed = true;
+            state.drawer.take()
+        };
+        self.woken.notify_one();
+        let Some(drawer) = drawer else {
+            return true;
+        };
+        let since = Instant::now();
+        while !drawer.is_finished() {
+            if since.elapsed() > LEAVING {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // What the thread itself held goes after its last line.
+        drawer.join().is_ok()
     }
 
-    fn kept(&self, id: TileId) -> Option<Kept> {
-        let file = self.file(id);
-        let note = std::fs::read(file.with_extension("json")).ok()?;
-        file.exists()
-            .then(|| serde_json::from_slice(&note).ok())
-            .flatten()
+    /// The next square to draw, waiting up to [`IDLE`] for one.
+    fn next(&self) -> Next {
+        let state = self.state();
+        let (mut state, waited) = self
+            .woken
+            .wait_timeout_while(state, IDLE, |state| {
+                !state.closed && state.wanted.is_empty()
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.closed {
+            return Next::Close;
+        }
+        if waited.timed_out() {
+            return Next::Rest;
+        }
+        match (state.wanted.pop(), state.look.clone()) {
+            (Some(id), Some(look)) => {
+                state.drawing = Some(id);
+                Next::Draw(id, look)
+            }
+            _ => Next::Rest,
+        }
     }
 
     fn work(&self) {
-        if !std::mem::replace(&mut self.state().swept, true) {
-            sweep(&self.folder);
-        }
+        // Where the map was kept when it came as pictures.
+        let _ = std::fs::remove_dir_all(self.cache.join("tiles"));
+        let mut map: Option<(Look, ImageRenderer<Tile>)> = None;
         loop {
-            let id = {
-                let mut state = self.state();
-                let Some(id) = state.wanted.pop() else {
-                    state.workers -= 1;
-                    return;
+            // AppKit gives only the main thread a pool of its own.
+            let going = objc::rc::autoreleasepool(|| {
+                let (id, look) = match self.next() {
+                    Next::Close => return false,
+                    Next::Rest => {
+                        map = None;
+                        return true;
+                    }
+                    Next::Draw(id, look) => (id, look),
                 };
-                state.fetching.insert(id);
-                id
-            };
-            let fetched = self.fetch(id);
-            let mut state = self.state();
-            state.fetching.remove(&id);
-            match fetched {
-                Fetched::New { fresh_until } => {
-                    state.failed.remove(&id);
-                    state.held.insert(id, fresh_until);
+                if map.as_ref().is_none_or(|(had, _)| *had != look) {
+                    // Let go of before the next is made.
+                    drop(map.take());
+                    map = self.open(&look).map(|opened| (look.clone(), opened));
                 }
-                Fetched::Refused => {
-                    state.refused_at = Some(Instant::now());
-                    state.wanted.clear();
+                let image = map
+                    .as_mut()
+                    .and_then(|(_, map)| map.render_tile(id.zoom, id.x, id.y).ok())
+                    .map(picture);
+                if image.is_none() {
+                    map = None;
                 }
-                Fetched::Failed => {
-                    state.failed.insert(id, Instant::now());
-                }
+                self.finished(id, &look, image);
+                true
+            });
+            if !going {
+                return;
             }
-            drop(state);
-            (self.arrived)();
         }
     }
 
-    fn fetch(&self, id: TileId) -> Fetched {
-        let url = self
-            .template
-            .replace("{z}", &id.zoom.to_string())
-            .replace("{x}", &id.x.to_string())
-            .replace("{y}", &id.y.to_string());
-        let file = self.file(id);
-        let before = self.kept(id);
-        let mut request = self.agent.get(&url);
-        if let Some(kept) = &before {
-            if let Some(etag) = &kept.etag {
-                request = request.set("If-None-Match", etag);
+    fn open(&self, look: &Look) -> Option<ImageRenderer<Tile>> {
+        std::fs::create_dir_all(&self.cache).ok()?;
+        let side = NonZeroU32::new(TILE as u32)?;
+        let kept = ResourceOptions::default().with_cache_path(self.cache.join("map.db"));
+        let mut map = ImageRendererBuilder::new()
+            .with_size(side, side)
+            .with_pixel_ratio(look.scale)
+            .with_resource_options(kept)
+            .build_tile_renderer();
+        let style = look.style.parse().ok()?;
+        map.load_style_from_url(&style).wait().ok()?;
+        Some(map)
+    }
+
+    fn finished(&self, id: TileId, look: &Look, image: Option<Arc<RenderImage>>) {
+        let mut state = self.state();
+        // Asked for in one style and done after another was chosen.
+        if state.look.as_ref() != Some(look) {
+            return;
+        }
+        state.drawing = None;
+        match image {
+            Some(image) => {
+                state.failed.remove(&id);
+                state.drawn.insert(id, image);
+                state.shown.push_back(id);
             }
-            if let Some(modified) = &kept.modified {
-                request = request.set("If-Modified-Since", modified);
+            None => {
+                // One failing means the rest would, each after its own wait.
+                let now = Instant::now();
+                let waiting = std::mem::take(&mut state.wanted);
+                state
+                    .failed
+                    .extend(waiting.into_iter().chain([id]).map(|id| (id, now)));
             }
         }
-        let response = match request.call() {
-            Ok(response) => response,
-            Err(ureq::Error::Status(403 | 418 | 429, _)) => return Fetched::Refused,
-            Err(_) => return Fetched::Failed,
-        };
-        let header = |name: &str| response.header(name).map(str::to_string);
-        let unchanged = response.status() == 304;
-        let mut kept = Kept {
-            etag: header("ETag"),
-            modified: header("Last-Modified"),
-            fresh_until: now() + age(response.header("Cache-Control")).as_secs(),
-        };
-        let fresh_until = kept.fresh_until;
-        if unchanged {
-            if let Some(before) = before {
-                kept.etag = kept.etag.or(before.etag);
-                kept.modified = kept.modified.or(before.modified);
-            }
-        } else {
-            let mut bytes = Vec::new();
-            let read = response.into_reader().take(2 << 20).read_to_end(&mut bytes);
-            if read.is_err() || !bytes.starts_with(b"\x89PNG") || !write(&file, &bytes) {
-                return Fetched::Failed;
-            }
-        }
-        let note = serde_json::to_vec(&kept).unwrap_or_default();
-        if write(&file.with_extension("json"), &note) {
-            Fetched::New { fresh_until }
-        } else {
-            Fetched::Failed
-        }
+        drop(state);
+        (self.arrived)();
     }
 }
 
-/// How long the server says a tile keeps.
-fn age(cache_control: Option<&str>) -> Duration {
-    cache_control
-        .and_then(|header| {
-            header
-                .split(',')
-                .find_map(|part| part.trim().strip_prefix("max-age="))
-        })
-        .and_then(|seconds| seconds.parse().ok())
-        .map_or(DEFAULT_AGE, Duration::from_secs)
+enum Next {
+    Draw(TileId, Look),
+    Rest,
+    Close,
 }
 
-/// Whole or not at all, so a tile half written is never drawn.
-fn write(file: &Path, bytes: &[u8]) -> bool {
-    let partial = file.with_extension("part");
-    file.parent()
-        .is_some_and(|folder| std::fs::create_dir_all(folder).is_ok())
-        && std::fs::write(&partial, bytes).is_ok()
-        && std::fs::rename(&partial, file).is_ok()
-}
-
-/// Deletes the tiles whose notes haven't been written in [`KEPT`].
-fn sweep(folder: &Path) {
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            sweep(&path);
-        } else if path.extension().is_some_and(|kind| kind == "json")
-            && entry
-                .metadata()
-                .and_then(|data| data.modified())
-                .ok()
-                .and_then(|at| at.elapsed().ok())
-                .is_some_and(|age| age > KEPT)
-        {
-            let _ = std::fs::remove_file(path.with_extension("png"));
-            let _ = std::fs::remove_file(path);
-        }
+/// As GPUI wants it: blue first.
+fn picture(drawn: maplibre_native::Image) -> Arc<RenderImage> {
+    let mut pixels = drawn.as_image().clone();
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
     }
+    Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::geo::{Camera, MIN_ZOOM};
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
+    use std::sync::mpsc::{Receiver, channel};
+    use takt_core::places::Spot;
 
-    const TILE: TileId = TileId {
-        zoom: 3,
-        x: 4,
-        y: 2,
+    const LONDON: Spot = Spot {
+        latitude: 51.5074,
+        longitude: -0.1278,
     };
+    const SIZE: (f64, f64) = (800., 600.);
+    const LONG: Duration = Duration::from_secs(60);
 
-    /// A tile server that answers each request with the next of `answers`
-    /// (head and body) and keeps what it was asked.
-    fn server(answers: &[(&'static str, &'static [u8])]) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!(
-            "http://{}/{{z}}/{{x}}/{{y}}.png",
-            listener.local_addr().unwrap()
-        );
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let heard = asked.clone();
-        let answers = answers.to_vec();
-        std::thread::spawn(move || {
-            for (head, body) in answers {
-                let (mut stream, _) = listener.accept().unwrap();
-                let request: Vec<String> = BufReader::new(stream.try_clone().unwrap())
-                    .lines()
-                    .map_while(Result::ok)
-                    .take_while(|line| !line.is_empty())
-                    .collect();
-                heard.lock().unwrap().push(request.join("\n"));
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(body);
-            }
-        });
-        (address, asked)
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("takt-tiles-{name}-{}", std::process::id()));
+    /// A map with nothing on it but a red dot at [`LONDON`], so that drawing
+    /// it asks the network for nothing.
+    fn dotted(name: &str) -> (PathBuf, String) {
+        let folder = std::env::temp_dir().join(format!("takt-map-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        folder
+        std::fs::create_dir_all(&folder).unwrap();
+        let style = serde_json::json!({
+            "version": 8,
+            "sources": { "dot": { "type": "geojson", "data": {
+                "type": "Point",
+                "coordinates": [LONDON.longitude, LONDON.latitude],
+            }}},
+            "layers": [
+                { "id": "ground", "type": "background",
+                  "paint": { "background-color": "#ffffff" } },
+                { "id": "dot", "type": "circle", "source": "dot",
+                  "paint": { "circle-radius": 8, "circle-color": "#ff0000" } },
+            ],
+        });
+        let file = folder.join("style.json");
+        std::fs::write(&file, style.to_string()).unwrap();
+        (folder, format!("file://{}", file.display()))
     }
 
-    /// Shows the tile, waits for what that fetches, and shows it again.
-    fn show(folder: &Path, address: &str) -> (Tiles, Option<PathBuf>) {
-        let (send, receive) = std::sync::mpsc::channel();
+    fn tiles(folder: &Path) -> (Tiles, Receiver<()>) {
+        let (send, receive) = channel();
         let send = Mutex::new(send);
-        let tiles = Tiles::new(folder, address, move || {
+        let tiles = Tiles::new(folder, move || {
             let _ = send.lock().unwrap().send(());
         });
-        tiles.show(&[TILE]);
-        let _ = receive.recv_timeout(Duration::from_secs(5));
-        let file = tiles.show(&[TILE]).remove(0);
-        (tiles, file)
+        (tiles, receive)
     }
 
     #[test]
-    fn a_tile_is_asked_for_by_name_once_then_conditionally() {
-        let folder = scratch("kept");
-        let (address, asked) = server(&[
-            (
-                "200 OK\r\nETag: \"one\"\r\nCache-Control: max-age=0",
-                b"\x89PNG tile",
-            ),
-            ("304 Not Modified\r\nCache-Control: max-age=600", b""),
-        ]);
-        let (_, file) = show(&folder, &address);
-        assert_eq!(std::fs::read(file.unwrap()).unwrap(), b"\x89PNG tile");
-        // The second showing found it stale already; wait for its answer.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while asked.lock().unwrap().len() < 2 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
+    fn a_pin_is_drawn_where_the_map_has_the_place() {
+        let (folder, style) = dotted("pin");
+        let (tiles, arrived) = tiles(&folder);
+        for (scale, zoom) in [(1., 13), (2., 13), (2., MIN_ZOOM)] {
+            let look = Look {
+                style: style.clone(),
+                scale,
+            };
+            // Off centre, so that the dot isn't in the middle by luck.
+            let camera = Camera {
+                centre: LONDON,
+                zoom,
+            }
+            .panned(130., -70.);
+            let cover = camera.tiles(SIZE);
+            let ids: Vec<TileId> = cover.iter().map(|(id, ..)| *id).collect();
+            let images = loop {
+                let shown = tiles.show(&look, &ids);
+                assert!(!tiles.in_trouble(), "the map couldn't be drawn");
+                if shown.images.iter().all(Option::is_some) {
+                    break shown.images;
+                }
+                arrived.recv_timeout(LONG).expect("a square");
+            };
+            let (mut x, mut y, mut count) = (0., 0., 0.);
+            for ((_, left, top), image) in cover.iter().zip(images.into_iter().flatten()) {
+                let side = image.size(0).width.0 as usize;
+                assert_eq!(side, (TILE as f32 * scale) as usize);
+                for (at, pixel) in image.as_bytes(0).unwrap().chunks(4).enumerate() {
+                    // Blue, green, red.
+                    let here = (
+                        left + ((at % side) as f64 + 0.5) / f64::from(scale),
+                        top + ((at / side) as f64 + 0.5) / f64::from(scale),
+                    );
+                    // Zoomed out, a square reaches past the edge of the map
+                    // to where the world comes round again.
+                    let seen = (0. ..SIZE.0).contains(&here.0) && (0. ..SIZE.1).contains(&here.1);
+                    if seen && pixel[2] > 200 && pixel[1] < 100 {
+                        x += here.0;
+                        y += here.1;
+                        count += 1.;
+                    }
+                }
+            }
+            assert!(count > 0., "no dot at zoom {zoom}");
+            let (pin_x, pin_y) = camera.place(LONDON, SIZE);
+            let (x, y) = (x / count, y / count);
+            assert!(
+                (x - pin_x).abs() < 0.5 && (y - pin_y).abs() < 0.5,
+                "dot at {x},{y}, pin at {pin_x},{pin_y}, zoom {zoom}, scale {scale}"
+            );
         }
-        std::thread::sleep(Duration::from_millis(100));
-        {
-            let asked = asked.lock().unwrap();
-            assert!(asked[0].starts_with("GET /3/4/2.png"));
-            assert!(asked[0].contains("User-Agent: Takt/"), "{}", asked[0]);
-            assert!(!asked[0].to_lowercase().contains("no-cache"));
-            assert!(asked[1].contains("If-None-Match: \"one\""), "{}", asked[1]);
-        }
-        // Fresh for ten minutes: the next launch asks for nothing. The
-        // server has stopped answering, so asking would be a failure.
-        let tiles = Tiles::new(&folder, &address, || {});
-        assert!(tiles.show(&[TILE])[0].is_some());
-        assert!(tiles.0.state().wanted.is_empty());
-        assert_eq!(tiles.0.state().workers, 0);
+        assert!(tiles.0.leave());
         let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
-    fn a_refusal_stops_the_asking() {
-        let folder = scratch("refused");
-        let (address, asked) = server(&[("403 Forbidden", b"")]);
-        let (tiles, file) = show(&folder, &address);
-        assert_eq!(file, None);
+    fn a_map_that_cannot_be_had_says_so_and_is_left_a_while() {
+        let (folder, _) = dotted("none");
+        let (tiles, arrived) = tiles(&folder);
+        let look = Look {
+            style: format!("file://{}/nothing.json", folder.display()),
+            scale: 1.,
+        };
+        let ids = [0, 1].map(|x| TileId { zoom: 1, x, y: 0 });
+        tiles.show(&look, &ids);
+        arrived.recv_timeout(LONG).expect("word of the failure");
         assert!(tiles.in_trouble());
-        tiles.show(&[TileId { x: 5, ..TILE }]);
+        assert!(tiles.show(&look, &ids).images.iter().all(Option::is_none));
         assert!(tiles.0.state().wanted.is_empty());
-        assert_eq!(asked.lock().unwrap().len(), 1);
+        // Another style is another chance.
+        let other = Look { scale: 2., ..look };
+        tiles.show(&other, &[]);
+        assert!(!tiles.in_trouble());
+        assert!(tiles.0.leave());
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
-    fn a_page_that_is_not_a_tile_is_not_kept() {
-        let folder = scratch("page");
-        let (address, _) = server(&[("200 OK", b"<html>")]);
-        let (tiles, file) = show(&folder, &address);
-        assert_eq!(file, None);
-        assert!(tiles.in_trouble());
-    }
-
-    #[test]
-    fn how_long_a_tile_keeps_and_which_addresses_will_do() {
-        assert_eq!(age(Some("public, max-age=60")), Duration::from_secs(60));
-        assert_eq!(age(None), DEFAULT_AGE);
-        assert!(is_template(OPENSTREETMAP));
-        assert!(!is_template("http://example.com/{z}/{x}/{y}.png"));
-        assert!(!is_template("https://example.com/tiles.png"));
+    fn squares_out_of_sight_are_let_go() {
+        let tiles = Tiles::new(Path::new("/nowhere"), || {});
+        let look = Look {
+            style: "file:///nowhere".into(),
+            scale: 1.,
+        };
+        tiles.show(&look, &[]);
+        let id = |x| TileId { zoom: 9, x, y: 0 };
+        for x in 0..20 {
+            let image = RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]);
+            let mut state = tiles.0.state();
+            state.drawn.insert(id(x), Arc::new(image));
+            state.shown.push_back(id(x));
+        }
+        let shown = tiles.show(&look, &[id(0), id(1)]);
+        assert!(shown.images.iter().all(Option::is_some));
+        assert_eq!(shown.done_with.len(), 20 - 2 - SPARE);
+        assert!(!tiles.0.state().drawn.contains_key(&id(2)));
+        // A new look lets go of the lot.
+        let other = Look { scale: 2., ..look };
+        assert_eq!(tiles.show(&other, &[]).done_with.len(), 2 + SPARE);
     }
 }

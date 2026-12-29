@@ -90,6 +90,7 @@ Light, IBM Plex Sans, Zed's chrome), not after a house style. A write patches
 the rows held in memory; it never rereads the scope. After changing it:
 
 ```bash
+scripts/build_maplibre_core.sh   # once: the map library it links (needs cmake and ninja)
 cargo test --manifest-path desktop/Cargo.toml
 cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path desktop/Cargo.toml --check
@@ -99,7 +100,8 @@ TAKT_DESKTOP_DB=<a copy of priority.sqlite> TAKT_DESKTOP_SMOKE=1 TAKT_DESKTOP_SM
 
 `scripts/install_desktop.sh` (which `install_local.sh` runs) installs it as
 `/Applications/Takt.app` with the bundled `takt` helper, and
-`scripts/build_desktop_dmg.sh` makes a notarised DMG of it.
+`scripts/build_desktop_dmg.sh` makes a notarised DMG of it, for Apple silicon
+and Intel both.
 
 Never drive it with simulated keystrokes (`osascript … keystroke`): they go to
 whatever is frontmost, which is usually the user's terminal.

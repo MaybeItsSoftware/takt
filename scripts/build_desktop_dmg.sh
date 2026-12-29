@@ -32,6 +32,8 @@ else
   echo "         will block it on any other Mac. See docs/signing.md." >&2
 fi
 
+# One DMG for every Mac that runs it, Apple silicon or Intel.
+export TAKT_ARCHS="${TAKT_ARCHS:-arm64 x86_64}"
 TAKT_BUNDLE_ONLY=1 "$ROOT_DIR/scripts/install_desktop.sh"
 
 APP_PATH="$ROOT_DIR/build/desktop/$APP_NAME.app"

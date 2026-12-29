@@ -27,6 +27,11 @@ raw-window-handle = "0.6"
 # MetalToolchain`); the `runtime_shaders` feature compiles them at launch
 # instead, for a machine without it.
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
+# Draws the Places map (src/places/tiles.rs). It links a C++ library that
+# scripts/build_maplibre_core.sh builds first, for this exact version.
+maplibre_native = { version = "=0.10.0", default-features = false }
+# What it draws, as GPUI takes it. The same version GPUI uses.
+image = { version = "0.25", default-features = false }
 ureq = { version = "2", features = ["json"] }
 # The Supabase Realtime channel sync waits on (src/sync/realtime.rs): a
 # blocking client, like ureq, for the sync threads.

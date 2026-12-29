@@ -146,6 +146,12 @@ impl App {
         rows.extend(self.metrics_rows());
         rows.extend(self.reminder_rows());
         rows.extend(self.celebration_rows());
+        rows.push((
+            "map-style",
+            "Places",
+            "Map style",
+            crate::places::styles::name(&self.prefs.map_style).into(),
+        ));
         rows
     }
 

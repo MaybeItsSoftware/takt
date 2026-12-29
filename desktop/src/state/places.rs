@@ -429,6 +429,30 @@ mod tests {
     }
 
     #[test]
+    fn the_maps_style_is_chosen_in_settings_while_places_is_on() {
+        let (mut app, dir, _) = test_app("style");
+        let style = |app: &App| {
+            app.settings_rows()
+                .into_iter()
+                .find(|row| row.id == "map-style")
+                .map(|row| (row.group, row.value))
+        };
+        assert_eq!(style(&app), Some(("Places", "Liberty".into())));
+        app.choose_setting_option("map-style", "dark");
+        assert_eq!(style(&app), Some(("Places", "Dark".into())));
+        // As the preferences file keeps it, and one written before styles.
+        let kept = serde_json::to_string(&app.prefs).unwrap();
+        let read: crate::state::prefs::Prefs = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.map_style, "dark");
+        let old: crate::state::prefs::Prefs =
+            serde_json::from_str(r#"{"map_tiles":"https://example.com/{z}/{x}/{y}.png"}"#).unwrap();
+        assert_eq!(old.map_style, "liberty");
+        app.toggle_plugin(Plugin::Places);
+        assert_eq!(style(&app), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn renaming_from_the_map_types_in_the_outline() {
         let (mut app, dir, task) = test_app("rename");
         app.run(SHOW_MAP, None);

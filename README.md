@@ -1537,6 +1537,8 @@ cd takt
 ./scripts/install_local.sh
 
 # Its tests, and the shared core's
+# (the map library it links is built once first; needs cmake and ninja)
+scripts/build_maplibre_core.sh
 cargo test --manifest-path desktop/Cargo.toml
 cargo test --manifest-path core/Cargo.toml
 

@@ -35,6 +35,17 @@ jobs:
             desktop/target
           key: cargo-release-${{ runner.os }}-${{ hashFiles('cli/Cargo.lock', 'desktop/Cargo.lock', 'core/Cargo.lock') }}
 
+      # The map library the app links: some ten minutes an architecture to
+      # build (scripts/build_maplibre_core.sh), and the same until its commit
+      # moves.
+      - name: Cache MapLibre
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/maplibre/*/*.a
+            build/maplibre/*/headers.tar.gz
+          key: maplibre-universal-${{ hashFiles('scripts/build_maplibre_core.sh') }}
+
       - name: Resolve version
         id: version
         run: |
@@ -49,7 +60,9 @@ jobs:
       # number the commit count, which fetch-depth: 0 above makes real.
       - name: Build release app
         run: |
-          TAKT_BUNDLE_ONLY=1 TAKT_SIGN_IDENTITY=- scripts/install_desktop.sh
+          command -v ninja >/dev/null || brew install ninja
+          TAKT_ARCHS="arm64 x86_64" TAKT_BUNDLE_ONLY=1 TAKT_SIGN_IDENTITY=- scripts/install_desktop.sh
+          scripts/check_desktop_bundle.sh build/desktop/Takt.app
           mkdir -p dist
           cp -R build/desktop/Takt.app dist/Takt.app
 
