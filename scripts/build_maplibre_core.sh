@@ -21,7 +21,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # in its build.rs. They change together.
 COMMIT="a33d3f00fb9dbf9117ce18edd799aa0ca5bcce5b"
 # Raise this when the build below changes, so what was built before isn't kept.
-RECIPE=1
+RECIPE=2
 DEPLOYMENT_TARGET="14.3"
 
 OUT="$ROOT_DIR/build/maplibre"
@@ -44,6 +44,10 @@ fetch_source() {
     git -C "$SOURCE" fetch --quiet --depth 1 origin "$COMMIT"
     git -C "$SOURCE" checkout --quiet FETCH_HEAD
   fi
+  # Without this patch the map is blank on a real Intel Mac, though not under
+  # Rosetta: the picture is never fetched from the graphics card's memory.
+  git -C "$SOURCE" checkout --quiet --force HEAD
+  git -C "$SOURCE" apply "$ROOT_DIR/scripts/maplibre_core.patch"
   git -C "$SOURCE" submodule update --quiet --init --recursive --depth 1
 }
 

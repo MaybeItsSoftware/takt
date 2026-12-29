@@ -92,6 +92,11 @@ minutes for one architecture on a GitHub runner; what it made is then kept. To
 move to a newer `maplibre_native`, change its version in `desktop/Cargo.toml` and
 `COMMIT` in that script together.
 
+`scripts/maplibre_core.patch` fixes a fault in MapLibre that leaves the map blank
+on Intel Macs: what the graphics card drew is read before it has been copied
+back. Rosetta doesn't show it, so CI also draws the map on an Intel machine
+(`map-intel`). Drop the patch once upstream has a fix.
+
 OpenFreeMap's servers see the area being looked at, and the IP address. They
 are not sent task or place names. The privacy policy has to say so before this
 ships.

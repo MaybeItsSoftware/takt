@@ -18,7 +18,7 @@ jobs:
           path: |
             build/maplibre/*/*.a
             build/maplibre/*/headers.tar.gz
-          key: maplibre-universal-${{ hashFiles('scripts/build_maplibre_core.sh') }}
+          key: maplibre-universal-${{ hashFiles('scripts/build_maplibre_core.sh', 'scripts/maplibre_core.patch') }}
       - name: Map library
         run: |
           command -v ninja || brew install ninja
