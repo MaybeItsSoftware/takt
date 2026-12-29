@@ -1,0 +1,53 @@
+# Temporary: shows the finished app drawing the map on both architectures.
+name: Map proof
+on:
+  push:
+    branches: [ezra/map-styles]
+concurrency:
+  group: map-proof
+  cancel-in-progress: true
+jobs:
+  bundle:
+    name: The release bundle, both halves
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/maplibre/*/*.a
+            build/maplibre/*/headers.tar.gz
+          key: maplibre-universal-${{ hashFiles('scripts/build_maplibre_core.sh') }}
+      - name: Map library
+        run: |
+          command -v ninja || brew install ninja
+          time scripts/build_maplibre_core.sh arm64 x86_64
+      - name: Bundle
+        run: |
+          time TAKT_ARCHS="arm64 x86_64" TAKT_BUNDLE_ONLY=1 TAKT_SIGN_IDENTITY=- scripts/install_desktop.sh
+          scripts/check_desktop_bundle.sh build/desktop/Takt.app
+          du -sh build/desktop/Takt.app
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: build/desktop }
+      - name: Use it
+        run: .github/map-proof.sh arm64 x86_64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-bundle, path: shots, if-no-files-found: ignore }
+  intel:
+    name: The same bundle on an Intel Mac
+    needs: bundle
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: build/desktop }
+      - name: Use it
+        run: |
+          chmod +x build/desktop/Takt.app/Contents/MacOS/Takt build/desktop/Takt.app/Contents/Helpers/takt
+          .github/map-proof.sh x86_64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-intel, path: shots, if-no-files-found: ignore }
