@@ -87,8 +87,8 @@ itself asks OpenStreetMap for nothing.
 **Building it.** The bindings link MapLibre's C++ core, which
 `scripts/build_maplibre_core.sh` builds from source for Apple silicon and Intel.
 Upstream publishes a library for Apple silicon only, and that one is a debug
-build on libuv's run loop, where the bindings expect macOS's own. The build needs CMake and Ninja and took ten
-minutes for one architecture on a GitHub runner; what it made is then kept. To
+build on libuv's run loop, where the bindings expect macOS's own. The build needs CMake and Ninja and took 18
+minutes for both on a GitHub runner; what it made is then kept. To
 move to a newer `maplibre_native`, change its version in `desktop/Cargo.toml` and
 `COMMIT` in that script together.
 
