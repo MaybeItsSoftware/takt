@@ -1032,7 +1032,7 @@ pub fn avatar_file(url: &str) -> Option<std::path::PathBuf> {
     None
 }
 
-fn dirs_cache() -> std::path::PathBuf {
+pub(crate) fn dirs_cache() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     std::path::PathBuf::from(home).join("Library/Caches/uk.co.maybeitssoftware.takt")
 }

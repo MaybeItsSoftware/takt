@@ -18,7 +18,7 @@ const FADE_CURVE_EXPONENT: f32 = 1.35;
 /// Single-line text that renders at full opacity when it fits and fades out
 /// smoothly on the right edge when its layout box is narrower than its shaped
 /// width.
-pub(super) struct FadingText {
+pub struct FadingText {
     text: SharedString,
     fade_width: Pixels,
     keep_start_crisp: bool,
@@ -27,7 +27,7 @@ pub(super) struct FadingText {
 impl FadingText {
     /// Primary text (e.g. a task title): keeps the leading half crisp even in
     /// a very narrow container while fading smoothly on the right.
-    pub(super) fn primary(text: impl Into<SharedString>) -> Self {
+    pub fn primary(text: impl Into<SharedString>) -> Self {
         Self::new(text, true)
     }
 
@@ -53,7 +53,7 @@ impl FadingText {
     }
 }
 
-pub(super) struct FadingTextState {
+pub struct FadingTextState {
     shaped: ShapedLine,
     line_height: Pixels,
     color: Hsla,

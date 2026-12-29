@@ -124,7 +124,8 @@ impl App {
         self.view_mode = mode;
         self.editing = None;
         self.layout_board();
-        if self.selected_index().is_none() {
+        // The map lists only tasks with a place; one without stays selected.
+        if mode != ViewMode::Map && self.selected_index().is_none() {
             self.selected_task = self.visible_ids().first().cloned();
         }
         self.save_place();
@@ -384,6 +385,7 @@ impl App {
             "today" => ViewMode::Outline,
             "board" => ViewMode::Board,
             "matrix" => ViewMode::Matrix,
+            "map" if self.places_on() => ViewMode::Map,
             "outline" => ViewMode::Outline,
             _ => match &scope {
                 Some(Scope::List { list_id, .. }) => self.default_mode_for_list(list_id),

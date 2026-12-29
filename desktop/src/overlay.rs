@@ -9,10 +9,11 @@ use crate::state::sidebar::RowKind;
 use crate::state::typed::{Typed, read};
 use crate::state::{App, Overlay, Region};
 use crate::text_field::TextField;
+use takt_core::keymap::{CommandEntry, CommandSurface};
 use takt_core::palette::{PaletteCandidate, palette_rank, palette_rank_commands};
 
 /// What picking a row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     Command(String),
     /// A command typed in full: `due fri`, `tag errand`.
@@ -243,14 +244,28 @@ fn commands(app: &App, query: &str) -> Vec<Item> {
     if let Some(input) = query.strip_prefix(':') {
         return typed_commands(app, input.trim());
     }
-    let runnable: Vec<_> = app
+    let mut runnable: Vec<_> = app
         .bindings
         .commands
         .iter()
         .filter(|entry| app.palette_can_run(&entry.id))
         .cloned()
         .collect();
-    let ranked = palette_rank_commands(query.into(), runnable, app.prefs.recent_commands.clone());
+    runnable.extend(app.place_commands().map(|(id, title)| CommandEntry {
+        id: id.into(),
+        title: title.into(),
+        group: "Places".into(),
+        keys: Vec::new(),
+        surface_keys: Vec::new(),
+        surface: CommandSurface::Anywhere,
+        motion: false,
+        note: None,
+    }));
+    let ranked = palette_rank_commands(
+        query.into(),
+        runnable.clone(),
+        app.prefs.recent_commands.clone(),
+    );
     // A command typed in full needs no `:`, and comes first.
     let typed = match read(query, &app.store.zone) {
         Typed::Runs { label, needs_task } => Some(typed_item(app, query, label, needs_task)),
@@ -262,7 +277,7 @@ fn commands(app: &App, query: &str) -> Vec<Item> {
         .chain(
             ranked
                 .into_iter()
-                .filter_map(|id| app.bindings.entry(&id))
+                .filter_map(|id| runnable.iter().find(|entry| entry.id == id))
                 .map(|entry| Item {
                     title: entry.title.clone(),
                     detail: entry.group.clone(),

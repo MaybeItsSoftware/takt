@@ -117,12 +117,16 @@ impl App {
     /// motions read (`j` or `k`, which digit).
     pub fn run(&mut self, id: &str, key: Option<&str>) {
         self.run_command(id, key);
+        self.leave_map_to_type();
         self.end_sidebar_peek();
     }
 
     fn run_command(&mut self, id: &str, key: Option<&str>) {
         if self.prefs.ai_off && AI_COMMANDS.contains(&id) {
             self.message = Some("AI is switched off in Settings.".into());
+            return;
+        }
+        if self.run_place_command(id) {
             return;
         }
         let key = key.unwrap_or("");

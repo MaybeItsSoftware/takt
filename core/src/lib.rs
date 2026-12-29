@@ -49,6 +49,7 @@ pub mod next_up;
 pub mod packed_rows;
 pub mod palette;
 pub mod periodic;
+pub mod places;
 pub mod planning;
 pub mod progress;
 pub mod ranking;
