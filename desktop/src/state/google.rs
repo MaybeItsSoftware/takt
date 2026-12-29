@@ -297,12 +297,18 @@ impl App {
             (
                 "google-task-events",
                 "Google",
-                "Put timed tasks on the calendar as events",
-                on(self
+                "Timed tasks appear as",
+                if self
                     .store
                     .core
                     .google_calendar_task_events()
-                    .unwrap_or(false)),
+                    .unwrap_or(true)
+                {
+                    "Calendar event"
+                } else {
+                    "Google Task"
+                }
+                .into(),
             ),
             (
                 "google-import-events",
@@ -378,14 +384,12 @@ impl App {
                 self.message = Some("Google disconnected.".into());
             }
             "google-task-events" => {
-                let core = &self.store.core;
-                let next = !core.google_calendar_task_events().unwrap_or(false);
-                if let Err(error) =
-                    core.set_google_calendar_task_events(next, super::store::now_ms())
-                {
-                    self.message = Some(error.to_string());
-                }
-                self.google_now();
+                let next = !self
+                    .store
+                    .core
+                    .google_calendar_task_events()
+                    .unwrap_or(true);
+                self.set_google_task_events(next);
             }
             "google-import-events" => {
                 let mut settings = self.calendar_settings();
@@ -489,6 +493,22 @@ impl App {
                 )
             })
             .collect()
+    }
+
+    pub fn set_google_task_events(&mut self, events: bool) {
+        if let Err(error) = self
+            .store
+            .core
+            .set_google_calendar_task_events(events, super::store::now_ms())
+        {
+            self.message = Some(error.to_string());
+            return;
+        }
+        if !events && !self.plugin_on(Plugin::GoogleTasks) {
+            self.message =
+                Some("Google Tasks is off; turn it on to send timed tasks as Google Tasks.".into());
+        }
+        self.google_now();
     }
 
     pub fn choose_google_calendar(&mut self, id: Option<String>) {

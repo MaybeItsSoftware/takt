@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use takt_core::google_tasks::{
     GoogleTasksLedgerEntry, GoogleTasksListMapping, GoogleTasksOperation, GoogleTasksPayload,
-    GoogleTasksRemoteList, GoogleTasksRemoteTask, google_tasks_plan,
+    GoogleTasksRemoteList, GoogleTasksRemoteTask, google_tasks_plan_with_excluded,
 };
 use takt_core::workspace::CoreWorkspace;
 
@@ -158,8 +158,8 @@ pub fn run_pass(
         token: access_token(client_id, &TASKS_SCOPES, SERVICE)?,
     };
     let mut ledger = load_ledger();
-    let (local_lists, local_tasks) = core
-        .google_tasks_snapshot(workspace_id, zone)
+    let (local_lists, local_tasks, excluded_tasks) = core
+        .google_tasks_snapshot_split(workspace_id, zone)
         .map_err(|e| GoogleError::Other(e.to_string()))?;
     let remote_lists: Vec<GoogleTasksRemoteList> = api
         .pages("/users/@me/lists")?
@@ -195,9 +195,10 @@ pub fn run_pass(
             });
         }
     }
-    let plan = google_tasks_plan(
+    let plan = google_tasks_plan_with_excluded(
         local_lists,
         local_tasks,
+        excluded_tasks,
         remote_lists,
         remote_tasks,
         ledger
@@ -300,6 +301,9 @@ fn apply(
             _ => {}
         }
     }
+    // Tasks whose tick or notes from Google could not be saved: their Google
+    // copy stays until a later pass saves them.
+    let mut unsaved = std::collections::BTreeSet::new();
     for operation in operations {
         match operation {
             Op::CreateTask {
@@ -344,6 +348,9 @@ fn apply(
                 remote_list_id,
                 local_id,
             } => {
+                if unsaved.contains(local_id) {
+                    continue;
+                }
                 api.call(
                     "DELETE",
                     &format!(
@@ -366,6 +373,8 @@ fn apply(
                         entry.pushed_completed = true;
                     }
                     summary.wrote_locally = true;
+                } else {
+                    unsaved.insert(local_id.clone());
                 }
             }
             Op::MergeNotesIntoLocalTask { local_id, notes } => {
@@ -388,6 +397,8 @@ fn apply(
                         entry.pushed_notes = notes.clone();
                     }
                     summary.wrote_locally = true;
+                } else {
+                    unsaved.insert(local_id.clone());
                 }
             }
             Op::AdoptRemoteTask {

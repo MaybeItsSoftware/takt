@@ -190,6 +190,32 @@ pub fn google_tasks_plan(
     ledger_tasks: Vec<GoogleTasksLedgerEntry>,
     ledger_lists: Vec<GoogleTasksListMapping>,
 ) -> GoogleTasksPlan {
+    google_tasks_plan_with_excluded(
+        local_lists,
+        local_tasks,
+        Vec::new(),
+        remote_lists,
+        remote_tasks,
+        ledger_tasks,
+        ledger_lists,
+    )
+}
+
+/// Like [`google_tasks_plan`], except `excluded_tasks` are local tasks that
+/// still exist in Takt and were left out of `local_tasks` only because they
+/// now have an event on Google Calendar. Before deleting their Google Tasks
+/// copy, any completion or additive notes added in Google Tasks since the last
+/// pass are carried back into Takt so switching to Calendar events does not
+/// lose them.
+pub fn google_tasks_plan_with_excluded(
+    local_lists: Vec<GoogleTasksLocalList>,
+    local_tasks: Vec<GoogleTasksLocalTask>,
+    excluded_tasks: Vec<GoogleTasksLocalTask>,
+    remote_lists: Vec<GoogleTasksRemoteList>,
+    remote_tasks: Vec<GoogleTasksRemoteTask>,
+    ledger_tasks: Vec<GoogleTasksLedgerEntry>,
+    ledger_lists: Vec<GoogleTasksListMapping>,
+) -> GoogleTasksPlan {
     let mut operations = Vec::new();
     let mut conflicts = Vec::new();
 
@@ -396,7 +422,11 @@ pub fn google_tasks_plan(
         }
     }
 
-    // Mirrored once, gone from Takt now: delete the Google copy.
+    // Mirrored once, gone from Takt (or moved to a calendar event) now:
+    // delete the Google copy. If the task still exists and only moved to a
+    // calendar event, carry back any tick or additive notes added in Google
+    // Tasks since the last pass before deleting it.
+    let excluded_by_id = first_by_key(&excluded_tasks, |task| &task.id);
     for entry in &ledger_tasks {
         if local_tasks_by_id.contains_key(entry.local_id.as_str()) {
             continue;
@@ -404,6 +434,31 @@ pub fn google_tasks_plan(
         if let Some(remote) = remote_tasks_by_id.get(entry.remote_id.as_str())
             && !remote.is_deleted
         {
+            if let Some(local) = excluded_by_id.get(entry.local_id.as_str()) {
+                if remote.is_completed && !local.is_completed && !entry.pushed_completed {
+                    operations.push(GoogleTasksOperation::CompleteLocalTask {
+                        local_id: entry.local_id.clone(),
+                    });
+                }
+                if !swift_text::same(&remote.notes, &entry.pushed_notes) {
+                    let local_unchanged = swift_text::same(&local.notes, &entry.pushed_notes);
+                    if local_unchanged && is_additive(&remote.notes, &entry.pushed_notes) {
+                        operations.push(GoogleTasksOperation::MergeNotesIntoLocalTask {
+                            local_id: entry.local_id.clone(),
+                            notes: remote.notes.clone(),
+                        });
+                    } else {
+                        // The copy is about to go: keep what it said in the log.
+                        conflicts.push(conflict(
+                            local,
+                            remote,
+                            GoogleTasksConflictField::Notes,
+                            &local.notes,
+                            &remote.notes,
+                        ));
+                    }
+                }
+            }
             operations.push(GoogleTasksOperation::DeleteTask {
                 remote_id: entry.remote_id.clone(),
                 remote_list_id: entry.remote_list_id.clone(),

@@ -5475,9 +5475,10 @@ public interface CoreWorkspaceInterface {
     fun `googleCalendarSettings`(): GoogleCalendarSettings
     
     /**
-     * Whether timed tasks go on the two-way calendar as events (off by
-     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
-     * a device changing another choice must not put this one back.
+     * Whether timed tasks go on the two-way calendar as events (on by
+     * default: unset or `"true"` = Calendar event, `"false"` = Google Task).
+     * Kept out of [`GoogleCalendarSettings`], which is written whole: a
+     * device changing another choice must not put this one back.
      */
     fun `googleCalendarTaskEvents`(): kotlin.Boolean
     
@@ -5495,8 +5496,10 @@ public interface CoreWorkspaceInterface {
     fun `setGoogleCalendarSyncToken`(`calendarId`: kotlin.String, `syncToken`: kotlin.String?, `nowMs`: kotlin.Long)
     
     /**
-     * Turns task events on or off. Off, the next pass deletes the events
-     * Takt made for tasks; on, it makes them again.
+     * Switches timed tasks between Calendar events (`true`) and Google Tasks
+     * (`false`). In Google Task mode, the next pass deletes future events
+     * Takt made and drops links to past ones; in Calendar event mode, it
+     * makes events again.
      */
     fun `setGoogleCalendarTaskEvents`(`on`: kotlin.Boolean, `nowMs`: kotlin.Long)
     
@@ -7431,9 +7434,10 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
-     * Whether timed tasks go on the two-way calendar as events (off by
-     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
-     * a device changing another choice must not put this one back.
+     * Whether timed tasks go on the two-way calendar as events (on by
+     * default: unset or `"true"` = Calendar event, `"false"` = Google Task).
+     * Kept out of [`GoogleCalendarSettings`], which is written whole: a
+     * device changing another choice must not put this one back.
      */
     @Throws(CoreException::class)override fun `googleCalendarTaskEvents`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -7490,8 +7494,10 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 
     
     /**
-     * Turns task events on or off. Off, the next pass deletes the events
-     * Takt made for tasks; on, it makes them again.
+     * Switches timed tasks between Calendar events (`true`) and Google Tasks
+     * (`false`). In Google Task mode, the next pass deletes future events
+     * Takt made and drops links to past ones; in Calendar event mode, it
+     * makes events again.
      */
     @Throws(CoreException::class)override fun `setGoogleCalendarTaskEvents`(`on`: kotlin.Boolean, `nowMs`: kotlin.Long)
         = 

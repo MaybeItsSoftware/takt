@@ -54,7 +54,9 @@ from Takt's own apps (docs/reminders.md).
 **Only the Mac app runs the mirror.** A task added on a phone reaches Google
 Tasks once the Mac has synced it and run a pass. A task with an event on the
 two-way calendar (docs/google-calendar.md) is left out, so nothing shows in
-Google Calendar twice.
+Google Calendar twice; before its Google Task copy is removed, any completion
+or additive notes added in Google Tasks since the last pass are carried back
+into Takt.
 
 Turning Google Tasks off stops the mirror and leaves Google Tasks as it was.
 **Remove Takt's lists from Google Tasks** (on the Google page whenever the

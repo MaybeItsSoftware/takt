@@ -4,20 +4,21 @@ Takt can put timed tasks on a Google calendar you choose and keep the two
 in step: move or rename the event in Google and the task moves or renames;
 edit, complete or delete the task and the event follows.
 
-**Task events are off by default** (the synced preference
-`googleCalendar.taskEvents`: *Put timed tasks on the calendar*, on the Mac,
-the iPhone and Android). Off, tasks reach Google Calendar through the Mac's
-Google Tasks mirror (docs/google-tasks.md) instead, on their day, with the
-time at the front of the title since Google Tasks keeps none. Turning it on is
-the deliberate way to block time: each timed task is then an event, and not
-also a Google Task. Turning it off makes each pass
-treat every task as wanting no event, so the events Takt made for tasks are
-deleted and their links dropped, which puts the tasks back in the Tasks
-mirror. The one exception is an event made in Google and imported as a task
-(below), told apart by not having the derived id: it stays an event and keeps
-following its task. On the phones, Today also
-shows the day's events from the calendars you pick, interleaved with timed
-tasks.
+**Timed tasks appear as Calendar events by default** (the synced preference
+`googleCalendar.taskEvents`: *Timed tasks appear as* on the Mac, the iPhone
+and Android, with two choices: **Calendar event** (default, unset or `"true"`)
+and **Google Task** (`"false"`)). As Calendar events, each timed task is an
+event on the two-way calendar and not also a Google Task. Switched to **Google
+Task**, tasks reach Google Calendar through the Mac's Google Tasks mirror
+(docs/google-tasks.md) instead, on their day, with the time at the front of
+the title since Google Tasks keeps none. Switching to Google Task deletes
+**future** events Takt made for tasks (so there are no duplicates) and drops
+the links to **past** ones (leaving past events in place as history), which
+puts unfinished tasks back in the Tasks mirror. An event made in Google and
+imported as a task (below), told apart by not having the derived id, stays an
+event and keeps sending its Google edits to the task. On the phones, Today
+also shows the day's events from the calendars you pick, interleaved with
+timed tasks.
 
 The deciding is the Rust core's (`core/src/google_calendar.rs`), so the Mac,
 the iPhone and Android behave the same. Each platform keeps only what the
@@ -42,10 +43,13 @@ whatever their age.
 Afterwards:
 
 - **Completing** the task keeps the event (it happened) and prefixes its
-  title with `✓ `. Reopening removes the prefix.
+  title with `✓ ` (for events Takt created). Reopening removes the prefix.
 - **Cancelling** it, deleting it, archiving it or clearing its time deletes
-  the event, if Takt made it. An event made in Google and imported is never
-  deleted by Takt; it is only let go of.
+  the event only if Takt made it **and** it ends in the future (`end > now`).
+  Past events Takt created (`end <= now`, or with an unknown end) are history
+  and are never deleted; Takt drops the link instead so no later pass deletes
+  them. An event made in Google and imported is never deleted, renamed, moved,
+  or prefixed by Takt.
 - **Making the event repeat in Google** detaches the task: one task cannot
   stand for a series, and ticking or deleting it would do so to every
   occurrence.
@@ -104,12 +108,17 @@ what was last agreed (`calendar_event_links.pushedJSON`):
   event's `updated`; a tie goes to Takt.
 
 This is the workspace sync's rule (per-column LWW) at the granularity
-Google gives us. Completion only travels from Takt to Google. Whatever the
-merge settles is written to whichever side lacks it and becomes the new
-agreed state. A remote change the task cannot take (a start past its due
-date) is refused by the editor's own checks, and Takt's value is pushed back.
-Until that write goes through, what the event holds is stored as the agreed
-state, so a write Google refused is sent again on the next pass.
+Google gives us. Completion only travels from Takt to Google, and Takt never
+renames, moves, prefixes, or writes back to events it did not create (any
+event whose id is not the derived Takt id for that task); for those, Google
+edits still update the task and the event's observed state is stored as the
+agreed state so unchanged events never overwrite local task edits. For Takt's
+own events, whatever the merge settles is written to whichever side lacks it
+and becomes the new agreed state; a remote change the task cannot take (a
+start past its due date) is refused by the editor's own checks and Takt's
+value is pushed back. Until that write goes through, what the event holds is
+stored as the agreed state, so a write Google refused is sent again on the
+next pass.
 
 ## Events made in Google
 
@@ -156,8 +165,9 @@ Sync tokens are per device and per calendar, in the local
   deleted. `state` is `linked` or `detached`.
 - `calendar_sync_tokens(calendarId PK, syncToken, updatedAt)` — local.
 - Synced preferences: `googleCalendar.calendarId` (the two-way calendar;
-  none means two-way is off), `googleCalendar.taskEvents` (`true` puts
-  tasks on it as events; unset or `false`, the default, does not),
+  none means two-way is off), `googleCalendar.taskEvents` (unset or `true`,
+  the default, puts timed tasks on the calendar as events; `false` leaves them
+  for Google Tasks),
   `googleCalendar.importEvents`,
   `googleCalendar.agendaCalendars` (a JSON array of ids shown in Today) and
   `googleCalendar.lease`.

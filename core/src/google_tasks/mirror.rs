@@ -210,6 +210,25 @@ impl CoreWorkspace {
         workspace_id: &str,
         zone: &str,
     ) -> Result<(Vec<GoogleTasksLocalList>, Vec<GoogleTasksLocalTask>), CoreError> {
+        let (lists, tasks, _) = self.google_tasks_snapshot_split(workspace_id, zone)?;
+        Ok((lists, tasks))
+    }
+
+    /// Like [`Self::google_tasks_snapshot`], also returning the eligible tasks
+    /// left out only because they currently have a linked Google Calendar event.
+    #[allow(clippy::type_complexity)]
+    pub fn google_tasks_snapshot_split(
+        &self,
+        workspace_id: &str,
+        zone: &str,
+    ) -> Result<
+        (
+            Vec<GoogleTasksLocalList>,
+            Vec<GoogleTasksLocalTask>,
+            Vec<GoogleTasksLocalTask>,
+        ),
+        CoreError,
+    > {
         let zone = crate::periodic::zone(zone);
         let lists = self.lists(workspace_id.to_string(), false)?;
         let rows = self.tasks_in_lists(lists.iter().map(|l| l.id.clone()).collect())?;
@@ -220,8 +239,7 @@ impl CoreWorkspace {
         let eligible: Vec<&TaskRow> = rows
             .iter()
             .filter(|r| {
-                !on_calendar.contains(&r.id)
-                    && r.item_kind.as_deref() != Some("list")
+                r.item_kind.as_deref() != Some("list")
                     && r.status != "cancelled"
                     && r.archived_at_ms.is_none()
             })
@@ -247,34 +265,37 @@ impl CoreWorkspace {
             }
             depth
         };
-        let mut tasks: Vec<(usize, i64, GoogleTasksLocalTask)> = eligible
-            .into_iter()
-            .map(|r| {
-                let meta = metadata.get(&r.id);
-                let due_date = meta
-                    .and_then(|m| m.planning_json.as_deref())
-                    .and_then(|json| Planning::from_json(json).ok())
-                    .and_then(|p| p.due_date);
-                let (title, due) = project(
-                    &r.title,
-                    meta.and_then(|m| m.start_at_ms),
-                    r.estimate_seconds,
-                    r.due_at_ms,
-                    due_date.as_deref(),
-                    zone,
-                );
-                let task = GoogleTasksLocalTask {
-                    id: r.id.clone(),
-                    list_id: r.list_id.clone(),
-                    parent_id: r.parent_task_id.clone(),
-                    title,
-                    notes: r.notes.clone(),
-                    due,
-                    is_completed: r.status == "completed",
-                };
-                (depth(&r.id), r.sort_order, task)
-            })
-            .collect();
+        let mut tasks: Vec<(usize, i64, GoogleTasksLocalTask)> = Vec::new();
+        let mut excluded: Vec<GoogleTasksLocalTask> = Vec::new();
+        for r in eligible {
+            let meta = metadata.get(&r.id);
+            let due_date = meta
+                .and_then(|m| m.planning_json.as_deref())
+                .and_then(|json| Planning::from_json(json).ok())
+                .and_then(|p| p.due_date);
+            let (title, due) = project(
+                &r.title,
+                meta.and_then(|m| m.start_at_ms),
+                r.estimate_seconds,
+                r.due_at_ms,
+                due_date.as_deref(),
+                zone,
+            );
+            let task = GoogleTasksLocalTask {
+                id: r.id.clone(),
+                list_id: r.list_id.clone(),
+                parent_id: r.parent_task_id.clone(),
+                title,
+                notes: r.notes.clone(),
+                due,
+                is_completed: r.status == "completed",
+            };
+            if on_calendar.contains(&r.id) {
+                excluded.push(task);
+            } else {
+                tasks.push((depth(&r.id), r.sort_order, task));
+            }
+        }
         tasks.sort_by_key(|(depth, order, _)| (*depth, *order));
         let lists = lists
             .into_iter()
@@ -283,7 +304,11 @@ impl CoreWorkspace {
                 name: l.name,
             })
             .collect();
-        Ok((lists, tasks.into_iter().map(|(.., t)| t).collect()))
+        Ok((
+            lists,
+            tasks.into_iter().map(|(.., t)| t).collect(),
+            excluded,
+        ))
     }
 
     /// Gives a task just adopted from Google its notes and due day, and the

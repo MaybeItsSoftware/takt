@@ -261,14 +261,15 @@ extension WorkspaceStore {
     try Self.mappingCoreErrors { try core.setGoogleCalendarSettings(settings: settings, nowMs: now.ms) }
   }
 
-  /// Whether timed tasks go on the two-way calendar as events; off until
-  /// someone turns it on. Apart from the other choices, which are written
-  /// whole: changing one of those must not put this back.
+  /// Whether timed tasks go on the two-way calendar as events (true by
+  /// default). Apart from the other choices, which are written whole:
+  /// changing one of those must not put this back.
   public func googleCalendarTaskEvents() throws -> Bool {
     try Self.mappingCoreErrors { try core.googleCalendarTaskEvents() }
   }
 
-  /// Off, the next pass deletes the events Takt made for tasks.
+  /// False switches timed tasks to Google Tasks; the next pass deletes future
+  /// events Takt made and drops links to past ones.
   public func setGoogleCalendarTaskEvents(_ on: Bool, now: Date = Date()) throws {
     try Self.mappingCoreErrors { try core.setGoogleCalendarTaskEvents(on: on, nowMs: now.ms) }
   }

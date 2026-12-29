@@ -59,7 +59,7 @@ class GoogleCalendarController(private val container: AppContainer) {
     /** Whether timed tasks go on the two-way calendar as events, for the whole account. */
     val taskEvents: StateFlow<Boolean> =
         container.withSession { GoogleCalendarRepository(it.repository).observeTaskEvents() }
-            .stateIn(scope, SharingStarted.Eagerly, false)
+            .stateIn(scope, SharingStarted.Eagerly, true)
 
     private val _calendars = MutableStateFlow<List<GoogleCalendarInfo>>(emptyList())
     val calendars: StateFlow<List<GoogleCalendarInfo>> = _calendars.asStateFlow()

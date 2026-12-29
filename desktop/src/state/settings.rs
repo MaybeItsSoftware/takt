@@ -59,12 +59,13 @@ fn option(value: impl Into<String>, label: impl Into<String>, current: bool) -> 
 }
 
 /// The settings whose control is a dropdown of options.
-const SELECTS: [&str; 10] = [
+const SELECTS: [&str; 11] = [
     "theme",
     "appearance",
     "quick-capture-list",
     "celebration",
     "google-calendar-choose",
+    "google-task-events",
     "remind-due-today-at",
     "remind-dailies-at",
     "agent-client",
@@ -231,7 +232,7 @@ pub enum Control {
     Shortcut(String),
 }
 
-const SWITCHES: [&str; 19] = [
+const SWITCHES: [&str; 18] = [
     "menu-bar",
     "sync-self-hosted",
     "google-own-client",
@@ -248,7 +249,6 @@ const SWITCHES: [&str; 19] = [
     "remind-due-today",
     "remind-dailies",
     "celebration-sound",
-    "google-task-events",
     "google-import-events",
     "google-tasks-title-times",
 ];
@@ -400,9 +400,6 @@ impl SettingRow {
             }
             "google-calendar-choose" => {
                 "The Google calendar timed tasks go to, and that changes come back from."
-            }
-            "google-task-events" => {
-                "Off (the default), timed tasks go to Google Tasks, which Google Calendar shows on their day with the time in the title, and the events Takt made for them are deleted. On, each becomes an event at its time, and moving or renaming it there moves or renames the task."
             }
             "google-import-events" => {
                 "Off (the default), events you add in the calendar stay events. On, they come in as tasks as well, and moving or renaming one there moves or renames the task."
@@ -884,6 +881,20 @@ impl App {
                     )
                     .collect()
             }
+            "google-task-events" => {
+                let events = self
+                    .store
+                    .core
+                    .google_calendar_task_events()
+                    .unwrap_or(true);
+                [
+                    ("event", "Calendar event", events),
+                    ("task", "Google Task", !events),
+                ]
+                .into_iter()
+                .map(|(value, label, current)| option(value, label, current))
+                .collect()
+            }
             "remind-due-today-at" => time_options(p.remind_due_today_minute),
             "remind-dailies-at" => time_options(p.remind_dailies_left_minute),
             "agent-client" => {
@@ -1029,6 +1040,7 @@ impl App {
                 self.apply_choice(Picker::CaptureList, Choice::CaptureList(some()))
             }
             "google-calendar-choose" => self.choose_google_calendar(some()),
+            "google-task-events" => self.set_google_task_events(value != "task"),
             "celebration" => {
                 self.prefs.celebration = Some(value.into());
                 self.prefs.save();
@@ -1410,6 +1422,10 @@ mod tests {
         ));
         assert!(matches!(
             row("focus-panel-enter", "Focus").control(),
+            Control::Select(_)
+        ));
+        assert!(matches!(
+            row("google-task-events", "Google Calendar").control(),
             Control::Select(_)
         ));
         assert!(matches!(
