@@ -2,7 +2,8 @@
 //! its rows each time the window draws, and what it says acted on.
 
 use super::*;
-use crate::places::tiles::{OPENSTREETMAP, Tiles, is_template};
+use crate::places::styles;
+use crate::places::tiles::Tiles;
 use crate::places::view::{MapEvent, MapView};
 
 impl Takt {
@@ -14,30 +15,30 @@ impl Takt {
         let map = match &self.map {
             Some(map) => map.clone(),
             None => {
-                let template = self
-                    .app
-                    .prefs
-                    .map_tiles
-                    .as_deref()
-                    .filter(|address| is_template(address))
-                    .unwrap_or(OPENSTREETMAP);
-                let tiles = Tiles::new(&crate::sync::dirs_cache(), template, || {
+                let tiles = Tiles::new(&crate::sync::dirs_cache(), || {
                     crate::platform::push(crate::platform::Event::Sync { workspace: false });
                 });
-                let map = cx.new(|cx| MapView::new(t, tiles, cx));
+                let leave = tiles.leaver();
+                gpui::App::on_app_quit(cx, move |_| {
+                    leave();
+                    std::future::ready(())
+                })
+                .detach();
+                let map = cx.new(|_| MapView::new(t, tiles));
                 cx.subscribe(&map, |this, _, event, cx| this.map_event(event, cx))
                     .detach();
                 self.map = Some(map.clone());
                 map
             }
         };
+        let style = styles::address(&self.app.prefs.map_style);
         let rows = self.app.place_rows();
         let task = self.app.selected_task.clone();
         let putting = self.app.map_places.putting.as_ref();
         let putting = putting.map(|putting| putting.name.clone());
         let reveal = self.app.map_places.reveal.take();
         map.update(cx, |map, _| {
-            map.show(t, rows, task, putting);
+            map.show(t, style, rows, task, putting);
             if let Some(id) = reveal {
                 map.reveal(&id);
             }

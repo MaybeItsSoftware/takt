@@ -2,20 +2,17 @@
 //! and the map beside them.
 
 use super::geo::{Camera, TILE};
-use super::tiles::Tiles;
+use super::tiles::{Look, Tiles};
 use crate::theme::Tokens;
 use crate::ui::fading_text::FadingText;
 use crate::ui::icons::icon;
-use crate::ui::zoom::{px, unzoom};
+use crate::ui::zoom::{self, px, unzoom};
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, Keystroke, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Resource, RetainAllImageCache,
-    ScrollDelta, ScrollWheelEvent, SharedString, Stateful, Window, canvas, div, image_cache, img,
-    prelude::*,
+    AnyElement, Bounds, ClickEvent, Context, Div, EventEmitter, ImageSource, Keystroke,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, SharedString, Stateful, Window, canvas, div, img, prelude::*,
 };
 use std::cell::Cell;
-use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::rc::Rc;
 use takt_core::places::Spot;
 
@@ -25,13 +22,13 @@ const DOT: f32 = 10.;
 const LABEL_H: f32 = 22.;
 const LABEL_MAX: f32 = 200.;
 const CONTROL: f32 = 28.;
-/// Decoded tiles held at once, a few screens' worth.
-const DECODED: usize = 160;
 /// A press that moves less than this is a click.
 const CLICK_SLOP: f32 = 4.;
 /// How far a wheel turns for one step closer.
 const WHEEL_STEP: f32 = 3.;
 
+pub const OPENFREEMAP: &str = "https://openfreemap.org";
+pub const OPENMAPTILES: &str = "https://www.openmaptiles.org/";
 pub const COPYRIGHT: &str = "https://www.openstreetmap.org/copyright";
 pub const FIX_THE_MAP: &str = "https://www.openstreetmap.org/fixthemap";
 
@@ -68,6 +65,8 @@ struct Drag {
 pub struct MapView {
     tokens: Tokens,
     tiles: Tiles,
+    /// The address of the style the map is drawn in.
+    style: String,
     places: Vec<PlaceRow>,
     selected_task: Option<String>,
     /// The name of the place whose spot is being chosen.
@@ -81,17 +80,16 @@ pub struct MapView {
     wheel: f32,
     /// The map as last laid out, in window coordinates.
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    decoded: Entity<RetainAllImageCache>,
-    drawn: VecDeque<PathBuf>,
 }
 
 impl EventEmitter<MapEvent> for MapView {}
 
 impl MapView {
-    pub fn new(tokens: Tokens, tiles: Tiles, cx: &mut Context<Self>) -> Self {
+    pub fn new(tokens: Tokens, tiles: Tiles) -> Self {
         MapView {
             tokens,
             tiles,
+            style: String::new(),
             places: Vec::new(),
             selected_task: None,
             putting: None,
@@ -101,8 +99,6 @@ impl MapView {
             drag: None,
             wheel: 0.,
             bounds: Rc::default(),
-            decoded: RetainAllImageCache::new(cx),
-            drawn: VecDeque::new(),
         }
     }
 
@@ -110,11 +106,13 @@ impl MapView {
     pub fn show(
         &mut self,
         tokens: Tokens,
+        style: String,
         places: Vec<PlaceRow>,
         selected_task: Option<String>,
         putting: Option<String>,
     ) {
         self.tokens = tokens;
+        self.style = style;
         self.selected_task = selected_task;
         self.putting = putting;
         self.places = places;
@@ -288,23 +286,6 @@ impl MapView {
             self.wheel = 0.;
             self.zoom_by(by, Some(self.within(event.position)));
             cx.notify();
-        }
-    }
-
-    /// Lets go of the tiles drawn longest ago, past [`DECODED`].
-    fn forget_tiles(&mut self, files: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-        for file in files {
-            if let Some(at) = self.drawn.iter().position(|other| other == file) {
-                self.drawn.remove(at);
-            }
-            self.drawn.push_back(file.clone());
-        }
-        while self.drawn.len() > DECODED.max(files.len()) {
-            if let Some(file) = self.drawn.pop_front() {
-                self.decoded.update(cx, |decoded, cx| {
-                    decoded.remove(&Resource::from(file), window, cx);
-                });
-            }
         }
     }
 
@@ -591,26 +572,37 @@ impl MapView {
         if let (Some(camera), Some(size)) = (self.camera, size) {
             let cover = camera.tiles(size);
             let ids: Vec<_> = cover.iter().map(|(id, ..)| *id).collect();
-            let files = self.tiles.show(&ids);
-            let come: Vec<PathBuf> = files.iter().flatten().cloned().collect();
-            self.forget_tiles(&come, window, cx);
+            // Drawn for the pixels it will cover, ⌘+ and all.
+            let scale = window.scale_factor() * zoom::get();
+            let look = Look {
+                style: self.style.clone(),
+                scale,
+            };
+            let shown = self.tiles.show(&look, &ids);
+            for image in shown.done_with {
+                let _ = window.drop_image(image);
+            }
+            // To whole pixels, or panning by part of one blurs the names.
+            let whole = |at: f64| (at as f32 * scale).round() / scale;
             tiles.extend(
                 cover
                     .iter()
-                    .zip(files)
-                    .filter_map(|((_, left, top), file)| {
+                    .zip(shown.images)
+                    .filter_map(|((_, left, top), image)| {
+                        let (x, y) = (whole(*left), whole(*top));
                         Some(
-                            img(file?)
+                            img(ImageSource::Render(image?))
                                 .absolute()
-                                .left(px(*left as f32))
-                                .top(px(*top as f32))
-                                .size(px(TILE as f32)),
+                                .left(px(x))
+                                .top(px(y))
+                                .w(px(whole(left + TILE) - x))
+                                .h(px(whole(top + TILE) - y)),
                         )
                     }),
             );
             pins = self.pins(camera, size, cx);
         }
-        let zoom = |id: &'static str, name: &'static str, by: i32, cx: &mut Context<Self>| {
+        let step = |id: &'static str, name: &'static str, by: i32, cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .size(px(CONTROL))
@@ -626,8 +618,8 @@ impl MapView {
                 }))
                 .child(icon(name, 14.).text_color(t.text))
         };
-        let closer = zoom("map-closer", "plus", 1, cx);
-        let further = zoom("map-further", "minus", -1, cx);
+        let closer = step("map-closer", "plus", 1, cx);
+        let further = step("map-further", "minus", -1, cx);
         let address = |id: &'static str, said: &'static str, to: &'static str| {
             div()
                 .id(id)
@@ -658,12 +650,7 @@ impl MapView {
             )
             .on_scroll_wheel(cx.listener(|this, event, _, cx| this.scrolled(event, cx)))
             .child(measure)
-            .child(
-                image_cache(self.decoded.clone())
-                    .absolute()
-                    .size_full()
-                    .children(tiles),
-            )
+            .child(div().absolute().size_full().children(tiles))
             .children(pins)
             .child(
                 div()
@@ -681,27 +668,46 @@ impl MapView {
                     .child(div().h(px(1.)).bg(t.border_variant))
                     .child(further),
             )
+            // The credit, whole at any width: on a narrow map it takes
+            // another line.
             .child(
                 div()
                     .absolute()
                     .bottom_0()
+                    .left_0()
                     .right_0()
-                    .px_2()
-                    .py(px(2.))
                     .flex()
-                    .gap_3()
-                    .bg(t.background)
-                    .text_size(px(11.))
-                    .text_color(t.muted)
-                    .child(address(
-                        "map-copyright",
-                        "© OpenStreetMap contributors",
-                        COPYRIGHT,
-                    ))
-                    .child(address("map-fix", "Report a map issue", FIX_THE_MAP)),
+                    .justify_end()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .px_2()
+                            .py(px(2.))
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_x_3()
+                            .bg(t.background)
+                            .text_size(px(11.))
+                            .text_color(t.muted)
+                            .child(address("map-openfreemap", "OpenFreeMap", OPENFREEMAP))
+                            .child(address("map-openmaptiles", "© OpenMapTiles", OPENMAPTILES))
+                            .child(address(
+                                "map-copyright",
+                                "Data from OpenStreetMap",
+                                COPYRIGHT,
+                            ))
+                            .child(address("map-fix", "Report a map issue", FIX_THE_MAP)),
+                    ),
             )
             .when(self.tiles.in_trouble(), |d| {
-                d.child(notice(t).bottom_2().left_2().child("The map isn’t loading"))
+                // Clear of the credit, on two lines.
+                d.child(
+                    notice(t)
+                        .bottom(px(48.))
+                        .left_2()
+                        .child("The map isn’t loading"),
+                )
             })
             .when_some(self.putting.clone(), |d, name| {
                 d.child(

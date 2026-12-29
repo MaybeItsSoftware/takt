@@ -19,6 +19,9 @@ set -euo pipefail
 # TAKT_BUNDLE_ONLY=1 stops once build/desktop/<name>.app is signed, for
 # scripts/build_desktop_dmg.sh; TAKT_SIGN_TIMESTAMP=1 asks Apple for a
 # secure timestamp, which notarisation needs.
+#
+# It is built for this Mac's own architecture. TAKT_ARCHS="arm64 x86_64"
+# builds one app for Apple silicon and Intel both, as a release is.
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Takt"
@@ -47,14 +50,35 @@ fi
 if [[ -z "${TAKT_GOOGLE_CLIENT_ID:-}" ]]; then
   echo "note: no TAKT_GOOGLE_CLIENT_ID; Google needs a client ID entered in Settings" >&2
 fi
-cargo build --release --manifest-path "$ROOT_DIR/desktop/Cargo.toml"
-cargo build --release --manifest-path "$ROOT_DIR/cli/Cargo.toml"
+read -r -a ARCHS <<<"${TAKT_ARCHS:-$(uname -m)}"
+"$ROOT_DIR/scripts/build_maplibre_core.sh" "${ARCHS[@]}"
+
+# build_binary <crate> <name>: builds it for each of ARCHS, as one file at
+# build/desktop/<name>. For this Mac alone it is the ordinary release build.
+build_binary() {
+  local crate="$ROOT_DIR/$1" name="$2" arch target slices=()
+  if [[ "${ARCHS[*]}" == "$(uname -m)" ]]; then
+    cargo build --release --manifest-path "$crate/Cargo.toml"
+    slices=("$crate/target/release/$name")
+  else
+    for arch in "${ARCHS[@]}"; do
+      target="${arch/arm64/aarch64}-apple-darwin"
+      if command -v rustup >/dev/null; then rustup target add "$target"; fi
+      cargo build --release --manifest-path "$crate/Cargo.toml" --target "$target"
+      slices+=("$crate/target/$target/release/$name")
+    done
+  fi
+  lipo -create "${slices[@]}" -output "$STAGE_DIR/$name"
+}
+mkdir -p "$STAGE_DIR"
+build_binary desktop "$BINARY"
+build_binary cli takt
 
 echo "==> Assembling $APP_NAME.app ($VERSION, $BUILD_NUMBER)…"
 rm -rf "$APP_PATH"
 mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Helpers" "$APP_PATH/Contents/Resources"
-cp "$ROOT_DIR/desktop/target/release/$BINARY" "$APP_PATH/Contents/MacOS/$EXECUTABLE"
-cp "$ROOT_DIR/cli/target/release/takt" "$APP_PATH/Contents/Helpers/takt"
+mv "$STAGE_DIR/$BINARY" "$APP_PATH/Contents/MacOS/$EXECUTABLE"
+mv "$STAGE_DIR/takt" "$APP_PATH/Contents/Helpers/takt"
 
 # The icon (desktop/icon, written by scripts/build_icons.sh).
 ICONSET="$STAGE_DIR/AppIcon.iconset"

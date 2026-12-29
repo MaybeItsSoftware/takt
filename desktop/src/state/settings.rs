@@ -59,11 +59,12 @@ fn option(value: impl Into<String>, label: impl Into<String>, current: bool) -> 
 }
 
 /// The settings whose control is a dropdown of options.
-const SELECTS: [&str; 11] = [
+const SELECTS: [&str; 12] = [
     "theme",
     "appearance",
     "quick-capture-list",
     "celebration",
+    "map-style",
     "google-calendar-choose",
     "google-task-events",
     "remind-due-today-at",
@@ -864,6 +865,13 @@ impl App {
                     .map(|style| option(style.id(), style.name(), style == current))
                     .collect()
             }
+            "map-style" => {
+                let current = crate::places::styles::chosen(&p.map_style);
+                crate::places::styles::ALL
+                    .into_iter()
+                    .map(|(id, name)| option(id, name, id == current))
+                    .collect()
+            }
             "google-calendar-choose" => {
                 let current = (self.store.core.google_calendar_settings().ok())
                     .and_then(|s| s.calendar_id)
@@ -1043,6 +1051,10 @@ impl App {
             "google-task-events" => self.set_google_task_events(value != "task"),
             "celebration" => {
                 self.prefs.celebration = Some(value.into());
+                self.prefs.save();
+            }
+            "map-style" => {
+                self.prefs.map_style = value.into();
                 self.prefs.save();
             }
             "remind-due-today-at" => self.set_reminder_time(false, value),
@@ -1414,6 +1426,10 @@ mod tests {
         ));
         assert!(matches!(
             row("celebration", "Celebration").control(),
+            Control::Select(_)
+        ));
+        assert!(matches!(
+            row("map-style", "Places").control(),
             Control::Select(_)
         ));
         assert!(matches!(

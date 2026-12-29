@@ -1,12 +1,17 @@
-//! Web Mercator, the projection map tiles are cut in: the world as a square
-//! of `256 << zoom` pixels, `x` east from the date line and `y` south from
-//! the top.
+//! Web Mercator, the projection the map is drawn in: the world as a square
+//! of `256 << zoom` points, `x` east from the date line and `y` south from
+//! the top. It is drawn in squares of [`TILE`], each four of the 256-point
+//! tiles that zoom counts in, so a square's own zoom is one less.
 
 use takt_core::places::Spot;
 
-pub const TILE: f64 = 256.;
+/// The world's width at zoom 0.
+const WORLD: f64 = 256.;
+/// How far across and down each square of the map is drawn. MapLibre's own
+/// zoom counts in these.
+pub const TILE: f64 = 512.;
 pub const MIN_ZOOM: u8 = 2;
-/// The deepest OpenStreetMap's standard tiles go.
+/// Close enough to tell one door from the next.
 pub const MAX_ZOOM: u8 = 19;
 /// How close the map goes by itself, to one place or several near together.
 const FIT_ZOOM: u8 = 15;
@@ -14,7 +19,7 @@ const FIT_ZOOM: u8 = 15;
 const MAX_LATITUDE: f64 = 85.0511;
 
 fn world(zoom: u8) -> f64 {
-    TILE * f64::from(1u32 << zoom)
+    WORLD * f64::from(1u32 << zoom)
 }
 
 pub fn project(spot: Spot, zoom: u8) -> (f64, f64) {
@@ -126,7 +131,8 @@ impl Camera {
     pub fn tiles(&self, (width, height): (f64, f64)) -> Vec<(TileId, f64, f64)> {
         let (cx, cy) = project(self.centre, self.zoom);
         let (left, top) = (cx - width / 2., cy - height / 2.);
-        let count = i64::from(1u32 << self.zoom);
+        let zoom = self.zoom - 1;
+        let count = i64::from(1u32 << zoom);
         let cover = |from: f64, length: f64| {
             (from / TILE).floor() as i64..((from + length) / TILE).ceil() as i64
         };
@@ -134,7 +140,7 @@ impl Camera {
         for y in cover(top, height).filter(|y| (0..count).contains(y)) {
             for x in cover(left, width) {
                 let id = TileId {
-                    zoom: self.zoom,
+                    zoom,
                     x: x.rem_euclid(count) as u32,
                     y: y as u32,
                 };
@@ -166,7 +172,7 @@ mod tests {
     #[test]
     fn a_spot_projects_onto_its_tile_and_back() {
         let (x, y) = project(LONDON, 10);
-        assert_eq!(((x / TILE) as u32, (y / TILE) as u32), (511, 340));
+        assert_eq!(((x / WORLD) as u32, (y / WORLD) as u32), (511, 340));
         assert!(near(unproject((x, y), 10), LONDON));
     }
 
@@ -200,8 +206,8 @@ mod tests {
     fn tiles_cover_the_map_and_no_more() {
         let camera = Camera::fit(&[LONDON], SIZE);
         let tiles = camera.tiles(SIZE);
-        // 800 by 600 is at most five tiles by four.
-        assert!((12..=20).contains(&tiles.len()), "{}", tiles.len());
+        // 800 by 600 is at most three tiles by three.
+        assert!((4..=9).contains(&tiles.len()), "{}", tiles.len());
         for (_, left, top) in &tiles {
             assert!(*left < SIZE.0 && left + TILE > 0. && *top < SIZE.1 && top + TILE > 0.);
         }
@@ -213,7 +219,7 @@ mod tests {
             },
             zoom: 3,
         };
-        assert!(edge.tiles(SIZE).iter().all(|(id, ..)| id.x < 8 && id.y < 8));
+        assert!(edge.tiles(SIZE).iter().all(|(id, ..)| id.x < 4 && id.y < 4));
         assert!(edge.tiles(SIZE).iter().any(|(id, ..)| id.x == 0));
     }
 }

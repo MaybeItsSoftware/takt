@@ -58,20 +58,46 @@ also make a paired device pull from the start (`sync_state.cursor = 0`).
 
 ## Where the map comes from
 
-Tiles are OpenStreetMap's standard ones: no key and no charge.
-`desktop/src/places/tiles.rs` follows the
-[tile policy](https://operations.osmfoundation.org/policies/tiles/): requests
-name Takt, tiles are cached for as long as the server says and then asked for
-conditionally, only tiles on screen are fetched, two at a time, and a refusal
-stops requests for 15 minutes. The credit and the "Report a map issue" link are
-always on the map.
+[OpenFreeMap](https://openfreemap.org): vector data and styles, with no key, no
+charge and no limit on requests. MapLibre Native draws it inside the app through
+its Rust bindings,
+[maplibre-native-rs](https://github.com/maplibre/maplibre-native-rs). There is
+no web view.
 
-The policy gives no guarantee of service and says commercial apps may be cut off
-without notice. `map_tiles` in `desktop.json` points one Mac at another server
-(https, with `{z}`, `{x}` and `{y}`). Before a wide release that address should come
-from somewhere we can change for everyone, and the credit with it.
+`desktop/src/places/tiles.rs` has a thread draw the map in 512-point squares, at
+the display's own resolution, and `view.rs` lays the squares out and puts the pins
+over them. Panning moves squares already drawn. A test draws a dot with
+MapLibre and checks the pin falls on it. Because each square is drawn by itself,
+a label that would fall across a corner is sometimes left out.
 
-OpenStreetMap's servers see the area being looked at, and the IP address. They
+Only what is on screen is drawn, so only that is fetched. MapLibre keeps it in
+`map.db` in Takt's cache folder for as long as the server says. If the map can't
+be drawn, it is tried again after a minute.
+
+**Styles.** Settings → Places → Map style: Liberty (the default), Bright,
+Positron, Dark or Fiord, kept as `map_style` in `desktop.json`. OpenFreeMap
+promises no uptime, so `map_style` may also be the https address of any MapLibre
+style, which moves one Mac to another server. The credit on the map
+does not change with it.
+
+**Credit.** OpenFreeMap, OpenMapTiles and OpenStreetMap are always named on the
+map, as their terms ask, beside "Report a map issue". Those are links: Takt
+itself asks OpenStreetMap for nothing.
+
+**Building it.** The bindings link MapLibre's C++ core, which
+`scripts/build_maplibre_core.sh` builds from source for Apple silicon and Intel.
+Upstream publishes a library for Apple silicon only, and that one is a debug
+build on libuv's run loop, where the bindings expect macOS's own. The build needs CMake and Ninja and took 18
+minutes for both on a GitHub runner; what it made is then kept. To
+move to a newer `maplibre_native`, change its version in `desktop/Cargo.toml` and
+`COMMIT` in that script together.
+
+`scripts/maplibre_core.patch` fixes a fault in MapLibre that leaves the map blank
+on Intel Macs: what the graphics card drew is read before it has been copied
+back. Rosetta doesn't show it, so CI also draws the map on an Intel machine
+(`map-intel`). Drop the patch once upstream has a fix.
+
+OpenFreeMap's servers see the area being looked at, and the IP address. They
 are not sent task or place names. The privacy policy has to say so before this
 ships.
 
@@ -106,4 +132,3 @@ a place turns its condition on, which belongs with alerts.
 6. **Lists.** Tie a whole shopping list to any Boots, as a list can already
    require conditions.
 7. **CLI and MCP.** Tools to read places and tie tasks.
-8. **Retina.** Tiles are 256 pixels across and look soft at 2×.

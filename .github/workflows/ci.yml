@@ -160,7 +160,8 @@ jobs:
   # The Mac app: Rust on GPUI (docs/rust-desktop-plan.md).
   desktop:
     runs-on: macos-15
-    timeout-minutes: 30
+    # From cold the map library alone is over ten.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -177,11 +178,62 @@ jobs:
       - name: Check formatting
         run: cargo fmt --manifest-path desktop/Cargo.toml --check
 
+      # The map library the app links: some ten minutes an architecture to
+      # build (scripts/build_maplibre_core.sh), and the same until its commit
+      # moves.
+      - name: Cache MapLibre
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/maplibre/*/*.a
+            build/maplibre/*/headers.tar.gz
+          key: maplibre-arm64-${{ hashFiles('scripts/build_maplibre_core.sh', 'scripts/maplibre_core.patch') }}
+
+      - name: Build MapLibre
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          scripts/build_maplibre_core.sh
+
       - name: Clippy
         run: cargo clippy --manifest-path desktop/Cargo.toml --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --manifest-path desktop/Cargo.toml
+
+  # The map drawn on a real Intel Mac. Its graphics card has memory of its own,
+  # which Rosetta on Apple silicon doesn't imitate: a map that was blank here
+  # drew perfectly there.
+  map-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: cargo-map-intel-${{ hashFiles('desktop/Cargo.lock', 'core/Cargo.lock') }}
+
+      - name: Cache MapLibre
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/maplibre/*/*.a
+            build/maplibre/*/headers.tar.gz
+          key: maplibre-x86_64-${{ hashFiles('scripts/build_maplibre_core.sh', 'scripts/maplibre_core.patch') }}
+
+      - name: Build MapLibre
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          scripts/build_maplibre_core.sh
+
+      - name: Test the map
+        run: cargo test --manifest-path desktop/Cargo.toml places
 
   # The app no longer implements MCP itself: it bundles the `takt` CLI at
   # Contents/Helpers/takt and `--mcp-server` execs it. This checks the seam,
@@ -191,7 +243,8 @@ jobs:
   # needs no credentials.
   mcp-smoke:
     runs-on: macos-15
-    timeout-minutes: 40
+    # It builds the app twice over, for Apple silicon and Intel.
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -206,10 +259,26 @@ jobs:
             desktop/target
           key: cargo-smoke-${{ runner.os }}-${{ hashFiles('cli/Cargo.lock', 'desktop/Cargo.lock', 'core/Cargo.lock') }}
 
-      # The same bundle install_local.sh installs, stopped before /Applications
-      # and signed ad hoc: runners have no signing identity.
+      # The map library the app links: some ten minutes an architecture to
+      # build (scripts/build_maplibre_core.sh), and the same until its commit
+      # moves.
+      - name: Cache MapLibre
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/maplibre/*/*.a
+            build/maplibre/*/headers.tar.gz
+          key: maplibre-universal-${{ hashFiles('scripts/build_maplibre_core.sh', 'scripts/maplibre_core.patch') }}
+
+      # The bundle a release ships, stopped before /Applications and signed ad
+      # hoc: runners have no signing identity.
       - name: Bundle the app
-        run: TAKT_BUNDLE_ONLY=1 TAKT_SIGN_IDENTITY=- scripts/install_desktop.sh
+        run: |
+          command -v ninja >/dev/null || brew install ninja
+          TAKT_ARCHS="arm64 x86_64" TAKT_BUNDLE_ONLY=1 TAKT_SIGN_IDENTITY=- scripts/install_desktop.sh
+
+      - name: Check it runs on any Mac
+        run: scripts/check_desktop_bundle.sh build/desktop/Takt.app
 
       - name: Check the --mcp-server handover
         run: python3 scripts/mcp_smoke_check.py
