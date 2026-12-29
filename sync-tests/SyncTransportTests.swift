@@ -507,7 +507,13 @@ extension SyncTransportTests {
     let account = try await transport(FakeAuth()).account()
     XCTAssertEqual(account.subscription?.required, true)
     XCTAssertEqual(account.subscription?.active, true)
+    XCTAssertEqual(account.subscription?.entitled, true, "a server without the field: active stands in")
     XCTAssertNotNil(account.subscription?.expiresDate)
+    StubURLProtocol.respond(
+      to: "/v1/account", status: 200,
+      body: #"{"accountId":"a","email":null,"devices":[],"subscription":{"required":false,"active":true,"entitled":false,"comp":false}}"#)
+    let free = try await transport(FakeAuth()).account()
+    XCTAssertEqual(free.subscription?.entitled, false, "free sync still offers the purchase")
     StubURLProtocol.respond(to: "/v1/account", status: 200, body: #"{"accountId":"a","email":null,"devices":[]}"#)
     let older = try await transport(FakeAuth()).account()
     XCTAssertNil(older.subscription, "a server from before Takt Sync says nothing")

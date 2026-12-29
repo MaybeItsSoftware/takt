@@ -1,8 +1,8 @@
 1. SCREEN RECORDING
-Attached to this submission: a recording on a physical iPhone running the latest iOS. It starts at launch and shows adding and finishing tasks, a focus session, signing in to the review account, Takt Sync, and deleting the account.
+Attached to this submission: a recording on a physical iPhone running the latest iOS. It starts at launch and shows adding and finishing tasks, a focus session, signing in, Takt Sync and its purchase sheet, and deleting the account. The account deleted in the recording was made for it, so the review account still works.
 
 2. PURPOSE AND AUDIENCE
-Takt is a task manager for people who juggle many tasks, such as students and people who work for themselves. It keeps tasks, lists and small daily habits, and picks the next task to work on so you don't have to decide each time. A focus timer then helps you work on it. It is for adults and teenagers (13+).
+Takt is a task manager for people who juggle many tasks, such as students and people who work for themselves. It keeps tasks, lists and small daily habits, and picks the next task to work on so you don't have to decide each time. A focus timer then helps you work on it. Its age rating is 4+.
 
 3. HOW TO USE IT
 No account is needed. Every feature except sync works offline on one device, with nothing sent anywhere.
@@ -12,8 +12,9 @@ No account is needed. Every feature except sync works offline on one device, wit
 - "Review": what you finished, and your habits over time.
 - "Find": search.
 On iPad the same sections are in the sidebar, with the gear at the top.
-Optional sync (an account): "Settings" > "Sync". Sign in with the review account under "Email and password" (the email and password are in the Sign-In Information fields). The review account already has Takt Sync, so sync works without a purchase. To test the purchase, sign out and use a Sandbox Apple Account: "Sync" > "Subscribe", and "Restore purchases".
-Delete the account: "Settings" > "Sync" > "Delete account…".
+Optional sync (an account): "Settings" > "Sync". Open "Email and password" and sign in with the review account (in the Sign-In Information fields). It already has Takt Sync, so sync works without a purchase and it shows no "Subscribe" button.
+To test the purchase: "Sync" > "Sign out", then sign in with Apple. That new account shows "Subscribe" and "Restore purchases" under "Takt Sync".
+Delete the account: "Settings" > "Sync" > "Delete account…". Please try this on the account you made with Apple, so the review account stays usable.
 Optional Google Calendar: "Settings" > "Google Calendar" > "Connect Google Calendar". It needs a Google account of your own.
 
 4. EXTERNAL SERVICES
@@ -21,6 +22,7 @@ Optional Google Calendar: "Settings" > "Google Calendar" > "Connect Google Calen
 - Sign in with Apple and Google Sign-In, for sync accounts.
 - Resend, for sign-in and password-reset emails.
 - Apple In-App Purchase for Takt Sync (£1 a year, auto-renewing).
+- RevenueCat, which checks that purchase and records which account has Takt Sync.
 - Google Calendar API, only if you connect it; the iPhone talks to Google directly.
 Takt has no ads, analytics or AI services.
 

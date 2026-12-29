@@ -82,8 +82,11 @@ public struct SyncSubscription: Equatable, Sendable, Decodable {
   public var expiresAt: String?
   /// Granted rather than bought.
   public var comp: Bool
+  /// Whether the account has Takt Sync, whether or not the server charges.
+  public var entitled: Bool
 
-  public init(required: Bool, active: Bool, expiresAt: String?, comp: Bool) {
+  public init(required: Bool, active: Bool, expiresAt: String?, comp: Bool, entitled: Bool? = nil) {
+    self.entitled = entitled ?? active
     self.required = required
     self.active = active
     self.expiresAt = expiresAt
@@ -96,9 +99,10 @@ public struct SyncSubscription: Equatable, Sendable, Decodable {
     active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? true
     expiresAt = try container.decodeIfPresent(String.self, forKey: .expiresAt)
     comp = try container.decodeIfPresent(Bool.self, forKey: .comp) ?? false
+    entitled = try container.decodeIfPresent(Bool.self, forKey: .entitled) ?? active
   }
 
-  private enum CodingKeys: String, CodingKey { case required, active, expiresAt, comp }
+  private enum CodingKeys: String, CodingKey { case required, active, entitled, expiresAt, comp }
 
   public var expiresDate: Date? { expiresAt.flatMap(SyncDate.parse) }
 
