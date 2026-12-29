@@ -20,17 +20,17 @@ final class WorkspaceGoogleCalendarTests: XCTestCase {
     try? FileManager.default.removeItem(at: directoryURL)
   }
 
-  func testTimedTasksStayOffTheCalendarUntilTurnedOn() throws {
-    XCTAssertFalse(try store.googleCalendarTaskEvents())
-
-    try store.setGoogleCalendarTaskEvents(true)
-    // Saving another choice leaves the switch alone.
-    try store.setGoogleCalendarPreferences(
-      GoogleCalendarPreferences(
-        twoWayCalendarID: "takt@group.calendar.google.com", importEvents: false, agendaCalendarIDs: []))
+  func testTimedTasksAreCalendarEventsUnlessGoogleTasksIsChosen() throws {
     XCTAssertTrue(try store.googleCalendarTaskEvents())
 
     try store.setGoogleCalendarTaskEvents(false)
+    // Saving another choice leaves the setting alone.
+    try store.setGoogleCalendarPreferences(
+      GoogleCalendarPreferences(
+        twoWayCalendarID: "takt@group.calendar.google.com", importEvents: false, agendaCalendarIDs: []))
     XCTAssertFalse(try store.googleCalendarTaskEvents())
+
+    try store.setGoogleCalendarTaskEvents(true)
+    XCTAssertTrue(try store.googleCalendarTaskEvents())
   }
 }

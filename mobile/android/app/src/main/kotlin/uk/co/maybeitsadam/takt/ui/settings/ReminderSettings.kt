@@ -91,7 +91,7 @@ internal fun ReminderSection(reminders: ReminderController) {
             Hairline()
         }
         SwitchRow(
-            "At a task's due time",
+            "At a task's start or due time",
             checked = settings.dueTime,
             onCheckedChange = { on -> if (on) turnOn { it.copy(dueTime = true) } else reminders.preferences.update { it.copy(dueTime = false) } },
             detail = "A task due at a time goes off then.",

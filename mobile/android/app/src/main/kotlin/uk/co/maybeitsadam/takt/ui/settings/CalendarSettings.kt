@@ -116,15 +116,28 @@ private fun GoogleCalendarPlugin(calendar: GoogleCalendarController) {
                 scope.launch { calendar.update { it.copy(calendarId = info.id) } }
             }
         }
-        Hairline()
-        SwitchRow(
-            "Put timed tasks on the calendar",
-            checked = taskEvents && current?.calendarId != null,
-            enabled = current?.calendarId != null,
-            onCheckedChange = { on -> scope.launch { calendar.setTaskEvents(on) } },
-            detail = TASK_EVENTS_DETAIL,
-            modifier = Modifier.padding(horizontal = Metrics.md).testTag("calendar_task_events"),
-        )
+        if (current?.calendarId != null) {
+            Hairline()
+            Text(
+                "Timed tasks appear as", style = TaktTheme.type.label, color = TaktTheme.colors.mutedText,
+                modifier = Modifier.padding(start = Metrics.md, end = Metrics.md, top = Metrics.md),
+            )
+            ChoiceRow("Calendar event", selected = taskEvents, tag = "calendar_task_events_event") {
+                scope.launch { calendar.setTaskEvents(true) }
+            }
+            Hairline(color = TaktTheme.colors.borderMuted)
+            ChoiceRow("Google Task", selected = !taskEvents, tag = "calendar_task_events_task") {
+                scope.launch { calendar.setTaskEvents(false) }
+            }
+            if (!taskEvents) {
+                Text(
+                    "Google Tasks are sent by the Mac app.",
+                    style = TaktTheme.type.small,
+                    color = TaktTheme.colors.mutedText,
+                    modifier = Modifier.padding(start = Metrics.md, end = Metrics.md, bottom = Metrics.sm),
+                )
+            }
+        }
         Hairline(color = TaktTheme.colors.borderMuted)
         SwitchRow(
             "Turn new events into tasks",
@@ -199,9 +212,6 @@ private fun CalendarCheckRow(title: String, color: androidx.compose.ui.graphics.
         }
     }
 }
-
-private const val TASK_EVENTS_DETAIL =
-    "Moving or renaming the event moves or renames the task. Turning this off deletes the events Takt made for tasks."
 
 private val DOT = 10.dp
 private val BOX = 20.dp

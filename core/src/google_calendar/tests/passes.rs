@@ -339,7 +339,8 @@ fn takt_deletes_only_the_events_it_made() {
         .find(|id| id != &ours)
         .unwrap();
 
-    // Its time cleared, then set again: still the one event, moved.
+    // Its time cleared, then set again: original events are never moved or
+    // deleted by Takt.
     w.schedule(&task, None);
     w.settle();
     assert_eq!(
@@ -350,7 +351,7 @@ fn takt_deletes_only_the_events_it_made() {
     w.settle();
     assert_eq!(
         w.google.times("dentist"),
-        Some((NOW + 6 * HOUR, NOW + 7 * HOUR))
+        Some((NOW + HOUR, NOW + 2 * HOUR))
     );
 
     w.core.delete_task(task).unwrap();
@@ -528,16 +529,18 @@ fn whatever_happens_the_two_sides_agree_in_the_end() {
             let Some(values) = task.desired() else {
                 continue;
             };
-            assert_eq!(
-                w.google.times(event),
-                Some((values.start, values.end)),
-                "seed {seed}: {event}"
-            );
-            assert_eq!(
-                w.google.summary(event),
-                values.summary(),
-                "seed {seed}: {event}"
-            );
+            if link.is_takts_own() {
+                assert_eq!(
+                    w.google.times(event),
+                    Some((values.start, values.end)),
+                    "seed {seed}: {event}"
+                );
+                assert_eq!(
+                    w.google.summary(event),
+                    values.summary(),
+                    "seed {seed}: {event}"
+                );
+            }
         }
         // No task has a second event beside the one it is linked to.
         for (id, task) in &by_id {
@@ -548,17 +551,238 @@ fn whatever_happens_the_two_sides_agree_in_the_end() {
                 task.title
             );
         }
-        // Nor did one appointment become two tasks.
+        // Nor did one appointment become two tasks, nor was an original event
+        // ever renamed or moved.
         for id in &made_there {
-            let tags: HashSet<_> = w
+            let patches: Vec<&str> = w
                 .google
                 .sent
                 .iter()
                 .filter(|r| r.method == "PATCH" && r.url == event_url(CALENDAR, id))
                 .filter_map(|r| r.body.as_deref())
-                .filter(|body| !body.contains("summary"))
                 .collect();
+            for body in &patches {
+                assert!(
+                    only_tags(body),
+                    "seed {seed}: Takt patched original event {id}: {body}"
+                );
+            }
+            let tags: HashSet<_> = patches.into_iter().collect();
             assert!(tags.len() <= 1, "seed {seed}: {id} was imported again");
         }
     }
+}
+
+#[test]
+fn past_takt_events_are_kept_and_unlinked_in_every_case() {
+    // 1. Switch to Google Task mode (incremental, then full pass).
+    {
+        let mut w = World::new(false, true);
+        let task = w.task("Past call", NOW + HOUR);
+        let event = google_calendar_event_id(task.clone());
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()]);
+
+        // Advance time past the event's end (NOW + 90 min).
+        w.google.now_ms = NOW + 2 * HOUR;
+        w.core
+            .set_google_calendar_task_events(false, w.google.now_ms)
+            .unwrap();
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()]);
+        assert!(w.core.google_calendar_linked_task_ids().unwrap().is_empty());
+
+        // A later full pass still never deletes the past event.
+        w.google.forget_feeds();
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()]);
+    }
+
+    // 2. Cancelled, deleted, archived, and time-cleared tasks.
+    for case in ["cancel", "delete", "archive", "clear"] {
+        let mut w = World::new(false, true);
+        let task = w.task("Past work", NOW + HOUR);
+        let event = google_calendar_event_id(task.clone());
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()]);
+
+        w.google.now_ms = NOW + 2 * HOUR;
+        match case {
+            "cancel" => w
+                .core
+                .set_status(
+                    task.clone(),
+                    "cancelled".into(),
+                    w.google.now_ms,
+                    LONDON.into(),
+                )
+                .unwrap(),
+            "delete" => {
+                w.core.delete_task(task.clone()).unwrap();
+            }
+            "archive" => {
+                w.core
+                    .lock()
+                    .execute(
+                        "UPDATE tasks SET archivedAt = ?1 WHERE id = ?2",
+                        params![stored(w.google.now_ms), task],
+                    )
+                    .unwrap();
+            }
+            "clear" => w.schedule(&task, None),
+            _ => unreachable!(),
+        }
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()], "case {case}");
+        assert!(
+            w.core.google_calendar_linked_task_ids().unwrap().is_empty(),
+            "case {case}"
+        );
+        w.google.forget_feeds();
+        w.settle();
+        assert_eq!(w.google.standing(), [event.as_str()], "full pass {case}");
+    }
+}
+
+#[test]
+fn original_events_are_never_renamed_moved_ticked_or_written_back() {
+    let mut w = World::new(true, true);
+    w.google
+        .make("dentist", "Dentist", NOW + HOUR, NOW + 2 * HOUR);
+    w.settle();
+    let task = w.core.google_calendar_linked_task_ids().unwrap()[0].clone();
+
+    // Local rename, move, and completion must not patch the original event.
+    w.rename(&task, "Dentist — bring card");
+    w.schedule(&task, Some(NOW + 4 * HOUR));
+    w.complete(&task);
+    w.settle();
+    assert_eq!(w.google.summary("dentist"), "Dentist");
+    assert_eq!(
+        w.google.times("dentist"),
+        Some((NOW + HOUR, NOW + 2 * HOUR))
+    );
+
+    // A full pass with the unchanged event must NOT overwrite local edits.
+    w.google.forget_feeds();
+    w.settle();
+    assert_eq!(w.title(&task), "Dentist — bring card");
+    assert_eq!(w.start(&task), Some(NOW + 4 * HOUR));
+
+    // Google -> task direction still works when the event changes in Google.
+    w.google.now_ms += HOUR;
+    w.google.edit("dentist", json!({"summary": "Hygienist"}));
+    w.google.move_to("dentist", NOW + 6 * HOUR, NOW + 7 * HOUR);
+    w.settle();
+    assert_eq!(w.title(&task), "Hygienist");
+    assert_eq!(w.start(&task), Some(NOW + 6 * HOUR));
+
+    // A refused edit (start past due date) must NOT write back to Google.
+    w.edit(&task, |edit| edit.due_at_ms = Some(NOW + 8 * HOUR));
+    w.settle();
+    w.google.now_ms += HOUR;
+    w.google
+        .move_to("dentist", NOW + 10 * HOUR, NOW + 11 * HOUR);
+    w.settle();
+    assert_eq!(w.start(&task), Some(NOW + 6 * HOUR));
+    assert_eq!(
+        w.google.times("dentist"),
+        Some((NOW + 10 * HOUR, NOW + 11 * HOUR))
+    );
+
+    // Confirm no PATCH to "dentist" ever touched summary, start, or end.
+    for req in w
+        .google
+        .sent
+        .iter()
+        .filter(|r| r.method == "PATCH" && r.url == event_url(CALENDAR, "dentist"))
+    {
+        let body = req.body.as_deref().unwrap_or_default();
+        assert!(only_tags(body), "patched: {body}");
+    }
+}
+
+#[test]
+fn switching_between_calendar_event_and_google_task_round_trips_without_duplicates() {
+    let mut w = World::new(true, true);
+    let workspace = w.core.workspaces().unwrap()[0].id.clone();
+    let future_task = w.task("Future call", NOW + 5 * HOUR);
+    let past_task = w.task("Past call", NOW + HOUR);
+    let future_event = google_calendar_event_id(future_task.clone());
+    let past_event = google_calendar_event_id(past_task.clone());
+    w.settle();
+    assert_eq!(w.google.standing().len(), 2);
+
+    // Advance past `past_task` while `future_task` is still in the future.
+    w.google.now_ms = NOW + 2 * HOUR;
+
+    // Switch to Google Task mode: future event is deleted, past event stays,
+    // both tasks are unlinked so Google Tasks mirrors them.
+    w.core
+        .set_google_calendar_task_events(false, w.google.now_ms)
+        .unwrap();
+    w.settle();
+    assert_eq!(w.google.standing(), [past_event.as_str()]);
+    assert!(w.core.google_calendar_linked_task_ids().unwrap().is_empty());
+    let (_, mirrored, excluded) = w
+        .core
+        .google_tasks_snapshot_split(&workspace, LONDON)
+        .unwrap();
+    let mirrored_ids: HashSet<_> = mirrored.iter().map(|t| t.id.as_str()).collect();
+    assert!(mirrored_ids.contains(future_task.as_str()));
+    assert!(mirrored_ids.contains(past_task.as_str()));
+    assert!(excluded.is_empty());
+
+    // Switch back to Calendar event mode: future event is recreated under the
+    // same derived id (no duplicate), and both leave Google Tasks once linked.
+    w.core
+        .set_google_calendar_task_events(true, w.google.now_ms)
+        .unwrap();
+    w.settle();
+    assert_eq!(w.google.standing().len(), 2);
+    assert!(w.google.event(&future_event).is_some());
+    assert!(w.google.event(&past_event).is_some());
+    let (_, mirrored, excluded) = w
+        .core
+        .google_tasks_snapshot_split(&workspace, LONDON)
+        .unwrap();
+    assert!(mirrored.is_empty());
+    let excluded_ids: HashSet<_> = excluded.iter().map(|t| t.id.as_str()).collect();
+    assert!(excluded_ids.contains(future_task.as_str()));
+    assert!(excluded_ids.contains(past_task.as_str()));
+
+    // A detached imported event moved in Google Task mode never creates an event.
+    w.google
+        .make("dentist", "Dentist", NOW + 8 * HOUR, NOW + 9 * HOUR);
+    w.settle();
+    let imported = w
+        .core
+        .google_calendar_linked_task_ids()
+        .unwrap()
+        .into_iter()
+        .find(|id| id != &future_task && id != &past_task)
+        .unwrap();
+    w.google.delete("dentist");
+    w.settle();
+    w.core
+        .set_google_calendar_task_events(false, w.google.now_ms)
+        .unwrap();
+    w.schedule(&imported, Some(NOW + 12 * HOUR));
+    w.settle();
+    assert!(
+        w.google
+            .event(&google_calendar_event_id(imported))
+            .is_none()
+    );
+}
+
+/// Whether a write to an event carries nothing but Takt's own tag.
+fn only_tags(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.as_object()
+                .map(|o| o.keys().all(|key| key == "extendedProperties"))
+        })
+        .unwrap_or(false)
 }
