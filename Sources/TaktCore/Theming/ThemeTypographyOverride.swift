@@ -86,6 +86,33 @@ public struct ThemeTypographyOverride: Codable, Equatable, Sendable {
         microLabel: microLabel))
   }
 
+  /// The steps the text size control offers, as on Android.
+  public static let textScales: [Double] = [0.85, 0.9, 1, 1.1, 1.2, 1.3]
+
+  /// The offered step nearest `value`.
+  public static func nearestTextScale(_ value: Double) -> Double {
+    textScales.min { abs($0 - value) < abs($1 - value) } ?? 1
+  }
+
+  public func family(for role: ThemeFontRole) -> String? {
+    switch role {
+    case .body: bodyFamily
+    case .display: displayFamily
+    case .mono: monoFamily
+    }
+  }
+
+  /// A copy with `role`'s family set, or handed back to the theme with nil.
+  public func setting(_ family: String?, for role: ThemeFontRole) -> ThemeTypographyOverride {
+    var copy = self
+    switch role {
+    case .body: copy.bodyFamily = family
+    case .display: copy.displayFamily = family
+    case .mono: copy.monoFamily = family
+    }
+    return copy
+  }
+
   /// `specification` with these choices laid over its typography. Everything
   /// else — identity, palette, radii, spacing — is the theme's.
   public func applied(to specification: ThemeSpecification) -> ThemeSpecification {
@@ -105,6 +132,29 @@ public struct ThemeTypographyOverride: Codable, Equatable, Sendable {
     guard let trimmed = family?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
     else { return nil }
     return trimmed
+  }
+}
+
+/// Which face a font control sets.
+public enum ThemeFontRole: String, CaseIterable, Identifiable, Sendable {
+  case body, display, mono
+
+  public var id: String { rawValue }
+
+  public var title: String {
+    switch self {
+    case .body: "Interface"
+    case .display: "Headings"
+    case .mono: "Numerals and code"
+    }
+  }
+
+  public func face(in typography: ThemeTypography) -> ThemeFontFace {
+    switch self {
+    case .body: typography.body
+    case .display: typography.display
+    case .mono: typography.mono
+    }
   }
 }
 
@@ -137,5 +187,12 @@ public struct BundledFontFamily: Equatable, Sendable, Identifiable {
 
   public static func named(_ name: String) -> BundledFontFamily? {
     all.first { $0.name == name }
+  }
+
+  /// Every family, those suited to `role` first: monospaced for numerals and
+  /// code, the rest for text.
+  public static func ordered(for role: ThemeFontRole) -> [BundledFontFamily] {
+    let suited = all.filter { ($0.design == .monospaced) == (role == .mono) }
+    return suited + all.filter { !suited.contains($0) }
   }
 }

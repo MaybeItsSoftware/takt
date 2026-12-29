@@ -27,8 +27,15 @@ struct SettingsScreen: View {
             }
           }
           .accessibilityIdentifier("settings.theme")
+          NavigationLink {
+            FontSettingsView()
+          } label: {
+            LabeledContent("Fonts", value: themes.typography.isEmpty ? "Theme default" : "Custom")
+              .font(theme.type.body)
+          }
+          .accessibilityIdentifier("settings.fonts")
         } header: {
-          header("Theme")
+          header("Appearance")
         }
         .settingsRows()
 

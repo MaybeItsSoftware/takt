@@ -46,9 +46,9 @@ import uk.co.maybeitsadam.takt.ui.theme.Metrics
 import uk.co.maybeitsadam.takt.ui.theme.TaktTheme
 
 /**
- * Settings → Type: a face for the interface, headings and numerals, and a
+ * Settings → Fonts: a face for the interface, headings and numerals, and a
  * text size, laid over whichever theme is chosen so a theme switch keeps
- * them. The Mac's Appearance → Type, with the bundled faces only: an Android
+ * them. The Mac's font settings, with the bundled faces only: an Android
  * app cannot use the fonts installed on the device.
  */
 @Composable
@@ -59,7 +59,7 @@ internal fun TypeSection(model: SettingsViewModel) {
     var picking by rememberSaveable { mutableStateOf<ThemeFontRole?>(null) }
 
     CollapsibleSection(
-        "Type",
+        "Fonts",
         key = "type",
         summary = if (override.isEmpty) "The theme's" else "Your own",
         footer = "Inter, Geist, IBM Plex Sans, Arvo, Lilex, JetBrains Mono and Geist Mono ship with Takt, so they " +

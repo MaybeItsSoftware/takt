@@ -498,8 +498,10 @@ Your themes and your choice of theme sync with the rest of the workspace
 
 ### Your fonts are not part of the theme
 
-On the Mac, **Settings → Appearance → Type** sets the interface, heading and
-numeral/code families and a text size over whichever theme is active. They are
+On the iPhone (**Settings → Fonts**) and Android (**Settings → Appearance →
+Fonts**) you can set the interface, heading and numeral/code families, from the
+bundled ones, and a text size over whichever theme is active. The Rust desktop
+app has no such control yet. They are
 the reader's, not the theme's: they are not written into theme files, not
 synced, and kept through a theme switch. **Reset to theme** clears them. A
 chosen family is tried first and the theme's own `families` and `design` stay
