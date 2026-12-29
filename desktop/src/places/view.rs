@@ -668,29 +668,46 @@ impl MapView {
                     .child(div().h(px(1.)).bg(t.border_variant))
                     .child(further),
             )
+            // The credit, whole at any width: on a narrow map it takes
+            // another line.
             .child(
                 div()
                     .absolute()
                     .bottom_0()
+                    .left_0()
                     .right_0()
-                    .px_2()
-                    .py(px(2.))
                     .flex()
-                    .gap_3()
-                    .bg(t.background)
-                    .text_size(px(11.))
-                    .text_color(t.muted)
-                    .child(address("map-openfreemap", "OpenFreeMap", OPENFREEMAP))
-                    .child(address("map-openmaptiles", "© OpenMapTiles", OPENMAPTILES))
-                    .child(address(
-                        "map-copyright",
-                        "Data from OpenStreetMap",
-                        COPYRIGHT,
-                    ))
-                    .child(address("map-fix", "Report a map issue", FIX_THE_MAP)),
+                    .justify_end()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .px_2()
+                            .py(px(2.))
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_x_3()
+                            .bg(t.background)
+                            .text_size(px(11.))
+                            .text_color(t.muted)
+                            .child(address("map-openfreemap", "OpenFreeMap", OPENFREEMAP))
+                            .child(address("map-openmaptiles", "© OpenMapTiles", OPENMAPTILES))
+                            .child(address(
+                                "map-copyright",
+                                "Data from OpenStreetMap",
+                                COPYRIGHT,
+                            ))
+                            .child(address("map-fix", "Report a map issue", FIX_THE_MAP)),
+                    ),
             )
             .when(self.tiles.in_trouble(), |d| {
-                d.child(notice(t).bottom_2().left_2().child("The map isn’t loading"))
+                // Clear of the credit, on two lines.
+                d.child(
+                    notice(t)
+                        .bottom(px(48.))
+                        .left_2()
+                        .child("The map isn’t loading"),
+                )
             })
             .when_some(self.putting.clone(), |d, name| {
                 d.child(
