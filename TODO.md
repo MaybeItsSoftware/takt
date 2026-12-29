@@ -16,21 +16,6 @@ which is a lot for an arrow key, and it makes `←` not a true inverse.
 
 **Recommendation: leave it unbound.**
 
-### The typed-command language
-
-`Sources/TaktCore/CommandEngine.swift` parses `due tomorrow 9am`, `tag x`,
-`matrix do` and much more — about 1,400 tested lines with exactly one caller,
-`AppCoordinator.executeCommandInput`, which nothing calls. It was deliberately
-left out of the `Cmd+K` palette: it is a different interaction (arguments,
-natural-language dates) and bolting a text grammar onto a row list would make
-both worse. `README.md` marks it as currently unreachable.
-
-Either give it a `:` prefix inside the palette that switches to text-command
-mode, or delete it.
-
-**Recommendation: the `:` prefix.** The parser is good and the due-date
-language is genuinely faster than a picker.
-
 ### Agent worktrees — remove them
 
 The three `.claude/worktrees/agent-*` checkouts (about 4.2 GB) and the five

@@ -819,7 +819,7 @@ impl Takt {
 
     pub(super) fn overlay_view(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let placeholder: String = match self.app.overlay {
-            Some(Overlay::CommandPalette) => "Run a command…".into(),
+            Some(Overlay::CommandPalette) => "Run a command, or : to type one…".into(),
             Some(Overlay::ListNavigator) => "Go to a list…".into(),
             Some(Overlay::Search) => match &self.app.scope {
                 Scope::List { list_id, .. } => self

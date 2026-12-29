@@ -129,11 +129,17 @@ pub fn parse(input: &str) -> PaletteCommand {
     if let Some(raw) = rest("repeat ") {
         return C::SetRecurrence { raw };
     }
-    if let Some(tag) = rest("tag ") {
-        return C::Tag { tag };
+    if let Some(raw) = rest("tag ") {
+        let tag = raw.trim_start_matches('#');
+        if !tag.is_empty() {
+            return C::Tag { tag: tag.into() };
+        }
     }
-    if let Some(tag) = rest("untag ") {
-        return C::Untag { tag };
+    if let Some(raw) = rest("untag ") {
+        let tag = raw.trim_start_matches('#');
+        if !tag.is_empty() {
+            return C::Untag { tag: tag.into() };
+        }
     }
     if let Some(query) = rest("list ") {
         return C::List { query };
@@ -169,7 +175,7 @@ pub fn parse(input: &str) -> PaletteCommand {
             _ => {
                 // Swift's `Int(_:)`: an optional leading `+`, then digits.
                 if let Ok(rank) = raw.parse::<i64>()
-                    && rank >= 1
+                    && (1..=4).contains(&rank)
                 {
                     return C::Priority { rank };
                 }

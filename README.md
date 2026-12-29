@@ -802,13 +802,14 @@ because "what can I press here" is a fair question about them.
 
 ### Typed commands
 
-Separately from the palette above, `CommandEngine` parses a text command
-language inherited from the Checkvist-era menu bar panel. **It has no
-surface**: the executor that ran these commands had no caller once the panel
-went, and was deleted. The families below parse and are tested but cannot be
-reached from the app. They are documented because the parser is still there and
-still correct, not because you can type them today. Most accept several spellings: `unrepeat`, `no
-repeat`, `remove repeat` and `clear repeat` all do the same thing.
+The palette also takes a command typed in full. `Cmd+K` (or `/`), then type it,
+`due tomorrow 9am` for instance, and press `Return`: it runs on the selected
+task. Start with `:` to see only typed commands: `:` alone lists examples, `Return`
+on one fills it in to be finished, and a date or repeat rule that can't be read
+says so instead of running. Without the `:`, a command typed in full is the
+first row, ahead of the palette's own matches. Most accept several spellings:
+`unrepeat`, `no repeat`, `remove repeat` and `clear repeat` all do the same
+thing.
 
 | Family | Commands |
 | --- | --- |
@@ -817,23 +818,18 @@ repeat`, `remove repeat` and `clear repeat` all do the same thing.
 | **Start date** | `start <value>`, `clear start` (`edit start` is unrelated: it opens the title for editing with the cursor at its start) |
 | **Repeat** | `repeat <rule>`, `repeat daily`, `repeat every <n> <unit>`, `clear repeat` |
 | **Tags** | `tag <name>`, `untag <name>` |
-| **Priority** | `priority <1-9>`, `priority back`, `clear priority` |
+| **Priority** | `priority <1-4>`, `priority back`, `clear priority` |
 | **Times** | `times <n>` (or `×<n>`, `x<n>`), `once` / `clear times` — a task done *n* times before it is done: each tick short of *n* counts (the row shows `2/3`) and the *n*th completes it; on a daily the count is per day |
-| **Outline** | `expand`, `collapse`, `expand all`, `collapse all`, `enter children`, `exit parent`, `move up`, `move down`, `add sibling`, `add child`, `open link`, `edit` |
-| **View** | `list <name>`, `toggle children` / `toggle subtree`, `toggle context`, `toggle hide future`, `command palette` |
-| **Timer** | `toggle timer`, `pause timer` |
-| **Calendar** | `sync google calendar`, `open google calendar` |
-| **MCP** | `mcp guide`, `mcp config`, `copy mcp config`, `refresh mcp path` |
-| **App** | `preferences`, `search`, `quick add`, `refresh lists`, `upload offline tasks`, `window`, `diagnostics` |
+| **Outline** | `expand`, `collapse`, `expand all`, `collapse all`, `enter children`, `exit parent`, `move up`, `move down`, `add sibling`, `add child`, `edit` |
+| **View** | `list <name>`, `command palette` |
+| **Timer** | `toggle timer` |
+| **App** | `search` |
 
 Due values understand natural language and times: `due today 14:30`, `due tomorrow 9am`, `due next week`, `due 4pm fri`, `due next monday morning`. The time words `morning`, `noon`, `afternoon`, `evening`, `midnight`, `eod` and `cob` all resolve to configurable named times.
 
 There is no typed-command family for the matrix or the board: the parser never
 grew one, and the keys (`Alt+1`–`Alt+4`, `Cmd+←` / `Cmd+→`) are the only way to
-place a task on the matrix or move a card. The **View** and **Timer** families
-act on the Checkvist-side state the removed menu bar panel rendered. What they
-change no longer has a surface either, so they are doubly stranded — a workspace
-that has not finished migrating, reachable by nothing.
+place a task on the matrix or move a card.
 
 ## Views
 
