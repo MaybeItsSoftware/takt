@@ -59,7 +59,7 @@ fn option(value: impl Into<String>, label: impl Into<String>, current: bool) -> 
 }
 
 /// The settings whose control is a dropdown of options.
-const SELECTS: [&str; 11] = [
+const SELECTS: [&str; 12] = [
     "theme",
     "appearance",
     "quick-capture-list",
