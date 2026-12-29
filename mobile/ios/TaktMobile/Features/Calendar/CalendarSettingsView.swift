@@ -75,10 +75,12 @@ struct CalendarSettingsView: View {
           }
           .font(theme.type.body)
           if calendar.preferences.twoWayCalendarID != nil {
-            Toggle("Put timed tasks on the calendar", isOn: taskEventsBinding)
-              .toggleStyle(ThemedToggleStyle())
-              .font(theme.type.body)
-              .accessibilityIdentifier("calendar.taskEvents")
+            Picker("Timed tasks appear as", selection: taskEventsBinding) {
+              Text("Calendar event").tag(true)
+              Text("Google Task").tag(false)
+            }
+            .font(theme.type.body)
+            .accessibilityIdentifier("calendar.taskEvents")
             Toggle("Turn new events into tasks", isOn: importBinding)
               .toggleStyle(ThemedToggleStyle())
               .font(theme.type.body)
@@ -86,11 +88,9 @@ struct CalendarSettingsView: View {
         } header: {
           header("Two-way")
         } footer: {
-          if calendar.preferences.twoWayCalendarID != nil {
-            Text(
-              "Moving or renaming a task's event moves or renames the task. Taking timed tasks off the calendar deletes the events Takt made for them."
-            )
-            .font(theme.type.caption).foregroundStyle(theme.muted)
+          if calendar.preferences.twoWayCalendarID != nil, !calendar.putsTasksOnCalendar {
+            Text("Google Tasks are sent by the Mac app.")
+              .font(theme.type.caption).foregroundStyle(theme.muted)
           }
         }
         .settingsRows()

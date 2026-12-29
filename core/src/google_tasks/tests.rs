@@ -627,3 +627,72 @@ fn additive_means_the_same_start_and_more() {
     // A combining accent added to the last letter is a rewrite of it.
     assert!(!is_additive("cafe\u{301}", "cafe"));
 }
+
+#[test]
+fn pending_tick_and_notes_survive_when_task_moves_to_calendar_event() {
+    let mut sides = Sides::work();
+    let mut local = task("t1", "work", "Call Sam");
+    local.notes = "Agenda".into();
+    let mut remote_task = remote("g-1", "g-work", "Call Sam");
+    remote_task.is_completed = true;
+    remote_task.notes = "Agenda\nBooked for Friday".into();
+    let mut pushed = entry("t1", "g-1", "Call Sam");
+    pushed.pushed_notes = "Agenda".into();
+
+    sides.remote_tasks = vec![remote_task];
+    sides.ledger_tasks = vec![pushed];
+
+    let plan = google_tasks_plan_with_excluded(
+        sides.local_lists,
+        sides.local_tasks,
+        vec![local],
+        sides.remote_lists,
+        sides.remote_tasks,
+        sides.ledger_tasks,
+        sides.ledger_lists,
+    );
+    assert_eq!(
+        plan.operations,
+        vec![
+            Op::CompleteLocalTask {
+                local_id: "t1".into()
+            },
+            Op::MergeNotesIntoLocalTask {
+                local_id: "t1".into(),
+                notes: "Agenda\nBooked for Friday".into(),
+            },
+            Op::DeleteTask {
+                remote_id: "g-1".into(),
+                remote_list_id: "g-work".into(),
+                local_id: "t1".into(),
+            },
+        ]
+    );
+    assert!(plan.conflicts.is_empty());
+}
+
+#[test]
+fn notes_both_sides_rewrote_are_logged_before_the_copy_goes() {
+    let mut sides = Sides::work();
+    let mut local = task("t1", "work", "Call Sam");
+    local.notes = "Takt's notes".into();
+    let mut remote_task = remote("g-1", "g-work", "Call Sam");
+    remote_task.notes = "Typed on the phone".into();
+    let mut pushed = entry("t1", "g-1", "Call Sam");
+    pushed.pushed_notes = "Agenda".into();
+
+    sides.remote_tasks = vec![remote_task];
+    sides.ledger_tasks = vec![pushed];
+
+    let plan = google_tasks_plan_with_excluded(
+        sides.local_lists,
+        sides.local_tasks,
+        vec![local],
+        sides.remote_lists,
+        sides.remote_tasks,
+        sides.ledger_tasks,
+        sides.ledger_lists,
+    );
+    assert_eq!(plan.conflicts.len(), 1);
+    assert_eq!(plan.conflicts[0].remote_value, "Typed on the phone");
+}

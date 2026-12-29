@@ -23,7 +23,7 @@ final class GoogleCalendarController {
   private(set) var preferences = GoogleCalendarPreferences(
     twoWayCalendarID: nil, importEvents: false, agendaCalendarIDs: [])
   /// Whether timed tasks go on the two-way calendar as events.
-  private(set) var putsTasksOnCalendar = false
+  private(set) var putsTasksOnCalendar = true
   private(set) var calendars: [GoogleCalendarChoice] = []
   /// Today's events and timed tasks, interleaved by time.
   private(set) var agenda: [GoogleCalendarAgendaItem] = []

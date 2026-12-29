@@ -36,11 +36,10 @@ class GoogleCalendarRepositoryTest {
         return repository.createTask(listId = inbox.id, title = title, startAt = clock.instant().plusSeconds(3_600)).id
     }
 
-    /** Two-way on, with timed tasks put on it as events (off by default). */
+    /** Two-way on; timed tasks appear as events by default. */
     private suspend fun TestWorkspace.enable(agenda: List<String> = emptyList()) {
         val google = calendar(FakeGoogle { error("no requests") })
         google.setSettings(GoogleCalendarSettings(calendar, false, agenda))
-        google.setTaskEvents(true)
     }
 
     @Test
@@ -54,7 +53,7 @@ class GoogleCalendarRepositoryTest {
     }
 
     @Test
-    fun timedTasksStayOffTheCalendarUntilTheSwitchIsOn(): Unit = runBlocking {
+    fun timedTasksAppearAsEventsByDefaultAndStopWhenSwitchedToGoogleTasks(): Unit = runBlocking {
         TestWorkspace().use { w ->
             val task = w.timedTask("Write report")
             val event = googleCalendarEventId(task)
@@ -67,23 +66,23 @@ class GoogleCalendarRepositoryTest {
             }
             val calendars = w.calendar(google)
             calendars.setSettings(GoogleCalendarSettings(calendar, false, emptyList()))
-            assertEquals(false, calendars.observeTaskEvents().first())
-            calendars.pass("token")
-            assertEquals(listOf("GET"), google.sent.map { it.method })
-
-            calendars.setTaskEvents(true)
-            // Another choice saved from a page opened earlier leaves the switch alone.
-            calendars.setSettings(GoogleCalendarSettings(calendar, false, listOf(calendar)))
             assertEquals(true, calendars.observeTaskEvents().first())
-            google.sent.clear()
             calendars.pass("token")
             assertEquals(listOf("GET", "POST"), google.sent.map { it.method })
 
             calendars.setTaskEvents(false)
+            // Another choice saved from a page opened earlier leaves this choice alone.
+            calendars.setSettings(GoogleCalendarSettings(calendar, false, listOf(calendar)))
+            assertEquals(false, calendars.observeTaskEvents().first())
             google.sent.clear()
             calendars.pass("token")
             assertEquals(listOf("GET", "DELETE"), google.sent.map { it.method })
             assertTrue(google.sent.last().url.endsWith(event))
+
+            // Still in Google Task mode: no new events created.
+            google.sent.clear()
+            calendars.pass("token")
+            assertEquals(listOf("GET"), google.sent.map { it.method })
         }
     }
 

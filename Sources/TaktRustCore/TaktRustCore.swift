@@ -1127,9 +1127,10 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func googleCalendarSettings() throws  -> GoogleCalendarSettings
     
     /**
-     * Whether timed tasks go on the two-way calendar as events (off by
-     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
-     * a device changing another choice must not put this one back.
+     * Whether timed tasks go on the two-way calendar as events (on by
+     * default: unset or `"true"` = Calendar event, `"false"` = Google Task).
+     * Kept out of [`GoogleCalendarSettings`], which is written whole: a
+     * device changing another choice must not put this one back.
      */
     func googleCalendarTaskEvents() throws  -> Bool
     
@@ -1147,8 +1148,10 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func setGoogleCalendarSyncToken(calendarId: String, syncToken: String?, nowMs: Int64) throws 
     
     /**
-     * Turns task events on or off. Off, the next pass deletes the events
-     * Takt made for tasks; on, it makes them again.
+     * Switches timed tasks between Calendar events (`true`) and Google Tasks
+     * (`false`). In Google Task mode, the next pass deletes future events
+     * Takt made and drops links to past ones; in Calendar event mode, it
+     * makes events again.
      */
     func setGoogleCalendarTaskEvents(on: Bool, nowMs: Int64) throws 
     
@@ -2895,9 +2898,10 @@ open func googleCalendarSettings()throws  -> GoogleCalendarSettings  {
 }
     
     /**
-     * Whether timed tasks go on the two-way calendar as events (off by
-     * default). Kept out of [`GoogleCalendarSettings`], which is written whole:
-     * a device changing another choice must not put this one back.
+     * Whether timed tasks go on the two-way calendar as events (on by
+     * default: unset or `"true"` = Calendar event, `"false"` = Google Task).
+     * Kept out of [`GoogleCalendarSettings`], which is written whole: a
+     * device changing another choice must not put this one back.
      */
 open func googleCalendarTaskEvents()throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2939,8 +2943,10 @@ open func setGoogleCalendarSyncToken(calendarId: String, syncToken: String?, now
 }
     
     /**
-     * Turns task events on or off. Off, the next pass deletes the events
-     * Takt made for tasks; on, it makes them again.
+     * Switches timed tasks between Calendar events (`true`) and Google Tasks
+     * (`false`). In Google Task mode, the next pass deletes future events
+     * Takt made and drops links to past ones; in Calendar event mode, it
+     * makes events again.
      */
 open func setGoogleCalendarTaskEvents(on: Bool, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in

@@ -93,11 +93,11 @@ class GoogleCalendarRepository(
         database.coreWrite(SETTINGS_TABLES) { it.setGoogleCalendarSettings(settings, now) }
     }
 
-    /** Whether timed tasks go on the two-way calendar as events; off until someone turns it on. */
+    /** Whether timed tasks go on the two-way calendar as events (true by default). */
     fun observeTaskEvents(): Flow<Boolean> =
         database.observe(setOf("preferences")) { it.core.googleCalendarTaskEvents() }
 
-    /** Off, the next pass deletes the events Takt made for tasks. */
+    /** False switches timed tasks to Google Tasks; the next pass deletes future events Takt made and drops links to past ones. */
     suspend fun setTaskEvents(on: Boolean) {
         val now = nowMs()
         database.coreWrite(SETTINGS_TABLES) { it.setGoogleCalendarTaskEvents(on, now) }
