@@ -12,18 +12,20 @@ import SwiftUI
 /// Takt's unless "Use a different server" says otherwise.
 struct SyncSettingsView: View {
   @Environment(\.theme) private var theme
+  /// The first-run screen (`SyncWelcome`): the same form, without what only Settings needs.
+  var isWelcome = false
   var body: some View {
     Group {
       if let controller = SyncController.shared {
-        SyncSettingsForm(controller: controller)
+        SyncSettingsForm(controller: controller, isWelcome: isWelcome)
       } else {
         EmptyState(title: "Sync is off", message: "Sync isn't available in this build.", systemImage: "icloud.slash")
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(theme.paper)
       }
     }
-    .navigationTitle("Sync")
-    .navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(isWelcome ? "Sync your tasks" : "Sync")
+    .navigationBarTitleDisplayMode(isWelcome ? .large : .inline)
   }
 }
 
@@ -31,6 +33,10 @@ private struct SyncSettingsForm: View {
   @Environment(\.theme) private var theme
   @Environment(\.colorScheme) private var colorScheme
   @Bindable var controller: SyncController
+  let isWelcome: Bool
+  @State private var mode = SyncAccountForm.Mode.create
+  @State private var formProblem: String?
+  @State private var showsPassword = false
   @State private var email = ""
   @State private var password = ""
   @State private var newPassword = ""
@@ -239,80 +245,125 @@ private struct SyncSettingsForm: View {
       .settingsRows()
     }
 
-    Section {
-      SignInWithAppleButton(.signIn) { request in
-        appleNonce = SyncAppleNonce.make()
-        request.requestedScopes = [.email]
-        request.nonce = SyncAppleNonce.sha256(appleNonce)
-      } onCompletion: { result in
-        signInWithApple(result)
+    if isWelcome {
+      Section {
+        Text(
+          "With an account, your tasks are the same on your phone and computer. "
+            + "Tasks already on this device come with you. Syncing through Takt's server costs £1 a year."
+        )
+        .foregroundStyle(theme.muted)
       }
-      .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-      .frame(height: 44)
-      .clipShape(RoundedRectangle(cornerRadius: theme.radius.control))
-      .accessibilityIdentifier("sync.apple")
-      // Google's own button (`SyncProviderButton`), in the theme's
-      // appearance and at its control radius, beside Apple's native one.
-      SyncProviderButton(.google, isDark: colorScheme == .dark, cornerRadius: theme.radius.control) {
-        guard let server = chosenServer() else { return }
-        Task { await controller.signIn(with: .google, serverURL: server) }
-      }
-      .accessibilityIdentifier("sync.google")
-    } header: {
-      header("Sign in")
-    } footer: {
-      Text("Keep this iPhone, your Mac and your other devices on one workspace. Every device keeps a full copy and works offline.")
-        .font(theme.type.footnote).foregroundStyle(theme.muted)
+      .listRowSeparator(.hidden)
+      .listRowBackground(Color.clear)
     }
-    .settingsRows()
 
     Section {
-      // Apple and Google above are the usual way in; the email form is six
-      // rows, so it waits behind one until it is wanted.
-      SettingsDisclosure("Email and password", key: "sync.email") {
-        TextField("Email", text: $email)
-          .textContentType(.username)
-          .keyboardType(.emailAddress)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .accessibilityIdentifier("sync.email")
-        SecureField("Password", text: $password)
-          .textContentType(.password)
-          .submitLabel(.go)
-          .onSubmit { signIn() }
-          .accessibilityIdentifier("sync.password")
-        Button("Sign in") { signIn() }
-          .disabled(!canSubmit)
-          .accessibilityIdentifier("sync.signIn")
-        Button("Create account") {
+      // One row, so no divider runs between the two buttons.
+      VStack(spacing: 12) {
+        SignInWithAppleButton(.continue) { request in
+          appleNonce = SyncAppleNonce.make()
+          request.requestedScopes = [.email]
+          request.nonce = SyncAppleNonce.sha256(appleNonce)
+        } onCompletion: { result in
+          signInWithApple(result)
+        }
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .frame(height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: theme.radius.control))
+        .accessibilityIdentifier("sync.apple")
+        // Google's own button (`SyncProviderButton`), in the theme's
+        // appearance and at its control radius, beside Apple's native one.
+        SyncProviderButton(.google, wording: .continue, isDark: colorScheme == .dark, cornerRadius: theme.radius.control) {
           guard let server = chosenServer() else { return }
-          notice = nil
-          Task {
-            notice = await controller.signUp(email: email, password: password, serverURL: server)
-            if controller.signInError == nil { password = "" }
+          Task { await controller.signIn(with: .google, serverURL: server) }
+        }
+        .accessibilityIdentifier("sync.google")
+      }
+      .buttonStyle(.borderless)
+      .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+      .listRowSeparator(.hidden)
+      .listRowBackground(Color.clear)
+    } footer: {
+      if !isWelcome {
+        Text("One account keeps your tasks the same on every device. Syncing through Takt's server costs £1 a year.")
+          .font(theme.type.footnote).foregroundStyle(theme.muted)
+      }
+    }
+
+    Section {
+      Picker("Account", selection: $mode) {
+        ForEach(SyncAccountForm.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .accessibilityIdentifier("sync.mode")
+      TextField("Email", text: $email)
+        .textContentType(.username)
+        .keyboardType(.emailAddress)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.next)
+        .accessibilityIdentifier("sync.email")
+      HStack {
+        Group {
+          if showsPassword {
+            TextField("Password", text: $password)
+          } else {
+            SecureField("Password", text: $password)
           }
         }
+        .textContentType(mode == .create ? .newPassword : .password)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.go)
+        .onSubmit { submit() }
+        .accessibilityIdentifier("sync.password")
+        Button {
+          showsPassword.toggle()
+        } label: {
+          Image(systemName: showsPassword ? "eye.slash" : "eye").frame(minWidth: 44, minHeight: 32)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
+      }
+      if let formProblem {
+        Text(formProblem)
+          .font(theme.type.caption)
+          .foregroundStyle(theme.danger)
+          .accessibilityIdentifier("sync.formProblem")
+      }
+      Button(mode.title) { submit() }
+        .font(theme.type.body.weight(.semibold))
+        .frame(maxWidth: .infinity)
         .disabled(!canSubmit)
-        .accessibilityIdentifier("sync.signUp")
+        .accessibilityIdentifier(mode == .create ? "sync.signUp" : "sync.signIn")
+      if mode == .signIn {
         Button("Forgot password?") { requestPasswordReset() }
           .font(theme.type.callout)
-          .foregroundStyle(theme.muted)
           .accessibilityIdentifier("sync.forgotPassword")
-        if let notice {
-          Text(notice)
-            .font(theme.type.caption)
-            .foregroundStyle(theme.muted)
-            .accessibilityIdentifier("sync.notice")
-        }
+      }
+      if let notice {
+        Text(notice)
+          .font(theme.type.caption)
+          .foregroundStyle(theme.muted)
+          .accessibilityIdentifier("sync.notice")
       }
     } header: {
       header("Or with email")
     } footer: {
-      Text("A new password needs 8 characters.")
-        .font(theme.type.footnote).foregroundStyle(theme.muted)
+      if mode == .create {
+        Text("At least \(SyncAccountForm.minimumPasswordLength) characters.")
+          .font(theme.type.footnote).foregroundStyle(theme.muted)
+      }
     }
     .settingsRows()
+    .onChange(of: mode) { clearProblems() }
+    .onChange(of: email) { formProblem = nil }
+    .onChange(of: password) { formProblem = nil }
+    .onAppear(perform: prefill)
 
+    // A self-hoster finds this in Settings; it has no place on the first-run screen.
+    if !isWelcome {
     Section {
       DisclosureGroup("Use a different server", isExpanded: $usesOtherServer) {
         TextField(SyncServer.defaultURL.absoluteString, text: $serverURL)
@@ -327,18 +378,33 @@ private struct SyncSettingsForm: View {
         .font(theme.type.footnote).foregroundStyle(theme.muted)
     }
     .settingsRows()
-    .onAppear(perform: prefill)
+    }
   }
 
   private var canSubmit: Bool {
     !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
   }
 
-  private func signIn() {
-    guard canSubmit, let server = chosenServer() else { return }
+  private func submit() {
+    guard canSubmit else { return }
+    formProblem = SyncAccountForm.problem(mode: mode, email: email, password: password)
+    guard formProblem == nil, let server = chosenServer() else { return }
+    notice = nil
     Task {
-      if await controller.signIn(email: email, password: password, serverURL: server) { password = "" }
+      switch mode {
+      case .create:
+        notice = await controller.signUp(email: email, password: password, serverURL: server)
+        if controller.signInError == nil { password = "" }
+      case .signIn:
+        if await controller.signIn(email: email, password: password, serverURL: server) { password = "" }
+      }
     }
+  }
+
+  private func clearProblems() {
+    formProblem = nil
+    notice = nil
+    controller.signInError = nil
   }
 
   /// The native sheet answered: hand Apple's identity token to Supabase.
@@ -396,7 +462,10 @@ private struct SyncSettingsForm: View {
 
   /// After a refused session, the same email and server again.
   private func prefill() {
-    if email.isEmpty, let remembered = session.rememberedEmail { email = remembered }
+    if email.isEmpty, let remembered = session.rememberedEmail {
+      email = remembered
+      mode = .signIn
+    }
     if let server = session.rememberedServerURL, server != SyncServer.defaultURL {
       serverURL = server.absoluteString
       usesOtherServer = true

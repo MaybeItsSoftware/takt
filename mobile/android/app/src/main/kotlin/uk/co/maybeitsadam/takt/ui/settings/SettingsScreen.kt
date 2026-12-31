@@ -1,5 +1,9 @@
 package uk.co.maybeitsadam.takt.ui.settings
 
+import uk.co.maybeitsadam.takt.settings.AccountMode
+import uk.co.maybeitsadam.takt.settings.MIN_PASSWORD_LENGTH
+import uk.co.maybeitsadam.takt.settings.accountProblem
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.draw.clip
@@ -336,7 +340,7 @@ private fun SyncSection(sync: SyncController) {
 }
 
 @Composable
-private fun ErrorNote(message: String, modifier: Modifier = Modifier) {
+internal fun ErrorNote(message: String, modifier: Modifier = Modifier) {
     Text(
         message, style = TaktTheme.type.small, color = TaktTheme.colors.danger,
         modifier = modifier
@@ -588,7 +592,7 @@ private fun NewPasswordDialog(sync: SyncController, recovering: Boolean, onDismi
 }
 
 @Composable
-private fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: SignedOutHint?) {
+internal fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: SignedOutHint?, welcome: Boolean = false) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var email by rememberSaveable(hint?.email) { mutableStateOf(hint?.email.orEmpty()) }
@@ -608,48 +612,31 @@ private fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: Signed
     // Switches to the chosen endpoints (signing out of others first) and answers the server, or null.
     suspend fun target(): String? =
         if (otherServer) sync.useEndpoints(server, supabaseUrl, supabaseKey) else sync.useEndpoints("", "", "")
+    // Someone who has signed in here before is signing in again; anyone else is most likely new.
+    var mode by rememberSaveable(hint?.email) { mutableStateOf(if (hint == null) AccountMode.CREATE else AccountMode.SIGN_IN) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
+    fun submit() {
+        if (!ready) return
+        problem = accountProblem(mode, email, password)
+        if (problem != null) return
+        scope.launch {
+            val target = target() ?: return@launch
+            if (mode == AccountMode.CREATE) sync.signUp(target, email, password)
+            else if (sync.signIn(target, email, password)) password = ""
+        }
+    }
     // Google's client id belongs to Takt's project; a self-hosted one signs in with email or Apple.
     val googleAvailable = GoogleSignIn.isConfigured && !(otherServer && (supabaseUrl.isNotBlank() || supabaseKey.isNotBlank()))
 
-    Section("Sync", footer = "One account keeps your tasks the same on every device. A password needs at least 8 characters.") {
+    val footer = if (welcome) null else "One account keeps your tasks the same on every device. Syncing through Takt's server costs £1 a year."
+    val rows: @Composable ColumnScope.() -> Unit = rows@{
         if (hint?.expired == true) {
             Text(
-                "Signed out — sign in again to keep syncing.", style = TaktTheme.type.small, color = TaktTheme.colors.danger,
+                "Signed out. Sign in again to keep syncing.", style = TaktTheme.type.small, color = TaktTheme.colors.danger,
                 modifier = Modifier.padding(start = Metrics.md, end = Metrics.md, top = Metrics.md).testTag("sync_status"),
             )
         }
-        Column(Modifier.padding(Metrics.md), verticalArrangement = Arrangement.spacedBy(Metrics.sm)) {
-            Field(
-                email, { email = it; sync.clearSignInError() }, "Email", Modifier.testTag("sync_email_field"),
-                KeyboardType.Email, autofill = ContentType.EmailAddress + ContentType.Username, imeAction = ImeAction.Next,
-            )
-            Field(
-                password, { password = it; sync.clearSignInError() }, "Password", Modifier.testTag("sync_password_field"),
-                KeyboardType.Password, secret = true, autofill = ContentType.Password + ContentType.NewPassword, imeAction = ImeAction.Done,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(Metrics.sm)) {
-                PButton(if (signingIn) "Signing in…" else "Sign in", primary = true, enabled = ready, modifier = Modifier.testTag("sync_sign_in")) {
-                    scope.launch { val target = target() ?: return@launch; if (sync.signIn(target, email, password)) password = "" }
-                }
-                PButton("Create account", enabled = ready, modifier = Modifier.testTag("sync_sign_up")) {
-                    scope.launch { val target = target() ?: return@launch; sync.signUp(target, email, password) }
-                }
-            }
-            Text(
-                if (requestingReset) "Sending link…" else "Forgot password?",
-                style = TaktTheme.type.small,
-                color = if (signingIn || requestingReset) TaktTheme.colors.dimText else TaktTheme.colors.mutedText,
-                modifier = Modifier
-                    .heightIn(min = Metrics.touchTarget)
-                    .clickable(enabled = !signingIn && !requestingReset, role = Role.Button) {
-                        scope.launch { val target = target() ?: return@launch; sync.requestPasswordReset(target, email) }
-                    }
-                    .wrapContentHeight(Alignment.CenterVertically)
-                    .testTag("sync_forgot_password"),
-            )
-            notice?.let { InfoNote(it, Modifier.testTag("sync_notice")) }
-        }
-        Hairline(color = TaktTheme.colors.borderMuted)
         Column(Modifier.padding(Metrics.md), verticalArrangement = Arrangement.spacedBy(Metrics.sm)) {
             if (googleAvailable) {
                 SignInWithGoogleButton(Modifier.fillMaxWidth().testTag("sync_google"), enabled = !signingIn) {
@@ -660,6 +647,54 @@ private fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: Signed
                 scope.launch { val target = target() ?: return@launch; sync.signInWithApple(target) }
             }
         }
+        Hairline(color = TaktTheme.colors.borderMuted)
+        Column(Modifier.padding(Metrics.md), verticalArrangement = Arrangement.spacedBy(Metrics.sm)) {
+            Segmented(
+                options = AccountMode.entries,
+                selected = mode,
+                label = { if (it == AccountMode.CREATE) "Create account" else "Sign in" },
+                tag = { if (it == AccountMode.CREATE) "sync_mode_create" else "sync_mode_sign_in" },
+            ) { mode = it; problem = null; sync.clearSignInError() }
+            Field(
+                email, { email = it; problem = null; sync.clearSignInError() }, "Email", Modifier.testTag("sync_email_field"),
+                KeyboardType.Email, autofill = ContentType.EmailAddress + ContentType.Username, imeAction = ImeAction.Next,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Metrics.sm)) {
+                Field(
+                    password, { password = it; problem = null; sync.clearSignInError() }, "Password",
+                    Modifier.weight(1f).testTag("sync_password_field"),
+                    KeyboardType.Password, secret = !showPassword,
+                    autofill = if (mode == AccountMode.CREATE) ContentType.NewPassword else ContentType.Password,
+                    imeAction = ImeAction.Done, onDone = ::submit,
+                )
+                PButton(if (showPassword) "Hide" else "Show", modifier = Modifier.testTag("sync_show_password")) {
+                    showPassword = !showPassword
+                }
+            }
+            if (mode == AccountMode.CREATE) {
+                Text("At least $MIN_PASSWORD_LENGTH characters.", style = TaktTheme.type.small, color = TaktTheme.colors.mutedText)
+            }
+            problem?.let { ErrorNote(it, Modifier.testTag("sync_problem")) }
+            PButton(
+                when {
+                    signingIn -> if (mode == AccountMode.CREATE) "Creating account…" else "Signing in…"
+                    mode == AccountMode.CREATE -> "Create account"
+                    else -> "Sign in"
+                },
+                primary = true, enabled = ready,
+                modifier = Modifier.fillMaxWidth().testTag(if (mode == AccountMode.CREATE) "sync_sign_up" else "sync_sign_in"),
+                onClick = ::submit,
+            )
+            if (mode == AccountMode.SIGN_IN) {
+                PButton(
+                    if (requestingReset) "Sending link…" else "Forgot password?",
+                    enabled = !signingIn && !requestingReset, modifier = Modifier.testTag("sync_forgot_password"),
+                ) { scope.launch { val target = target() ?: return@launch; sync.requestPasswordReset(target, email) } }
+            }
+            notice?.let { InfoNote(it, Modifier.testTag("sync_notice")) }
+        }
+        // The first-run screen is for Takt's own server; a self-hoster finds it in Settings.
+        if (welcome) return@rows
         Hairline(color = TaktTheme.colors.borderMuted)
         Row(
             Modifier
@@ -704,6 +739,7 @@ private fun SignedOutSync(sync: SyncController, signingIn: Boolean, hint: Signed
             }
         }
     }
+    if (welcome) SettingsRows(rows) else Section("Account", footer = footer, content = rows)
 }
 
 @Composable
@@ -716,6 +752,7 @@ private fun Field(
     secret: Boolean = false,
     autofill: ContentType? = null,
     imeAction: ImeAction = ImeAction.Default,
+    onDone: (() -> Unit)? = null,
 ) {
     val colors = TaktTheme.colors
     BasicTextField(
@@ -731,6 +768,7 @@ private fun Field(
             capitalization = KeyboardCapitalization.None,
             imeAction = imeAction,
         ),
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
         modifier = modifier.fillMaxWidth().semantics {
             contentDescription = placeholder
             if (autofill != null) contentType = autofill

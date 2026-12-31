@@ -232,14 +232,14 @@ impl Takt {
                             .text_size(px(16.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text)
-                            .child(if hosted {
-                                "Sign in to Takt Sync"
-                            } else {
-                                "Sign in to your server"
-                            }),
+                            .child("Sync your tasks"),
                     )
                     .child(div().text_size(px(13.)).text_color(t.muted).child(
-                        "One workspace on this Mac, your iPhone and Android, kept in step as you work.",
+                        if hosted {
+                            "With an account, your tasks are the same on your computer and phone. Tasks already here come with you. Syncing through Takt's server costs £1 a year."
+                        } else {
+                            "With an account, your tasks are the same on your computer and phone. Tasks already here come with you."
+                        },
                     )),
             )
             .when_some(status, |d, status| {
@@ -263,24 +263,47 @@ impl Takt {
                     .gap_2()
                     .children(wide("Continue with Apple", None, "sync-apple", cx))
                     .children(wide("Continue with Google", None, "sync-google", cx))
-                    .children(wide("Continue with email", Some("mail"), "sync-email", cx)),
+                    .children(wide("Create an account", Some("mail"), "sync-create", cx))
+                    .children(wide("Sign in with email", Some("mail"), "sync-email", cx)),
             )
             .child(div().text_size(px(12.)).text_color(t.muted).child(
                 "This is your Takt account. Google Calendar, Tasks and Drive connect separately, under Plugins → Google.",
             ))
-            .child(
-                div()
-                    .pt_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .children(find("sync-create").map(|(ix, _)| {
-                        link("Create an account", ix, "sync-create", ix == cursor, t, cx)
-                    }))
-                    .children(find("sync-reset").map(|(ix, _)| {
-                        link("Forgot your password?", ix, "sync-reset", ix == cursor, t, cx)
-                    })),
-            )
+            .child(div().flex().justify_between().items_center().children(
+                find("sync-reset").map(|(ix, _)| {
+                    button(
+                        "Forgot your password?",
+                        ix,
+                        "sync-reset",
+                        ix == cursor,
+                        Tone::Plain,
+                        t,
+                        cx,
+                    )
+                }),
+            ).when(self.app.sync_welcome, |d| {
+                d.child(
+                    div()
+                        .id("sync-welcome-skip")
+                        .h(px(28.))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(t.border)
+                        .bg(t.background)
+                        .hover(|d| d.bg(t.hover))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.text)
+                        .child("Not now")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.app.close_settings_page();
+                            cx.notify();
+                        })),
+                )
+            }))
             .into_any_element()
     }
 
@@ -497,33 +520,6 @@ fn button(
         .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colour)
-        .child(label)
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.settings_clicked(ix, id, cx);
-        }))
-}
-
-fn link(
-    label: &'static str,
-    ix: usize,
-    id: &'static str,
-    here: bool,
-    t: Tokens,
-    cx: &mut Context<Takt>,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(SharedString::from(format!("sync-link-{id}")))
-        .px_1()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(if here {
-            t.focus
-        } else {
-            gpui::transparent_black()
-        })
-        .text_size(px(12.))
-        .text_color(t.muted)
-        .hover(|d| d.text_color(t.text))
         .child(label)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.settings_clicked(ix, id, cx);

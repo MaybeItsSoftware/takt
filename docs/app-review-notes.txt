@@ -12,7 +12,7 @@ No account is needed. Every feature except sync works offline on one device, wit
 - "Review": what you finished, and your habits over time.
 - "Find": search.
 On iPad the same sections are in the sidebar, with the gear at the top.
-Optional sync (an account): "Settings" > "Sync". Open "Email and password" and sign in with the review account (in the Sign-In Information fields). It already has Takt Sync, so sync works without a purchase and it shows no "Subscribe" button.
+On first launch an account is offered; "Not now" skips it. Optional sync (an account): "Settings" > "Sync". Under "Or with email", switch to Sign in and use the review account (in the Sign-In Information fields). It already has Takt Sync, so sync works without a purchase and it shows no "Subscribe" button.
 To test the purchase: "Sync" > "Sign out", then sign in with Apple. That new account shows "Subscribe" and "Restore purchases" under "Takt Sync".
 Delete the account: "Settings" > "Sync" > "Delete account…". Please try this on the account you made with Apple, so the review account stays usable.
 Optional Google Calendar: "Settings" > "Google Calendar" > "Connect Google Calendar". It needs a Google account of your own.

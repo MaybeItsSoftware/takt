@@ -210,6 +210,10 @@ fun AppShell(container: AppContainer, pendingIntent: Intent?, onIntentHandled: (
         uk.co.maybeitsadam.takt.ui.lists.JoinListSheet(text, onDismiss = container.listsPrompt::clearJoin)
     }
 
+    // Decided before the intent is consumed: a launch that came to do something isn't interrupted.
+    val launchIntent = remember { pendingIntent }
+    SyncWelcome(container, launchIntent)
+
     LaunchedEffect(pendingIntent) {
         val intent = pendingIntent ?: return@LaunchedEffect
         when {

@@ -768,6 +768,22 @@ impl App {
 
     pub fn close_settings_page(&mut self) {
         self.settings_page = None;
+        self.sync_welcome = false;
+    }
+
+    /// The first-run invitation to make an account: Settings on its Sync
+    /// page, once, to someone who has never signed in on this computer.
+    /// True when it should be opened.
+    pub fn offer_sync_welcome(&mut self) -> bool {
+        if self.prefs.sync_welcome_seen || self.sync.status().phase != crate::sync::Phase::Unpaired
+        {
+            return false;
+        }
+        self.prefs.sync_welcome_seen = true;
+        self.prefs.save();
+        self.sync_welcome = true;
+        self.choose_settings_category("Sync");
+        true
     }
 
     /// Shows `category`, from its top.

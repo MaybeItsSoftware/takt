@@ -427,6 +427,12 @@ class SyncController(private val container: AppContainer) {
         }
     }
 
+    /** Whether this device is signed in or ever has been, once that's been read from disk. */
+    suspend fun hasHadAccount(): Boolean {
+        ready.await()
+        return _credentials.value != null || signedOut.value != null
+    }
+
     private fun checkedServer(serverURL: String, email: String? = null, password: String? = null): String? {
         val server = serverURL.trim().ifEmpty { _endpoints.value.serverURL }
         _signInError.value = when {

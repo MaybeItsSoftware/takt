@@ -85,6 +85,9 @@ fn main() {
         cx.on_window_closed(ui::window_closed).detach();
         window
             .update(cx, |view, window, cx| {
+                if !smoke && view.app.offer_sync_welcome() {
+                    view.open_settings_page();
+                }
                 if smoke {
                     smoke_test(&mut view.app, window, launched);
                     if std::env::var_os("TAKT_DESKTOP_SMOKE_ENTER").is_some() {
