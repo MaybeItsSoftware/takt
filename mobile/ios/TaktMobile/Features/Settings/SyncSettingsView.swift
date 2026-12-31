@@ -253,35 +253,42 @@ private struct SyncSettingsForm: View {
         )
         .foregroundStyle(theme.muted)
       }
+      .listRowSeparator(.hidden)
       .listRowBackground(Color.clear)
     }
 
     Section {
-      SignInWithAppleButton(.continue) { request in
-        appleNonce = SyncAppleNonce.make()
-        request.requestedScopes = [.email]
-        request.nonce = SyncAppleNonce.sha256(appleNonce)
-      } onCompletion: { result in
-        signInWithApple(result)
+      // One row, so no divider runs between the two buttons.
+      VStack(spacing: 12) {
+        SignInWithAppleButton(.continue) { request in
+          appleNonce = SyncAppleNonce.make()
+          request.requestedScopes = [.email]
+          request.nonce = SyncAppleNonce.sha256(appleNonce)
+        } onCompletion: { result in
+          signInWithApple(result)
+        }
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .frame(height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: theme.radius.control))
+        .accessibilityIdentifier("sync.apple")
+        // Google's own button (`SyncProviderButton`), in the theme's
+        // appearance and at its control radius, beside Apple's native one.
+        SyncProviderButton(.google, wording: .continue, isDark: colorScheme == .dark, cornerRadius: theme.radius.control) {
+          guard let server = chosenServer() else { return }
+          Task { await controller.signIn(with: .google, serverURL: server) }
+        }
+        .accessibilityIdentifier("sync.google")
       }
-      .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-      .frame(height: 44)
-      .clipShape(RoundedRectangle(cornerRadius: theme.radius.control))
-      .accessibilityIdentifier("sync.apple")
-      // Google's own button (`SyncProviderButton`), in the theme's
-      // appearance and at its control radius, beside Apple's native one.
-      SyncProviderButton(.google, wording: .continue, isDark: colorScheme == .dark, cornerRadius: theme.radius.control) {
-        guard let server = chosenServer() else { return }
-        Task { await controller.signIn(with: .google, serverURL: server) }
-      }
-      .accessibilityIdentifier("sync.google")
+      .buttonStyle(.borderless)
+      .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+      .listRowSeparator(.hidden)
+      .listRowBackground(Color.clear)
     } footer: {
       if !isWelcome {
         Text("One account keeps your tasks the same on every device. Syncing through Takt's server costs £1 a year.")
           .font(theme.type.footnote).foregroundStyle(theme.muted)
       }
     }
-    .settingsRows()
 
     Section {
       Picker("Account", selection: $mode) {
