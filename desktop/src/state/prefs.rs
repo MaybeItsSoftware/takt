@@ -28,6 +28,8 @@ pub struct Prefs {
     pub bottom_dock_visible: bool,
     pub bottom_dock_tab: String,
     pub hide_completed: bool,
+    /// The first-run invitation to sync has been shown.
+    pub sync_welcome_seen: bool,
     /// Tasks whose start is still to come, left out.
     pub hide_later: bool,
     /// A sidebar row's icon, by list, nested list or folder id.
@@ -194,6 +196,7 @@ impl Default for Prefs {
             celebration_sound: false,
             finished_tasks_leave: false,
             theme_shared: false,
+            sync_welcome_seen: false,
             ai_off: false,
             hide_key_hints: false,
             plugins: HashMap::new(),

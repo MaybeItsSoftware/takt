@@ -54,6 +54,7 @@ struct RootView: View {
       .environment(model)
     }
     .modifier(ListsPresenters())
+    .modifier(SyncWelcome())
     .recurrenceClashDialog(model)
     .overlay(alignment: .bottom) { ToastView() }
     .sensoryFeedback(trigger: model.completionCount) { _, _ in

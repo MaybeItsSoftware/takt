@@ -355,8 +355,8 @@ impl Sync {
     pub fn sign_in(&self, email: &str, password: &str, create: bool) {
         let email = email.trim().to_string();
         let password = password.to_string();
-        if email.is_empty() || password.is_empty() {
-            self.inner.say("Enter your email address and password.");
+        if let Some(problem) = account_problem(&email, &password, create) {
+            self.inner.say(problem);
             return;
         }
         let inner = self.inner.clone();
@@ -1035,6 +1035,58 @@ pub fn avatar_file(url: &str) -> Option<std::path::PathBuf> {
 pub(crate) fn dirs_cache() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     std::path::PathBuf::from(home).join("Library/Caches/uk.co.maybeitssoftware.takt")
+}
+
+/// What's wrong with an email and password, in words for the person, or
+/// `None` when they can be sent. Only a new password has a length rule: an old
+/// one is the server's to judge.
+fn account_problem(email: &str, password: &str, create: bool) -> Option<&'static str> {
+    let email = email.trim();
+    if email.is_empty() {
+        return Some("Enter your email address.");
+    }
+    let shaped = email.split_once('@').is_some_and(|(name, domain)| {
+        !name.is_empty() && !domain.is_empty() && !domain.contains('@')
+    }) && !email.contains(char::is_whitespace);
+    if !shaped {
+        return Some("Enter an email address like name@example.com.");
+    }
+    if password.is_empty() {
+        return Some("Enter your password.");
+    }
+    if create && password.chars().count() < 8 {
+        return Some("Use at least 8 characters for the password.");
+    }
+    None
+}
+
+#[cfg(test)]
+mod account_form_tests {
+    use super::account_problem;
+
+    #[test]
+    fn email_has_to_look_like_one() {
+        for bad in [
+            "adam",
+            "@example.com",
+            "adam@",
+            "a@b@c",
+            "a dam@example.com",
+        ] {
+            assert_eq!(
+                account_problem(bad, "password1", false),
+                Some("Enter an email address like name@example.com.")
+            );
+        }
+        assert_eq!(account_problem(" adam@example.com ", "x", false), None);
+    }
+
+    #[test]
+    fn only_a_new_password_has_a_length_rule() {
+        assert!(account_problem("a@b.co", "1234567", true).is_some());
+        assert_eq!(account_problem("a@b.co", "12345678", true), None);
+        assert_eq!(account_problem("a@b.co", "1234567", false), None);
+    }
 }
 
 #[cfg(test)]

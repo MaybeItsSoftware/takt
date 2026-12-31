@@ -313,6 +313,8 @@ pub struct App {
     /// The rows mid-celebration, by task id, and when each began.
     pub celebrating: std::collections::HashMap<String, i64>,
     /// The settings page, while it is open over the workspace (⌘,).
+    /// The Sync page is up as the first-run invitation, so it offers "Not now".
+    pub sync_welcome: bool,
     pub settings_page: Option<settings::SettingsPage>,
     /// The floating focus panel asked for (true) or away (false).
     pub wants_panel: Option<bool>,
@@ -481,6 +483,7 @@ impl App {
             celebration: None,
             celebrating: Default::default(),
             settings_page: None,
+            sync_welcome: false,
             wants_panel: None,
             pill_dismissed_session: None,
             wants_save_as: None,
