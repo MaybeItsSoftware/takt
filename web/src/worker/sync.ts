@@ -8,6 +8,8 @@ import { Refusal, OPENING, type News, type Status } from '../shared';
 import { Unreachable, type Auth, type Session } from './auth';
 import type { EngineOptions } from './engine';
 import type { Files } from './files';
+import { checkvistLists, importCheckvist } from './checkvist';
+import { Calendars, type Grant } from './google';
 import { share } from './sharing';
 import type { Saved, Store } from './store';
 
@@ -221,6 +223,69 @@ export class Keeper {
     return state.unsentSeq !== null && !state.needsSnapshot;
   }
 
+  private readonly calendars = new Calendars({
+    engine: (method, args) => this.held().call(method, args),
+    grant: () => this.saved.google ?? null,
+    forget: () => this.keep({ ...this.saved, google: null }),
+  });
+
+  /** What needs another service asked: its own calls, from a page. */
+  async outside(method: string, args: Record<string, unknown>): Promise<unknown> {
+    const engine = <T>(name: string, given?: unknown) => this.held().call<T>(name, given);
+    switch (method) {
+      case 'google.state':
+        return this.calendars.state();
+      case 'google.connect':
+        await this.keep({ ...this.saved, google: args as unknown as Grant });
+        this.calendars.stale();
+        void this.calendar();
+        return null;
+      case 'google.disconnect':
+        await this.keep({ ...this.saved, google: null });
+        this.calendars.stale();
+        this.hosts.tell({ news: 'changed' });
+        return null;
+      case 'google.calendars':
+        return this.calendars.list();
+      case 'google.agenda':
+        return this.calendars.agenda(args.fromMs as number, args.toMs as number);
+      case 'google.save':
+        await this.ask('calendar.save', args);
+        this.calendars.stale();
+        void this.calendar();
+        return null;
+      case 'outside.checkvist':
+        return checkvistLists(engine, String(args.username), String(args.key));
+      case 'outside.importCheckvist': {
+        const made = await importCheckvist(
+          engine,
+          args as { token: string; id: string; name: string },
+        );
+        this.hosts.tell({ news: 'changed' });
+        this.soon(QUIET);
+        return made;
+      }
+      default:
+        throw new Refusal('badCall', `no such call: ${method}`);
+    }
+  }
+
+  /** The tasks and the calendar brought into step, when it is time. Only
+   * from what the account says now: another device may have done it. */
+  private async calendar(): Promise<void> {
+    if (!this.engine || this.status.phase !== 'idle') return;
+    try {
+      const before = JSON.stringify(this.calendars.state());
+      const changed = await this.calendars.pass();
+      if (changed) this.soon(QUIET);
+      if (changed || JSON.stringify(this.calendars.state()) !== before) {
+        this.hosts.tell({ news: 'changed' });
+      }
+    } catch (error) {
+      console.error('takt: the calendar couldn’t be brought into step', error);
+    }
+  }
+
   /** A read or a write from a page. */
   async ask(method: string, args: unknown): Promise<unknown> {
     if (method === 'open' || method.startsWith('sync.') || method.startsWith('space.')) {
@@ -247,6 +312,7 @@ export class Keeper {
       this.timing ||= !queued;
     }
     if (!method.startsWith('view.')) {
+      this.calendars.edited();
       this.show({ unsent: this.unsent(this.state()) });
       this.hosts.tell({ news: 'changed' });
       this.soon(QUIET);
@@ -352,6 +418,7 @@ export class Keeper {
       // What was written while the cycle ran, or the workspace just made.
       this.soon(state.unsentSeq === null ? EVERY : QUIET);
       if (this.foreground) void this.listen(run);
+      void this.calendar();
     } catch (error) {
       if (error instanceof Stopped || run !== this.run) return;
       if (error instanceof Unauthorised) return this.ended();
@@ -405,6 +472,7 @@ export class Keeper {
     } catch (error) {
       console.error('takt: the passes failed', error);
     }
+    void this.calendar();
     // A cycle pulls first, then banks the running block's time.
     if (this.timing) void this.sync();
     // Even with nothing written, the minute moved: starts arrive, days turn.

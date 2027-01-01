@@ -2,12 +2,13 @@
 // component of its own, in its area's file; adding one is adding a line to
 // PAGES.
 
-import { Bell, CircleUser, ChevronLeft, ChevronRight, Info, Keyboard, MapPin, Palette, Settings2, Timer, type LucideIcon } from 'lucide-preact';
+import { Bell, CircleUser, ChevronLeft, ChevronRight, Info, Keyboard, Link2, MapPin, Palette, Settings2, Timer, type LucideIcon } from 'lucide-preact';
 import type { ComponentType } from 'preact';
 import { AccountPage } from './account';
 import { AboutPage } from './about';
 import { AppearancePage } from './appearance';
 import { ConditionsPage } from './conditions';
+import { ConnectionsPage } from './connections';
 import { FocusSettings } from './focus';
 import { GeneralPage } from './general';
 import { KeysPage } from './keys';
@@ -31,6 +32,7 @@ export const PAGES: SettingsPage[] = [
   { id: 'notifications', title: 'Notifications', icon: Bell, page: NotificationsPage },
   { id: 'focus', title: 'Focus', icon: Timer, page: FocusSettings },
   { id: 'conditions', title: 'Conditions', icon: MapPin, page: ConditionsPage },
+  { id: 'connections', title: 'Connections', icon: Link2, page: ConnectionsPage },
   { id: 'keys', title: 'Keys', icon: Keyboard, page: KeysPage },
   { id: 'about', title: 'About', icon: Info, page: AboutPage },
 ];

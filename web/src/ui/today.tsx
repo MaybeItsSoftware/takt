@@ -9,6 +9,7 @@ import { length, needsText, reasonText, time } from '../format';
 import type { DailyProgress, Forecast, Today as Day, TodayRow } from '../types';
 import { edit, say, useLingering } from './actions';
 import { AddTask } from './add';
+import { Agenda } from './connections';
 import { useDrag } from './drag';
 import { Running, useNow } from './focus';
 import { breakSeconds, MetricPanel } from './panels';
@@ -148,6 +149,7 @@ export function TodayView(props: { selected: string | null }) {
         <Finish forecast={data.forecast} totals={data.totals} />
       ) : null}
       <AddTask into={{ today: true, atTop: true }} placeholder="Add a task for today" main />
+      <Agenda minute={minute} />
       {data.timer ? <Running timer={data.timer} /> : null}
       {nothing ? <p class="empty">Nothing planned for today.</p> : null}
       {shown.map((group) => {

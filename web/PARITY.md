@@ -23,7 +23,7 @@ differ, the source won.
 | Time logged and tasks done today and this week | all | Done | Under the finish time |
 | Say where you are and how long you have | all | Done | |
 | Arrange dailies | Mac | Done | |
-| The day's calendar events | all | Missing | |
+| The day's calendar events | all | Needs setup | As Google Calendar, below |
 | Time worked without the timer | all | Done | |
 | Daily measured in pages, words and so on: record a number | Mac | Done | |
 
@@ -189,12 +189,12 @@ differ, the source won.
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
-| Google Calendar: events in Today, timed tasks both ways | all | Missing | |
-| Google Tasks mirror | Mac | Missing | |
-| Link files from Google Drive | all | Missing | |
-| Google Docs word and page counts | Mac | Missing | |
+| Google Calendar: events in Today, timed tasks both ways | all | Needs setup | A Google web client for the site (README.md). Google lets a page in for an hour at a time, so it asks again after that; staying connected needs the server to keep the longer token |
+| Google Tasks mirror | Mac | Missing | The Mac keeps the record of what it has mirrored on the Mac. A second mirror without it would make every task twice, so that record has to sync first |
+| Link files from Google Drive | all | Missing | Google’s file picker needs an API key and a web client for the site. A Drive link can be pasted on a task |
+| Google Docs word and page counts | Mac | Missing | Needs the Drive picker’s leave for each file; a count can be typed |
 | Word and page counts from Obsidian, Beat, Pages files | Mac | Not in a browser | Files on the computer |
-| Checkvist import | Mac | Missing | |
+| Checkvist import | Mac | Done | List by list; the key isn’t kept |
 | Agent panel (Claude Code, Codex) | Mac | Not in a browser | Runs a program on the Mac |
 | MCP server, `takt` command, adding Takt to assistants | Mac | Not in a browser | Programs on the computer |
 | Daily log files | Mac | Not in a browser | Files on the computer |

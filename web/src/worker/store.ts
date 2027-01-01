@@ -3,6 +3,7 @@
 // the session: GoTrue ends a session whose refresh token is used twice.
 
 import type { Session } from './auth';
+import type { Grant } from './google';
 
 export interface Saved {
   session: Session | null;
@@ -11,6 +12,8 @@ export interface Saved {
   account: string | null;
   /** The focus session started in this browser, whose time it banks. */
   timer?: string | null;
+  /** Google's leave to use its calendars, for the hour it lasts. */
+  google?: Grant | null;
 }
 
 const NOBODY: Saved = { session: null, email: null, account: null };

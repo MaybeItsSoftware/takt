@@ -128,6 +128,7 @@ async function handle(keeper: Keeper, from: string, { method, args }: Call): Pro
     case 'auth.signOut':
       return keeper.signOut(Boolean(given.losing));
     default:
+      if (/^(google|outside)\./.test(method)) return keeper.outside(method, args as never);
       return keeper.ask(method, args);
   }
 }
