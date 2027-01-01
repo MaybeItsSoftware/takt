@@ -63,6 +63,16 @@
   }
 }
 
+.setting-value {
+  color: var(--muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.server-field label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
 .settings-note {
   margin-bottom: 16px;
 }

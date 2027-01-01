@@ -58,7 +58,7 @@ export const dragTo = async (page, from, to, { dx = 0, at = 0.5, half } = {}) =>
  * any page, throws. `signUp(viewport)` makes the account; `signIn(viewport)`
  * opens it in another browser. Both take extra context options, and another
  * address (`someone()`) for a second account. */
-export async function run(test) {
+export async function run(test, app = APP) {
   const errors = [];
   const someone = () => `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
   const own = someone();
@@ -68,7 +68,7 @@ export async function run(test) {
     const page = await context.newPage();
     page.setDefaultTimeout(30000);
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(APP);
+    await page.goto(app);
     return page;
   };
   const signUp = async (viewport = DESKTOP, options = {}, email = own) => {

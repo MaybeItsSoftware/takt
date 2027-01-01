@@ -3,6 +3,7 @@
 // whichever has the lock. The others pass their calls to it over a channel,
 // and take over when it closes.
 
+import type { Server } from '../server';
 import { Refusal, OPENING, type Call, type News, type Reply } from '../shared';
 import { Auth } from './auth';
 import { Engine } from './engine';
@@ -13,8 +14,8 @@ import { Keeper } from './sync';
 
 declare const __BUILT_AT__: number;
 
-const SYNC_URL = (import.meta.env.VITE_SYNC_URL as string).replace(/\/+$/, '');
-const AUTH_URL = (import.meta.env.VITE_AUTH_URL as string).replace(/\/+$/, '');
+/** Given by the page (client.ts). */
+const SERVER = JSON.parse(self.name) as Server;
 const SESSION_ID = crypto.randomUUID();
 
 type Note =
@@ -86,7 +87,7 @@ async function answer(from: string, call: Call): Promise<Reply> {
   }
 }
 
-const auth = new Auth(AUTH_URL);
+const auth = new Auth(SERVER.auth, SERVER.key);
 
 async function handle(keeper: Keeper, from: string, { method, args }: Call): Promise<unknown> {
   const given = (args ?? {}) as Record<string, string>;
@@ -120,6 +121,10 @@ async function handle(keeper: Keeper, from: string, { method, args }: Call): Pro
       );
     case 'auth.setPassword':
       return keeper.setPassword(given.password);
+    case 'account.get':
+      return keeper.account();
+    case 'account.delete':
+      return keeper.deleteAccount();
     case 'auth.signOut':
       return keeper.signOut(Boolean(given.losing));
     default:
@@ -132,7 +137,7 @@ async function lead(): Promise<void> {
   // Waited for where it is used; a failure there is shown as one.
   compiled.catch(() => undefined);
   const mine = new Keeper({
-    syncUrl: SYNC_URL,
+    syncUrl: SERVER.sync,
     auth,
     store: new BrowserStore(),
     openEngine: async (account, options) =>

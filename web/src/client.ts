@@ -1,9 +1,14 @@
 // The page's side of the worker: calls, news, and reads that stay current.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { server } from './server';
 import { OPENING, Refusal, type News, type Reply, type Status } from './shared';
 
-const worker = new Worker(new URL('./worker/index.ts', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./worker/index.ts', import.meta.url), {
+  type: 'module',
+  // A worker can't read localStorage, so it is told by its name.
+  name: JSON.stringify(server()),
+});
 
 let lastId = 0;
 const answers = new Map<number, { resolve(value: never): void; reject(error: Error): void }>();

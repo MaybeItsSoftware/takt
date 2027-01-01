@@ -17,7 +17,11 @@ export interface Session {
 export class Unreachable extends Error {}
 
 export class Auth {
-  constructor(private readonly base: string) {}
+  constructor(
+    private readonly base: string,
+    /** Only for a server of the person's own on hosted Supabase. */
+    private readonly key?: string,
+  ) {}
 
   private async send(
     method: string,
@@ -31,6 +35,7 @@ export class Auth {
         method,
         headers: {
           'Content-Type': 'application/json',
+          ...(this.key ? { apikey: this.key } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify(body),

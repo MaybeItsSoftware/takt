@@ -168,6 +168,21 @@ export class Keeper {
     this.show({ ...OPENING, phase: 'signedOut' });
   }
 
+  /** The account as the server has it: its devices, and what it has bought. */
+  async account(): Promise<unknown> {
+    return JSON.parse(await this.request('GET', 'v1/account'));
+  }
+
+  /** Deletes the account at the server, then everything kept here. */
+  async deleteAccount(): Promise<void> {
+    await this.request('POST', 'v1/account/delete', '{}');
+    const { account } = this.saved;
+    this.close();
+    if (account) await this.hosts.removeFiles(account);
+    await this.keep({ session: null, email: null, account: null });
+    this.show({ ...OPENING, phase: 'signedOut' });
+  }
+
   /** The auth server won't renew the session. What is here stays, and goes
    * on once the same account signs in again. */
   private async ended(): Promise<void> {

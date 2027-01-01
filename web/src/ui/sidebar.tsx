@@ -17,8 +17,9 @@ import { call, useView } from '../client';
 import type { Status } from '../shared';
 import type { Sidebar as Lists } from '../types';
 import { say } from './actions';
+import { asked } from './asking';
 import { Item, ListTree } from './listtree';
-import { Ask, Menu } from './parts';
+import { Menu } from './parts';
 import { show } from './overlays';
 import { go, type Place } from './router';
 
@@ -91,19 +92,27 @@ export function syncText(status: Status): string | null {
   }
 }
 
+/** Leaves this browser as it was found, asking first if that loses anything. */
+export async function signOut(losing = false): Promise<void> {
+  try {
+    await call('auth.signOut', { losing });
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'unsent') {
+      return say({ text: (error as Error).message, problem: true });
+    }
+    const sure = await asked({
+      title: 'Sign out and lose changes?',
+      text: 'Some changes made here haven’t reached your account. Signing out now deletes them.',
+      confirm: 'Sign out anyway',
+    });
+    if (sure) await signOut(true);
+  }
+}
+
 function Account(props: { status: Status; place: Place; onVisit: (to: Place) => void }) {
   const { status } = props;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [asking, setAsking] = useState(false);
   const text = syncText(status);
-  const signOut = async (losing: boolean) => {
-    try {
-      await call('auth.signOut', { losing });
-    } catch (error) {
-      if ((error as { code?: string }).code === 'unsent') setAsking(true);
-      else say({ text: (error as Error).message, problem: true });
-    }
-  };
   return (
     <div class="account">
       {text ? (
@@ -138,17 +147,8 @@ function Account(props: { status: Status; place: Place; onVisit: (to: Place) => 
           items={[
             { label: 'History', icon: History, onPick: () => show({ kind: 'history' }) },
             { label: 'Sync now', icon: RefreshCw, onPick: () => void call('sync') },
-            { label: 'Sign out', icon: LogOut, onPick: () => void signOut(false) },
+            { label: 'Sign out', icon: LogOut, onPick: () => void signOut() },
           ]}
-        />
-      ) : null}
-      {asking ? (
-        <Ask
-          title="Sign out and lose changes?"
-          text="Some changes made here haven’t reached your account. Signing out now deletes them."
-          confirm="Sign out anyway"
-          onConfirm={() => void signOut(true)}
-          onClose={() => setAsking(false)}
         />
       ) : null}
     </div>

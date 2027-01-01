@@ -178,12 +178,12 @@ differ, the source won.
 | --- | --- | --- | --- |
 | Email and password, reset, sign out, sync | all | Done | |
 | Google sign-in | all | Done | |
-| Apple sign-in | all | Missing | |
-| Devices, change the password, delete the account | all | Missing | |
-| Takt Sync status | all | Missing | |
+| Apple sign-in | all | Done | Through the auth server, as the Mac does; not yet tried against Apple itself |
+| Devices, change the password, delete the account | all | Done | Deleting doesn’t revoke Apple’s own record of the sign-in |
+| Takt Sync status | all | Done | |
 | Buying Takt Sync | phones | Not in a browser | Sold by the App Store and Google Play only, as on the Mac |
-| Your own server | all | Missing | |
-| Works without a connection | all | Missing | The tasks are here; the page itself isn't kept |
+| Your own server | all | Done | It has to name the page in `WEB_APP_ORIGINS` |
+| Works without a connection | all | Done | The built page is kept by a service worker |
 
 ## Integrations
 

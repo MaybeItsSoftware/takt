@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useState } from 'preact/hooks';
 import { call } from '../client';
+import { ownServer, server } from '../server';
 import type { Status } from '../shared';
 import { Ask } from './parts';
+import { ServerPane } from './serverpane';
 
-const AUTH_URL = (import.meta.env.VITE_AUTH_URL as string).replace(/\/+$/, '');
 const PENDING = 'takt.signIn';
 
 interface Pending {
@@ -70,6 +71,7 @@ export function SignIn(props: { status: Status; problem: string | null }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(props.problem);
   const [sent, setSent] = useState<string | null>(null);
+  const [serving, setServing] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [emailId, passwordId] = [useId(), useId()];
   useEffect(() => setProblem(props.problem), [props.problem]);
@@ -112,16 +114,16 @@ export function SignIn(props: { status: Status; problem: string | null }) {
       setBusy(false);
     }
   };
-  const google = async () => {
+  const away = async (provider: 'google' | 'apple') => {
     setBusy(true);
     const challenge = await begin('signIn');
     const query = new URLSearchParams({
-      provider: 'google',
+      provider,
       redirect_to: `${location.origin}/`,
       code_challenge: challenge,
       code_challenge_method: 's256',
     });
-    location.assign(`${AUTH_URL}/auth/v1/authorize?${query}`);
+    location.assign(`${server().auth}/auth/v1/authorize?${query}`);
   };
 
   return (
@@ -138,7 +140,21 @@ export function SignIn(props: { status: Status; problem: string | null }) {
         ) : null}
         {form === 'recover' ? null : (
           <>
-            <button type="button" class="button google" disabled={busy} onClick={google}>
+            <button
+              type="button"
+              class="button google"
+              disabled={busy}
+              onClick={() => void away('apple')}
+            >
+              <AppleMark />
+              Continue with Apple
+            </button>
+            <button
+              type="button"
+              class="button google"
+              disabled={busy}
+              onClick={() => void away('google')}
+            >
               <GoogleMark />
               Continue with Google
             </button>
@@ -193,6 +209,11 @@ export function SignIn(props: { status: Status; problem: string | null }) {
               Back to signing in
             </button>
           )}
+          {form === 'signIn' && status.phase !== 'sessionEnded' ? (
+            <button type="button" class="button" onClick={() => setServing(true)}>
+              {ownServer() ? `Syncing with ${new URL(server().sync).host}` : 'Use your own server'}
+            </button>
+          ) : null}
           {status.phase === 'sessionEnded' ? (
             <button type="button" class="button" onClick={() => setForgetting(true)}>
               Remove my tasks from this browser
@@ -200,6 +221,7 @@ export function SignIn(props: { status: Status; problem: string | null }) {
           ) : null}
         </div>
       </form>
+      {serving ? <ServerPane onClose={() => setServing(false)} /> : null}
       {forgetting ? (
         <Ask
           title="Remove your tasks from this browser?"
@@ -255,6 +277,15 @@ export function NewPassword() {
         </button>
       </form>
     </main>
+  );
+}
+
+/** Apple's mark, as its sign-in branding asks for it. */
+function AppleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M17.05 12.54c-.03-2.85 2.33-4.22 2.43-4.28-1.32-1.94-3.39-2.2-4.12-2.23-1.75-.18-3.42 1.03-4.31 1.03-.89 0-2.26-1.01-3.71-.98-1.91.03-3.67 1.11-4.65 2.82-1.98 3.44-.51 8.54 1.42 11.33.95 1.37 2.07 2.9 3.55 2.85 1.43-.06 1.97-.92 3.69-.92 1.72 0 2.21.92 3.72.89 1.53-.03 2.5-1.39 3.44-2.77 1.08-1.59 1.53-3.13 1.55-3.21-.03-.01-2.98-1.14-3.01-4.53zM14.22 4.16c.78-.95 1.31-2.27 1.17-3.58-1.13.05-2.49.75-3.3 1.7-.73.84-1.36 2.18-1.19 3.47 1.26.1 2.54-.64 3.32-1.59z" />
+    </svg>
   );
 }
 

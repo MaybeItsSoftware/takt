@@ -36,6 +36,13 @@ export function Overlays() {
   useEffect(() => {
     const watcher = () => draw((count) => count + 1);
     watchers.add(watcher);
+    // From the Add shortcut on an installed Takt's icon.
+    const url = new URL(location.href);
+    if (url.searchParams.has('add')) {
+      url.searchParams.delete('add');
+      history.replaceState(history.state, '', url);
+      show({ kind: 'add', today: true });
+    }
     return () => void watchers.delete(watcher);
   }, []);
   const close = () => show(null);
