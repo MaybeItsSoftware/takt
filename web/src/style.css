@@ -661,6 +661,10 @@ svg {
 .tag {
   color: var(--primary);
 }
+.selected .tag,
+.selected .icon-button.start {
+  color: inherit;
+}
 .fold {
   flex: none;
   display: grid;

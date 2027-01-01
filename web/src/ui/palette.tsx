@@ -139,8 +139,12 @@ export function Find(props: {
       ),
       pick: () => go({ at: 'scope', view: 'outline', scope: scopeOf(one) }),
     }));
-  if (props.page && !query.trim()) choices.push(...places(), ...commands());
-  else if (props.page) choices.push(...places(), ...commands());
+  // A list called what was typed is meant more often than a command with its
+  // letters somewhere in it.
+  const start = query.trim().toLowerCase();
+  const named =
+    start !== '' && (answer?.places ?? []).some((one) => one.name.toLowerCase().startsWith(start));
+  if (props.page || named) choices.push(...places(), ...commands());
   else choices.push(...commands(), ...places());
   if (!props.page) {
     choices.push(

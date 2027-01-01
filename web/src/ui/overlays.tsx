@@ -96,7 +96,7 @@ export function Panel(props: {
         role="dialog"
         aria-modal="true"
         aria-label={props.label}
-        class={`panel ${props.class}`}
+        class={`over-page ${props.class}`}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();

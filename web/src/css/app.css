@@ -211,7 +211,7 @@ kbd {
   padding: 10vh 16px 16px;
   background: var(--shade);
 }
-.panel {
+.over-page {
   display: flex;
   flex-direction: column;
   width: min(560px, 100%);
@@ -221,14 +221,14 @@ kbd {
   border-radius: var(--radius);
   background: var(--paper);
 }
-.panel h2 {
+.over-page h2 {
   color: var(--ink);
   font-size: 15px;
 }
-.panel.history h2 {
+.over-page.history h2 {
   padding: 14px 16px 6px;
 }
-.panel.history .choices {
+.over-page.history .choices {
   overflow: auto;
 }
 .choice > span:first-of-type {
@@ -412,13 +412,13 @@ kbd {
     align-items: flex-end;
     padding: 0;
   }
-  .panel {
+  .over-page {
     width: 100%;
     max-height: 92dvh;
     border-width: 1px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .panel.palette {
+  .over-page.palette {
     height: 92dvh;
   }
   .find-list .choice,

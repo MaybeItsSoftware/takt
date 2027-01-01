@@ -707,14 +707,14 @@ impl Open {
                 external_links: parts.links,
                 at_top: add.at_top,
                 adjacent_task_id: add.after_id,
+                // With the task, so that one undo takes back both.
+                kanban_column: add
+                    .today
+                    .then(|| takt_core::board_columns::TODAY_COLUMN_ID.into()),
                 ..Default::default()
             },
             now,
         )?;
-        if add.today {
-            self.core
-                .set_planned_for_today(true, vec![id.clone()], now)?;
-        }
         if let (Some(key), Some(column)) = (add.board_key, add.column_id) {
             self.core.move_to_board_column(
                 key,

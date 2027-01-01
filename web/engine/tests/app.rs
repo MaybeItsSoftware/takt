@@ -232,8 +232,11 @@ fn every_theme_keeps_its_words_legible() {
             for under in ["paper", "raised", "panel", "hover", "selected"] {
                 for word in ["ink", "muted", "primary", "danger"] {
                     let ratio = contrast(&colours[word], &colours[under]);
+                    // On a selected row the accent's words are in ink; what is
+                    // left of it there is marks, which need 3:1 at least.
+                    let needed = if word == "primary" && under == "selected" { 2.95 } else { 4.45 };
                     assert!(
-                        ratio >= 4.45,
+                        ratio >= needed,
                         "{} {appearance}: {word} on {under} is {ratio:.2}",
                         theme["name"]
                     );
