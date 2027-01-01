@@ -1,1 +1,64 @@
-/* Finding, settings and the rest of the frame. Colours and sizes come from ../style.css. */
+/* Settings, search, keys and the command palette. */
+
+.settings {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+.settings-list {
+  padding: 8px 0;
+  overflow: auto;
+}
+.settings > .settings-list {
+  border-right: 1px solid var(--border);
+}
+.settings-page {
+  overflow: auto;
+  padding: 20px 24px 48px;
+}
+.settings-page > * {
+  max-width: 620px;
+}
+.settings-page > h2 {
+  margin-bottom: 16px;
+  color: var(--ink);
+  font-size: 17px;
+}
+.settings-group {
+  margin-bottom: 28px;
+}
+.settings-group > h3 {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+}
+.setting-control {
+  flex: 0 1 260px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 760px) {
+  .settings {
+    display: block;
+    overflow: auto;
+  }
+  .settings-back {
+    margin: 12px 12px 0;
+  }
+  .settings-page {
+    overflow: visible;
+    padding: 16px 16px 48px;
+  }
+  .setting {
+    min-height: 52px;
+  }
+}

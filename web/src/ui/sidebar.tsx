@@ -178,7 +178,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
           <p class="quiet side-none">No lists yet</p>
         ) : null}
       </div>
-      <Account status={props.status} onGo={props.onGo} />
+      <Account status={props.status} place={place} onVisit={visit} />
       {adding ? (
         <Menu
           anchor={adding}
@@ -306,7 +306,7 @@ export function syncText(status: Status): string | null {
   }
 }
 
-function Account(props: { status: Status; onGo: () => void }) {
+function Account(props: { status: Status; place: Place; onVisit: (to: Place) => void }) {
   const { status } = props;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -326,6 +326,13 @@ function Account(props: { status: Status; onGo: () => void }) {
           {text}
         </p>
       ) : null}
+      <Item
+        depth={0}
+        current={props.place.at === 'settings'}
+        mark={<Settings size={16} />}
+        name="Settings"
+        onOpen={() => props.onVisit({ at: 'settings' })}
+      />
       <button
         type="button"
         class="side-item"
@@ -344,14 +351,6 @@ function Account(props: { status: Status; onGo: () => void }) {
           label="Account"
           onClose={() => setAnchor(null)}
           items={[
-            {
-              label: 'Settings',
-              icon: Settings,
-              onPick: () => {
-                go({ at: 'settings' });
-                props.onGo();
-              },
-            },
             { label: 'Sync now', icon: RefreshCw, onPick: () => void call('sync') },
             { label: 'Sign out', icon: LogOut, onPick: () => void signOut(false) },
           ]}
