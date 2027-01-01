@@ -17,7 +17,7 @@ Takt ships an MCP stdio server so an AI assistant can work directly with your Ch
 
 ## What It Can Do
 
-The server exposes 63 MCP tools, in three groups.
+The server exposes 66 MCP tools, in three groups.
 
 **Checkvist tools** — these reach the Checkvist API directly, so they work
 whether or not the app is running:
