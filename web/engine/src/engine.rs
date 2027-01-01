@@ -97,12 +97,12 @@ pub(crate) fn now_ms() -> i64 {
         .map_or(0, |since| since.as_millis() as i64)
 }
 
-fn args<T: DeserializeOwned>(value: Value) -> Result<T, Fail> {
+pub(crate) fn args<T: DeserializeOwned>(value: Value) -> Result<T, Fail> {
     serde_json::from_value(value).map_err(|error| Fail::new("badCall", error.to_string()))
 }
 
 /// Tells "leave it alone" (absent) from "clear it" (`null`).
-fn given<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+pub(crate) fn given<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
@@ -117,8 +117,8 @@ struct OpenArgs {
 }
 
 #[derive(Deserialize)]
-struct Id {
-    id: String,
+pub(crate) struct Id {
+    pub id: String,
 }
 
 #[derive(Deserialize)]
@@ -225,7 +225,7 @@ struct ToColumn {
 /// The timer as the page drew it, so a press can't land on a later block.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Timer {
+pub(crate) struct Timer {
     session_id: String,
     block_id: Option<String>,
 }
@@ -293,6 +293,19 @@ impl Engine {
             return self.sync(step, value);
         }
         let open = self.opened()?;
+        open.workspace()?;
+        // Each area has its own file, its reads (`view.…`) beside its writes.
+        for area in [
+            crate::focus::call,
+            crate::lists::call,
+            crate::details::call,
+            crate::app::call,
+            crate::outside::call,
+        ] {
+            if let Some(answer) = area(open, method, value.clone()) {
+                return answer;
+            }
+        }
         if let Some(view) = method.strip_prefix("view.") {
             return crate::views::view(open, view, value);
         }
@@ -468,7 +481,7 @@ impl Engine {
     }
 }
 
-fn unknown(method: &str) -> Fail {
+pub(crate) fn unknown(method: &str) -> Fail {
     Fail::new("badCall", format!("no such call: {method}"))
 }
 
@@ -806,7 +819,7 @@ impl Open {
     }
 
     /// What was last said about where you are, while it still holds.
-    fn held(&self) -> Result<FocusContext, Fail> {
+    pub(crate) fn held(&self) -> Result<FocusContext, Fail> {
         Ok(self
             .core
             .focus_context(self.workspace()?)?
@@ -819,7 +832,7 @@ impl Open {
             .unwrap_or_default())
     }
 
-    fn timer(&self, drawn: &Timer) -> Result<SessionRow, Fail> {
+    pub(crate) fn timer(&self, drawn: &Timer) -> Result<SessionRow, Fail> {
         self.core
             .active_focus_session()?
             .filter(|session| {
@@ -831,7 +844,7 @@ impl Open {
     }
 
     /// Whether what was logged was a daily's day.
-    fn finish_block(&self, session: &SessionRow, complete: bool) -> Result<bool, Fail> {
+    pub(crate) fn finish_block(&self, session: &SessionRow, complete: bool) -> Result<bool, Fail> {
         let now = now_ms();
         let daily = match &session.active_task_id {
             Some(id) => self
@@ -897,7 +910,7 @@ impl Open {
         Ok(json!({ "sessionId": session, "queued": false }))
     }
 
-    fn move_before(&self, id: &str, before: Option<String>) -> Answer {
+    pub(crate) fn move_before(&self, id: &str, before: Option<String>) -> Answer {
         let now = now_ms();
         match before {
             Some(before) => {

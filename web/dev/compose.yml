@@ -32,7 +32,7 @@ services:
       GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:takt@db:5432/auth?sslmode=disable&search_path=auth
       GOTRUE_SITE_URL: https://takt.example
       # What the hosted server needs added, for its own address.
-      GOTRUE_URI_ALLOW_LIST: takt://auth-callback,http://localhost:5173/
+      GOTRUE_URI_ALLOW_LIST: takt://auth-callback,http://localhost:5173/,http://localhost:5174/,http://localhost:5175/,http://localhost:5176/,http://localhost:5177/,http://localhost:5178/
       GOTRUE_JWT_SECRET: a-secret-for-this-machine-and-nothing-else
       GOTRUE_JWT_ISSUER: http://localhost:59999/auth/v1
       GOTRUE_JWT_AUD: authenticated

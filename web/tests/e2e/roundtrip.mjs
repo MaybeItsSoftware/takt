@@ -3,7 +3,7 @@
 // SHOTS=<folder> also saves screenshots at desktop and phone widths.
 import { chromium } from 'playwright';
 
-const APP = 'http://localhost:5173';
+const APP = `http://localhost:${process.env.TAKT_WEB_PORT ?? 5173}`;
 const MAIL = 'http://localhost:58025';
 const shots = process.env.SHOTS;
 const email = `e2e-${Date.now()}@example.com`;

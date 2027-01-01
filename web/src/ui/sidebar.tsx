@@ -2,6 +2,7 @@
 
 import {
   Archive,
+  ChartNoAxesColumn,
   ChevronDown,
   ChevronRight,
   CircleUser,
@@ -14,7 +15,9 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Sun,
+  Timer,
   Users,
 } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
@@ -44,7 +47,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
     props.onGo();
   };
   // A list opens as it was last looked at here: the board stays a board.
-  const board = place.at === 'scope' && place.board;
+  const view = place.at === 'scope' ? place.view : 'outline';
   const lists = data?.lists ?? [];
   const inbox = lists.find((list) => list.inbox);
 
@@ -57,7 +60,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
         name={list.name}
         count={list.open}
         after={list.shared ? <Users size={14} aria-label="Shared" /> : null}
-        onOpen={() => visit({ at: 'scope', board, scope: { kind: 'list', listId: list.id } })}
+        onOpen={() => visit({ at: 'scope', view, scope: { kind: 'list', listId: list.id } })}
         menu={list.inbox ? null : <ListMenu list={list} onRename={() => setNaming({ kind: 'rename', list })} place={place} />}
       />
       {(data?.nested ?? [])
@@ -73,7 +76,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
             onOpen={() =>
               visit({
                 at: 'scope',
-                board,
+                view,
                 scope: { kind: 'list', listId: list.id, entered: item.id },
               })
             }
@@ -127,13 +130,27 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
           name="Today"
           onOpen={() => visit({ at: 'today' })}
         />
+        <Item
+          depth={0}
+          current={place.at === 'focus'}
+          mark={<Timer size={16} />}
+          name="Focus"
+          onOpen={() => visit({ at: 'focus' })}
+        />
+        <Item
+          depth={0}
+          current={place.at === 'review'}
+          mark={<ChartNoAxesColumn size={16} />}
+          name="Review"
+          onOpen={() => visit({ at: 'review' })}
+        />
         {inbox ? listItem(inbox, 0) : null}
         <Item
           depth={0}
           current={scope?.kind === 'everything'}
           mark={<Layers size={16} />}
           name="Everything"
-          onOpen={() => visit({ at: 'scope', board, scope: { kind: 'everything' } })}
+          onOpen={() => visit({ at: 'scope', view, scope: { kind: 'everything' } })}
         />
         {(data?.filters ?? []).map((filter) => (
           <Item
@@ -143,7 +160,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
             mark={<Filter size={16} />}
             name={filter.name}
             onOpen={() =>
-              visit({ at: 'scope', board: false, scope: { kind: 'filter', id: filter.id } })
+              visit({ at: 'scope', view: 'outline', scope: { kind: 'filter', id: filter.id } })
             }
           />
         ))}
@@ -161,7 +178,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
           <p class="quiet side-none">No lists yet</p>
         ) : null}
       </div>
-      <Account status={props.status} />
+      <Account status={props.status} onGo={props.onGo} />
       {adding ? (
         <Menu
           anchor={adding}
@@ -193,7 +210,7 @@ export function Sidebar(props: { place: Place; status: Status; onGo: () => void 
               await edit('folder.add', { name, folderId: null });
             } else {
               const id = await edit<string>('list.add', { name, folderId: naming.folderId });
-              if (id) visit({ at: 'scope', board: false, scope: { kind: 'list', listId: id } });
+              if (id) visit({ at: 'scope', view: 'outline', scope: { kind: 'list', listId: id } });
             }
           }}
         />
@@ -289,7 +306,7 @@ export function syncText(status: Status): string | null {
   }
 }
 
-function Account(props: { status: Status }) {
+function Account(props: { status: Status; onGo: () => void }) {
   const { status } = props;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
@@ -327,6 +344,14 @@ function Account(props: { status: Status }) {
           label="Account"
           onClose={() => setAnchor(null)}
           items={[
+            {
+              label: 'Settings',
+              icon: Settings,
+              onPick: () => {
+                go({ at: 'settings' });
+                props.onGo();
+              },
+            },
             { label: 'Sync now', icon: RefreshCw, onPick: () => void call('sync') },
             { label: 'Sign out', icon: LogOut, onPick: () => void signOut(false) },
           ]}

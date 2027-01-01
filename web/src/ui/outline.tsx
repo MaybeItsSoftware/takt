@@ -130,7 +130,7 @@ export function OutlineView(props: {
                       event.stopPropagation();
                       go({
                         at: 'scope',
-                        board: false,
+                        view: 'outline',
                         scope: { kind: 'list', listId: row.listId, entered: row.id },
                       });
                     }}

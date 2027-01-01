@@ -13,7 +13,12 @@
 //! The browser can't call UniFFI's exports: its bindings are for Swift and
 //! Kotlin. [`Engine::call`] is the whole boundary instead.
 
+mod app;
+mod details;
 mod engine;
+mod focus;
+mod lists;
+mod outside;
 mod views;
 
 pub use engine::{Engine, Fail};

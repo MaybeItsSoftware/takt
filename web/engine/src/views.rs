@@ -2,9 +2,8 @@
 //! Mac app joins them (`desktop/src/state/{today,board,outline}.rs`, which
 //! can't be linked here: they are part of the GPUI app).
 
-use crate::engine::{Answer, Fail, Open, elapsed_seconds, now_ms, tally};
+use crate::engine::{Answer, Fail, Id, Open, args, elapsed_seconds, now_ms, tally};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use takt_core::board_columns::BoardColumn;
@@ -16,19 +15,10 @@ use takt_core::rows::MetadataRow;
 /// How many of what to do next Today shows below the day, as the Mac does.
 const LADDER: u32 = 8;
 
-fn args<T: DeserializeOwned>(value: Value) -> Result<T, Fail> {
-    serde_json::from_value(value).map_err(|error| Fail::new("badCall", error.to_string()))
-}
-
-#[derive(Deserialize)]
-struct Id {
-    id: String,
-}
-
 /// What a list, board or outline is of.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-enum Scope {
+pub(crate) enum Scope {
     Everything,
     #[serde(rename_all = "camelCase")]
     List {
@@ -75,18 +65,18 @@ pub(crate) fn view(open: &Open, name: &str, value: Value) -> Answer {
 
 /// What a row says about a task beyond the task itself, read once for all
 /// the rows of a view.
-struct Facts {
-    meta: HashMap<String, MetadataRow>,
-    blocked: HashSet<String>,
+pub(crate) struct Facts {
+    pub meta: HashMap<String, MetadataRow>,
+    pub blocked: HashSet<String>,
     /// Tasks with a live daily, and whether today is ticked (absent when it
     /// isn't due today).
-    dailies: HashMap<String, Option<bool>>,
-    lists: HashMap<String, ListRow>,
-    workspace: String,
+    pub dailies: HashMap<String, Option<bool>>,
+    pub lists: HashMap<String, ListRow>,
+    pub workspace: String,
 }
 
 impl Facts {
-    fn read(open: &Open, ids: Vec<String>) -> Result<Facts, Fail> {
+    pub(crate) fn read(open: &Open, ids: Vec<String>) -> Result<Facts, Fail> {
         let core = &open.core;
         let workspace = open.workspace()?;
         let mut dailies: HashMap<String, Option<bool>> = core
@@ -117,7 +107,7 @@ impl Facts {
         })
     }
 
-    fn row(&self, task: &TaskRow) -> Map<String, Value> {
+    pub(crate) fn row(&self, task: &TaskRow) -> Map<String, Value> {
         let meta = self.meta.get(&task.id);
         let due_day = meta
             .and_then(|meta| meta.planning_json.as_deref())
@@ -159,7 +149,7 @@ impl Facts {
     }
 }
 
-fn live(list: &ListRow) -> bool {
+pub(crate) fn live(list: &ListRow) -> bool {
     !list.is_archived && list.completed_at_ms.is_none()
 }
 
@@ -210,7 +200,7 @@ fn sidebar(open: &Open) -> Answer {
 
 /// "needs" a task that a condition rules out where you are: what it needs
 /// and what it must be away from, for the browser to word.
-fn needs(groups: &[Vec<String>], names: &HashMap<String, String>) -> Value {
+pub(crate) fn needs(groups: &[Vec<String>], names: &HashMap<String, String>) -> Value {
     Value::Array(
         groups
             .iter()
@@ -501,18 +491,18 @@ fn today(open: &Open) -> Answer {
 
 /// A scope's tasks before they are laid out: each with its depth, and where
 /// it is filed on the board.
-struct Rows {
-    title: String,
-    key: String,
-    list_ids: Vec<String>,
+pub(crate) struct Rows {
+    pub title: String,
+    pub key: String,
+    pub list_ids: Vec<String>,
     /// What new top-level tasks go under.
-    root: Option<String>,
-    tasks: Vec<(TaskRow, i64)>,
+    pub root: Option<String>,
+    pub tasks: Vec<(TaskRow, i64)>,
     /// The ids drawn as cards.
-    cards: Vec<String>,
+    pub cards: Vec<String>,
 }
 
-fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
+pub(crate) fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
     let core = &open.core;
     let workspace = open.workspace()?;
     let every_list = || -> Result<Vec<String>, Fail> {
@@ -614,7 +604,7 @@ fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
 }
 
 /// How many of each task's direct subtasks are done, and how many it has.
-fn subtasks(tasks: &[(TaskRow, i64)]) -> HashMap<&str, (usize, usize)> {
+pub(crate) fn subtasks(tasks: &[(TaskRow, i64)]) -> HashMap<&str, (usize, usize)> {
     let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for (task, _) in tasks {
         if let Some(parent) = task.parent_task_id.as_deref() {

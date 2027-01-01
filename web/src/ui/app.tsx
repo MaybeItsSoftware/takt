@@ -9,11 +9,15 @@ import type { Row, Scope, Sidebar as Lists } from '../types';
 import { toggle, undo, useNotice, say } from './actions';
 import { BoardView } from './board';
 import { Details } from './details';
+import { FocusView } from './focus';
+import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
 import { IconButton, Segments, usePhone } from './parts';
 import { usePreference } from './preferences';
+import { ReviewView } from './review';
 import { closeTask, go, openTask, useRoute, type Place } from './router';
 import { TaskRow } from './row';
+import { SettingsView } from './settings';
 import { Sidebar } from './sidebar';
 import { finishSignIn, NewPassword, SignIn } from './signin';
 import { TodayView } from './today';
@@ -116,6 +120,9 @@ function useTitle(place: Place): string {
   const { data } = useView<Lists>('view.sidebar');
   if (place.at === 'today') return 'Today';
   if (place.at === 'search') return 'Search';
+  if (place.at === 'focus') return 'Focus';
+  if (place.at === 'review') return 'Review';
+  if (place.at === 'settings') return 'Settings';
   const { scope } = place;
   if (scope.kind === 'everything') return 'Everything';
   const named =
@@ -164,12 +171,13 @@ function Workspace() {
           {place.at === 'scope' && place.scope.kind !== 'filter' ? (
             <Segments
               label="View"
-              value={place.board ? 'board' : 'outline'}
+              value={place.view}
               options={[
                 { value: 'outline', label: 'Outline' },
                 { value: 'board', label: 'Board' },
+                { value: 'matrix', label: 'Matrix' },
               ]}
-              onChange={(view) => go({ ...place, board: view === 'board' })}
+              onChange={(view) => go({ ...place, view })}
             />
           ) : null}
           <IconButton
@@ -189,11 +197,16 @@ function Workspace() {
         </header>
         <div class="content" key={JSON.stringify(place)}>
           {place.at === 'today' ? <TodayView selected={task} /> : null}
+          {place.at === 'focus' ? <FocusView selected={task} /> : null}
+          {place.at === 'review' ? <ReviewView selected={task} /> : null}
+          {place.at === 'settings' ? <SettingsView page={place.page} /> : null}
           {place.at === 'search' ? <SearchView selected={task} /> : null}
           {scope && place.at === 'scope' ? (
             <>
-              {place.board ? (
+              {place.view === 'board' ? (
                 <BoardView scope={scope} selected={task} showFinished={showFinished} />
+              ) : place.view === 'matrix' ? (
+                <MatrixView scope={scope} selected={task} showFinished={showFinished} />
               ) : (
                 <OutlineView scope={scope} selected={task} showFinished={showFinished} />
               )}

@@ -6,7 +6,12 @@ import type { Scope } from '../types';
 export type Place =
   | { at: 'today' }
   | { at: 'search' }
-  | { at: 'scope'; scope: Scope; board: boolean };
+  | { at: 'focus' }
+  | { at: 'review' }
+  | { at: 'settings'; page?: string }
+  | { at: 'scope'; scope: Scope; view: ScopeView };
+
+export type ScopeView = 'outline' | 'board' | 'matrix';
 
 export interface Route {
   place: Place;
@@ -17,36 +22,40 @@ export interface Route {
 export function parse(url: URL): Route {
   const task = url.searchParams.get('task');
   const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-  const board = parts[parts.length - 1] === 'board';
-  if (board) parts.pop();
+  const last = parts[parts.length - 1];
+  const view: ScopeView = last === 'board' || last === 'matrix' ? last : 'outline';
+  if (view !== 'outline') parts.pop();
   const [first, id, inside, entered] = parts;
-  if (first === 'search') return { place: { at: 'search' }, task };
+  if (first === 'search' || first === 'focus' || first === 'review') {
+    return { place: { at: first }, task };
+  }
+  if (first === 'settings') return { place: { at: 'settings', page: id }, task };
   if (first === 'everything') {
-    return { place: { at: 'scope', scope: { kind: 'everything' }, board }, task };
+    return { place: { at: 'scope', scope: { kind: 'everything' }, view }, task };
   }
   if (first === 'filter' && id) {
-    return { place: { at: 'scope', scope: { kind: 'filter', id }, board }, task };
+    return { place: { at: 'scope', scope: { kind: 'filter', id }, view }, task };
   }
   if (first === 'list' && id) {
     const scope: Scope =
       inside === 'in' && entered
         ? { kind: 'list', listId: id, entered }
         : { kind: 'list', listId: id };
-    return { place: { at: 'scope', scope, board }, task };
+    return { place: { at: 'scope', scope, view }, task };
   }
   return { place: { at: 'today' }, task };
 }
 
 export function pathOf(place: Place): string {
   if (place.at !== 'scope') return `/${place.at}`;
-  const { scope, board } = place;
+  const { scope, view } = place;
   const base =
     scope.kind === 'everything'
       ? '/everything'
       : scope.kind === 'filter'
         ? `/filter/${scope.id}`
         : `/list/${scope.listId}${scope.entered ? `/in/${scope.entered}` : ''}`;
-  return board ? `${base}/board` : base;
+  return view === 'outline' ? base : `${base}/${view}`;
 }
 
 const MOVED = 'takt:moved';
