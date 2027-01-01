@@ -32,6 +32,10 @@ DEBUG launch arguments: `-uiTesting` (a fresh workspace in a temp directory),
 `-demo` (a small sample workspace), `-seed5000`, and `-open <takt://…>` to
 start on a screen, e.g. `-open takt://lists/Work`.
 
+CI (the `ios` job in `ci.yml`) builds with Xcode 27 and the iOS 27 SDK,
+launches the app in a simulator and keeps a screenshot. For an internal
+TestFlight build, run the `TestFlight · iOS` workflow.
+
 ## Layout
 
 | Path | What |
