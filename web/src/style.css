@@ -1262,3 +1262,29 @@ dialog::backdrop {
     transition: none !important;
   }
 }
+
+/* Dragging (ui/drag.tsx) */
+
+[data-drag-item] {
+  -webkit-touch-callout: none;
+}
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  max-width: 260px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--paper);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
