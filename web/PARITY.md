@@ -18,31 +18,31 @@ differ, the source won.
 | Dailies with progress; tick, skip today | all | Done | |
 | Up next, and what is ruled out by where you are | all | Done | |
 | Add a task to today | all | Done | |
-| Arrange the day by dragging, and move up / down | all | Missing | |
-| Put a task off: tomorrow, next week | phones | Missing | |
+| Arrange the day by dragging, and move up / down | all | Done | |
+| Put a task off: tomorrow, next week | phones | Done | |
 | Time logged and tasks done today and this week | all | Missing | |
 | Say where you are and how long you have | all | Missing | |
 | Arrange dailies | Mac | Missing | |
 | The day's calendar events | all | Missing | |
-| Time worked without the timer | all | Missing | |
-| Daily measured in pages, words and so on: record a number | Mac | Missing | |
+| Time worked without the timer | all | Done | |
+| Daily measured in pages, words and so on: record a number | Mac | Done | |
 
 ## Focus
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
 | Start, pause, resume, complete, end a session; queue | all | Done | |
-| Choose the block's length; an open-ended timer | all | Missing | |
-| Break after a block, break length, back to work | all | Missing | |
-| Rate a finished block, ×0, points and today's total | all | Missing | |
-| "Focus points" off | all | Missing | |
-| Log and keep the task open | all | Missing | |
-| Alert when a block or a break ends | all | Missing | While Takt is open in a tab |
+| Choose the block's length; an open-ended timer | all | Done | |
+| Break after a block, break length, back to work | all | Done | |
+| Rate a finished block, ×0, points and today's total | all | Done | |
+| "Focus points" off | all | Done | Off to start with, as on the Mac |
+| Log and keep the task open | all | Done | |
+| Alert when a block or a break ends | all | Done | While Takt is open in a tab |
 | Alert after Takt is closed | all | Not in a browser | A closed page can't wait for a time; push from the server would be a new service |
-| A block left running or paused from another day | phones | Missing | |
-| Focus page: ladder with reasons, mode, free time | all | Missing | |
-| See the queue, start the next one | all | Missing | |
-| Stage anyway, defer until, pin, reset the order | phones | Missing | |
+| A block left running or paused from another day | phones | Done | One left paused is settled; one left running may still be running on another device, so it asks how it went instead |
+| Focus page: ladder with reasons, mode, free time | all | Done | |
+| See the queue, start the next one | all | Done | |
+| Stage anyway, defer until, pin, reset the order | phones | Done | |
 | Floating panel over other windows, menu bar clock | Mac | Not in a browser | The clock is in the tab's title instead |
 | Lock screen and notification controls, Live Activity | phones | Not in a browser | |
 | Blocking other apps (focus lock) | planned | Not in a browser | A page can't see or stop other apps. No app ships it yet (`docs/focus-lock-plan.md`) |
@@ -51,9 +51,9 @@ differ, the source won.
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
-| Timeline of a day's blocks, day by day | all | Missing | |
-| Time by task, points | all | Missing | |
-| Progress over 7, 30 … days: focused, finished, added, net | all | Missing | |
+| Timeline of a day's blocks, day by day | all | Done | |
+| Time by task, points | all | Done | |
+| Progress over 7, 30 … days: focused, finished, added, net | all | Done | |
 | What was finished, by day; reopen, reveal | all | Missing | |
 | One task's progress | Mac, iPhone | Missing | |
 
