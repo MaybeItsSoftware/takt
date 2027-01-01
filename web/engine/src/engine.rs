@@ -146,6 +146,8 @@ struct FinishPush {
 struct AddTask {
     text: String,
     list_id: Option<String>,
+    /// Where this browser puts tasks typed in no list, while it is there.
+    usual_list_id: Option<String>,
     parent_id: Option<String>,
     after_id: Option<String>,
     #[serde(default)]
@@ -660,7 +662,11 @@ impl Open {
         if parts.title.trim().is_empty() {
             return Err(Fail::new("refused", "A task needs a title."));
         }
-        let list_id = match add.list_id {
+        let usual = match add.usual_list_id {
+            Some(id) => self.core.list(id)?.filter(crate::views::live),
+            None => None,
+        };
+        let list_id = match add.list_id.or(usual.map(|list| list.id)) {
             Some(id) => id,
             None => {
                 self.core

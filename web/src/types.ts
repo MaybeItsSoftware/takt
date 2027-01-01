@@ -36,6 +36,8 @@ export interface OutlineRow extends Row {
   children: number;
   childrenDone: number;
   startsLater: boolean;
+  /** Starts its siblings' blocked ones, or the ones still to start. */
+  heading: 'blocked' | 'later' | null;
 }
 
 export interface Outline {
@@ -47,6 +49,8 @@ export interface Outline {
 export interface Card extends Row {
   children: number;
   childrenDone: number;
+  /** Everything under it, its own subtasks at depth 0. */
+  beneath: (Row & { depth: number })[];
 }
 
 export interface Column {
@@ -124,12 +128,28 @@ export interface ListItem {
   inbox: boolean;
   open: number;
   shared: boolean;
+  /** Shared by this account, rather than with it. */
+  owned: boolean;
+}
+
+export interface NestedItem {
+  id: string;
+  name: string;
+  listId: string;
+  depth: number;
+  open: number;
+  pinned: boolean;
+  done: boolean;
 }
 
 export interface Sidebar {
   folders: { id: string; name: string; parentId: string | null }[];
   lists: ListItem[];
-  nested: { id: string; name: string; listId: string; depth: number; open: number }[];
+  nested: NestedItem[];
+  /** Prioritised lists, the most important first. */
+  priorities: string[];
+  /** How many are archived or completed. */
+  shelved: number;
   filters: { id: string; name: string; color: string | null }[];
   undo: string | null;
   redo: string | null;

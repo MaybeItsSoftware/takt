@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
+  CircleX,
   EllipsisVertical,
   FileText,
   FolderInput,
@@ -11,6 +12,7 @@ import {
   IndentIncrease,
   Play,
   Repeat,
+  RotateCcw,
   Sun,
   Trash2,
 } from 'lucide-preact';
@@ -19,7 +21,7 @@ import { useState } from 'preact/hooks';
 import { useView } from '../client';
 import { due, dayName, length, time, toDay } from '../format';
 import type { Row, Sidebar } from '../types';
-import { edit, moveToList, remove, say, toggle, useLingering } from './actions';
+import { edit, moveToList, remove, say, setStatus, toggle, useLingering } from './actions';
 import { Dot, IconButton, Menu, Options, Tick, type MenuItem, type Option } from './parts';
 import { openTask } from './router';
 
@@ -170,6 +172,9 @@ export function TaskMenu(props: {
       apart: true,
       onPick: () => setMoving(anchor),
     },
+    row.status === 'cancelled'
+      ? { label: 'Reinstate', icon: RotateCcw, onPick: () => void setStatus(row, 'open') }
+      : { label: 'Cancel', icon: CircleX, onPick: () => void setStatus(row, 'cancelled') },
     { label: 'Delete', icon: Trash2, danger: true, onPick: () => void remove(row) },
   ];
   return (
@@ -221,6 +226,10 @@ export function TaskRow(props: {
   /** Draws a start button, for a focus timer on the task. */
   onStart?: () => void;
   depth?: number;
+  /** More for its menu. */
+  more?: MenuItem[];
+  /** In place of the title, while it is being renamed. */
+  title?: ComponentChildren;
 }) {
   const { row } = props;
   const lingering = useLingering();
@@ -239,20 +248,22 @@ export function TaskRow(props: {
         label={done ? `Reopen ${row.title}` : `Complete ${row.title}`}
         onToggle={() => void toggle(row)}
       />
-      <button
-        type="button"
-        class="row-open"
-        aria-current={props.selected ? 'true' : undefined}
-        onClick={(event) => {
-          event.stopPropagation();
-          openTask(row.id);
-        }}
-      >
-        <span class="row-title">{row.title}</span>
-        <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
-      </button>
+      {props.title ?? (
+        <button
+          type="button"
+          class="row-open"
+          aria-current={props.selected ? 'true' : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            openTask(row.id);
+          }}
+        >
+          <span class="row-title">{row.title}</span>
+          <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
+        </button>
+      )}
       {props.after}
-      <TaskMenu row={row} planned={props.planned} order={props.order} />
+      <TaskMenu row={row} planned={props.planned} order={props.order} more={props.more} />
       {props.onStart && !done ? (
         <IconButton
           icon={Play}

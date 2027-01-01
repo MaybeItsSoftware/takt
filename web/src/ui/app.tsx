@@ -10,8 +10,10 @@ import { toggle, undo, useNotice, say } from './actions';
 import { BoardView } from './board';
 import { Details } from './details';
 import { FocusView } from './focus';
+import { ScopeMenu } from './listmenus';
 import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
+import { Panes } from './panes';
 import { IconButton, Segments, usePhone } from './parts';
 import { usePreference } from './preferences';
 import { ReviewView } from './review';
@@ -180,6 +182,7 @@ function Workspace() {
               onChange={(view) => go({ ...place, view })}
             />
           ) : null}
+          <ScopeMenu place={place} />
           <IconButton
             icon={Undo2}
             label={lists?.undo ? `Undo ${lists.undo}` : 'Undo'}
@@ -226,6 +229,7 @@ function Workspace() {
         <Said />
       </main>
       {task ? <Details id={task} /> : null}
+      <Panes />
     </div>
   );
 }

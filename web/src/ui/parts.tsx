@@ -178,7 +178,8 @@ export function Popover(props: {
         {props.children}
       </div>
     </div>,
-    document.body,
+    // Anything outside an open dialog is beneath it and can't be pressed.
+    props.anchor.closest('dialog') ?? document.body,
   );
 }
 

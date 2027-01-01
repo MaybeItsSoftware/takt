@@ -3,13 +3,22 @@
 
 import { Plus } from 'lucide-preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call } from '../client';
+import { call, useView } from '../client';
+import type { ListItem, Sidebar } from '../types';
 import { edit } from './actions';
+import { usePreference } from './preferences';
 
 interface Read {
   title: string;
   labels: string[];
   problem: string | null;
+}
+
+/** Where this browser puts a task typed in no list, when not the Inbox. */
+export function useUsualList(): ListItem | null {
+  const [id] = usePreference<string | null>('usualList', null);
+  const { data } = useView<Sidebar>('view.sidebar');
+  return data?.lists.find((list) => list.id === id) ?? null;
 }
 
 export function AddTask(props: {
@@ -20,8 +29,10 @@ export function AddTask(props: {
   /** Takes the keyboard for `n`. */
   main?: boolean;
   onLeave?: () => void;
+  onAdded?: (id: string) => void;
 }) {
   const [text, setText] = useState('');
+  const [usualListId] = usePreference<string | null>('usualList', null);
   const [read, setRead] = useState<Read | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -42,9 +53,9 @@ export function AddTask(props: {
     if (!typed) return props.onLeave?.();
     // Cleared first, so the next one can be typed straight away.
     setText('');
-    if ((await edit('task.add', { ...props.into, text: typed })) === undefined) {
-      setText((now) => now || typed);
-    }
+    const id = await edit<string>('task.add', { usualListId, ...props.into, text: typed });
+    if (id === undefined) setText((now) => now || typed);
+    else props.onAdded?.(id);
   };
   return (
     <form
