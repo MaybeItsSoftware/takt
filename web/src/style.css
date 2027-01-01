@@ -513,6 +513,31 @@ svg {
     background: var(--raised);
   }
 }
+/* In the main pane each task is its own box, as in the phone apps. */
+.content .rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 0;
+}
+.content section > .rows {
+  padding-top: 0;
+}
+.content .rows > * {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.content .rows .row {
+  padding-left: 8px;
+}
+.content .rows .row:not(.selected) {
+  background: var(--raised);
+}
+@media (hover: hover) {
+  .content .rows .row:hover:not(.selected) {
+    background: var(--hover);
+  }
+}
 .row-open {
   flex: 1;
   min-width: 0;
