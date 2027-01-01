@@ -16,6 +16,8 @@ takt-core = { path = "../../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+chrono-tz = "0.10"
 
 [profile.release]
 opt-level = "s"

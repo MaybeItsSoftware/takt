@@ -245,21 +245,8 @@ fn today(open: &Open) -> Answer {
     let core = &open.core;
     let workspace = open.workspace()?;
     let now = now_ms();
-    let held = core
-        .focus_context(workspace.clone())?
-        .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now))
-        .unwrap_or_default();
-    let next = core.next_up(
-        now,
-        open.zone.clone(),
-        FocusContext {
-            condition_ids: held.condition_ids.clone(),
-            ends_at_ms: held.available_until_ms,
-            mode: held.mode,
-        },
-        None,
-        Some(LADDER),
-    )?;
+    let said = open.said()?;
+    let next = core.next_up(now, open.zone.clone(), open.held()?, None, Some(LADDER))?;
     let owed = core.dailies_on(now, open.zone.clone())?;
     let names: HashMap<String, String> = core
         .conditions(workspace)?
@@ -438,31 +425,7 @@ fn today(open: &Open) -> Answer {
         .collect();
 
     let timer = match &session {
-        Some(session) => {
-            let task = match &session.active_task_id {
-                Some(id) => core.task(id.clone())?,
-                None => None,
-            };
-            let queued = core
-                .focus_queue(session.id.clone())?
-                .into_iter()
-                .filter(|entry| entry.item.state == "queued")
-                .filter(|entry| Some(&entry.item.task_id) != session.active_task_id.as_ref())
-                .count();
-            Some(json!({
-                "sessionId": session.id,
-                "blockId": session.active_block_id,
-                "taskId": session.active_task_id,
-                "title": task.map(|task| task.title),
-                "onBreak": session.phase == "onBreak",
-                "paused": session.paused_at_ms.is_some(),
-                "elapsedSeconds": elapsed_seconds(session, now),
-                "workSeconds": session.work_duration_seconds,
-                "openEnded": session.open_ended,
-                "queued": queued,
-                "asOfMs": now,
-            }))
-        }
+        Some(session) => Some(crate::focus::timer(open, session, now)?),
         None => None,
     };
 
@@ -485,7 +448,7 @@ fn today(open: &Open) -> Answer {
         "ladder": ladder,
         "ruledOut": ruled_out,
         "done": done,
-        "holding": held.condition_ids.iter().filter_map(|id| names.get(id)).collect::<Vec<_>>(),
+        "holding": said.condition_ids.iter().filter_map(|id| names.get(id)).collect::<Vec<_>>(),
     }))
 }
 

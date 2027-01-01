@@ -818,20 +818,6 @@ impl Open {
         Ok(json!({ "done": status == "completed", "daily": false }))
     }
 
-    /// What was last said about where you are, while it still holds.
-    pub(crate) fn held(&self) -> Result<FocusContext, Fail> {
-        Ok(self
-            .core
-            .focus_context(self.workspace()?)?
-            .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now_ms()))
-            .map(|held| FocusContext {
-                condition_ids: held.condition_ids,
-                ends_at_ms: held.available_until_ms,
-                mode: held.mode,
-            })
-            .unwrap_or_default())
-    }
-
     pub(crate) fn timer(&self, drawn: &Timer) -> Result<SessionRow, Fail> {
         self.core
             .active_focus_session()?
