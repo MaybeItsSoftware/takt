@@ -9,6 +9,8 @@ export interface Saved {
   /** Kept when a session ends by itself, to offer the address again. */
   email: string | null;
   account: string | null;
+  /** The focus session started in this browser, whose time it banks. */
+  timer?: string | null;
 }
 
 const NOBODY: Saved = { session: null, email: null, account: null };

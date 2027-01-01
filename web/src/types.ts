@@ -79,13 +79,37 @@ export interface TodayRow extends Row {
   reason: string;
   explanation: string | null;
   needs: Needs[] | null;
+  loggedSeconds: number;
   progress?: DailyProgress;
 }
 
+export interface Forecast {
+  estimatedSeconds: number;
+  loggedSeconds: number;
+  remainingSeconds: number;
+  unestimatedCount: number;
+  finishAtMs: number | null;
+}
+
+export interface Timer {
+  sessionId: string;
+  blockId: string | null;
+  taskId: string | null;
+  title: string | null;
+  onBreak: boolean;
+  paused: boolean;
+  elapsedSeconds: number;
+  workSeconds: number;
+  openEnded: boolean;
+  queued: number;
+  asOfMs: number;
+}
+
 export interface Today {
-  day: TodayRow[];
+  sections: { kind: string; title: string; rows: TodayRow[] }[];
+  forecast: Forecast;
+  timer: Timer | null;
   dailies: TodayRow[];
-  later: TodayRow[];
   ladder: TodayRow[];
   ruledOut: TodayRow[];
   done: TodayRow[];

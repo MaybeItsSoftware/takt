@@ -70,7 +70,9 @@ export async function undo(redo = false): Promise<void> {
 export async function toggle(task: Pick<Row, 'id' | 'title'>): Promise<void> {
   const before = lingering.has(task.id);
   if (!before) lingering.add(task.id);
-  const result = await edit<{ done: boolean; daily: boolean }>('task.toggle', { id: task.id });
+  const result = await edit<{ done: boolean; daily: boolean; timed?: boolean }>('task.toggle', {
+    id: task.id,
+  });
   if (!result?.done) {
     lingering.delete(task.id);
     changed();
@@ -85,7 +87,8 @@ export async function toggle(task: Pick<Row, 'id' | 'title'>): Promise<void> {
     undo: () => {
       lingering.delete(task.id);
       // A day's tick is taken back as one, since it isn't always the last step.
-      void (result.daily ? edit('task.toggle', { id: task.id }) : undo());
+      // A timed block is one step to undo, its logged time with it.
+      void (result.daily && !result.timed ? edit('task.toggle', { id: task.id }) : undo());
     },
   });
 }

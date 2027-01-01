@@ -566,6 +566,112 @@ svg {
 .drop-above {
   box-shadow: inset 0 2px 0 var(--primary);
 }
+.icon-button.start {
+  color: var(--primary);
+}
+.over {
+  color: var(--danger);
+}
+
+/* Today: the finish time, and the block being timed. */
+
+.finish {
+  border-bottom: 1px solid var(--border);
+}
+.finish summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--bar);
+  padding: 0 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.finish summary::-webkit-details-marker {
+  display: none;
+}
+.finish summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-bottom: 3px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+}
+.finish[open] summary::after {
+  margin-bottom: -3px;
+  transform: rotate(225deg);
+}
+.finish summary .mono:last-child {
+  margin-left: auto;
+}
+.finish-by {
+  color: var(--primary);
+  font-family: Lilex, ui-monospace, monospace;
+  font-size: 1.15em;
+}
+.finish-by.none {
+  color: var(--muted);
+}
+.finish-more {
+  display: grid;
+  gap: 6px;
+  padding: 0 16px 12px;
+  color: var(--muted);
+  font-size: var(--small);
+}
+.finish-more progress {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  background: var(--well);
+}
+.finish-more progress::-webkit-progress-bar {
+  background: var(--well);
+}
+.finish-more progress::-webkit-progress-value {
+  background: var(--primary);
+}
+.finish-more progress::-moz-progress-bar {
+  background: var(--primary);
+}
+.running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--border);
+}
+.running-title {
+  flex: 1 1 100%;
+  min-width: 0;
+  text-align: left;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.running-clock {
+  flex: 1;
+  color: var(--muted);
+}
+.clock {
+  color: var(--primary);
+  font-family: Lilex, ui-monospace, monospace;
+  font-size: 22px;
+}
+.clock.over {
+  color: var(--danger);
+}
+.running-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .progress {
   display: flex;
   align-items: center;

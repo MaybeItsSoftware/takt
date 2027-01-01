@@ -9,7 +9,9 @@ use std::sync::Arc;
 use takt_core::CoreError;
 use takt_core::capture;
 use takt_core::dailies::DailyEdit;
+use takt_core::focus::FocusContext;
 use takt_core::planning::Planning;
+use takt_core::rows::SessionRow;
 use takt_core::sync::wire::{self, SyncPull};
 use takt_core::tasks::NewTask;
 use takt_core::workspace::CoreWorkspace;
@@ -62,6 +64,25 @@ impl Open {
             .ok_or_else(|| Fail::new("notReady", "Your tasks haven’t arrived yet."))
     }
 }
+
+/// A session's clock: what is banked, plus the time since it last started
+/// while it runs. `FocusSession.elapsedSeconds(now:)`.
+pub(crate) fn elapsed_seconds(session: &SessionRow, now: i64) -> i64 {
+    let banked = session.accumulated_seconds.unwrap_or(0).max(0);
+    if session.phase != "running"
+        || session.paused_at_ms.is_some()
+        || session.active_task_id.is_none()
+    {
+        return banked;
+    }
+    banked + ((now - session.active_task_started_at_ms) / 1000).max(0)
+}
+
+/// The block lengths Android starts with.
+const WORK_SECONDS: i64 = 25 * 60;
+const BREAK_SECONDS: i64 = 5 * 60;
+/// How often the block this browser started has its time banked.
+const CHECKPOINT_MS: i64 = 25_000;
 
 #[derive(Default)]
 pub struct Engine {
@@ -199,6 +220,14 @@ struct ToColumn {
     key: String,
     column_id: String,
     before_id: Option<String>,
+}
+
+/// The timer as the page drew it, so a press can't land on a later block.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Timer {
+    session_id: String,
+    block_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -392,7 +421,27 @@ impl Engine {
                 changed |= core.reconcile_habits(now, zone.clone())?;
                 changed |= core.reconcile_waiting_follow_ups(now)?;
                 changed |= core.reconcile_automations(now, zone)?;
-                Ok(json!({ "changed": changed }))
+                // Only straight after a pull, and only for the block this
+                // browser started: a stale clock written over another
+                // device's would win the merge.
+                let mut timing = false;
+                if let Some(mine) = value.get("timer").and_then(Value::as_str)
+                    && let Some(session) = core.active_focus_session()?
+                    && session.id == mine
+                    && session.phase == "running"
+                    && session.paused_at_ms.is_none()
+                    && session.active_task_id.is_some()
+                {
+                    timing = true;
+                    let banked = session
+                        .checkpoint_at_ms
+                        .unwrap_or(session.active_task_started_at_ms);
+                    if now - banked >= CHECKPOINT_MS {
+                        core.checkpoint_focus_session(session.id, now)?;
+                        changed = true;
+                    }
+                }
+                Ok(json!({ "changed": changed, "timing": timing }))
             }
             "failure" => {
                 #[derive(Deserialize)]
@@ -493,6 +542,45 @@ impl Open {
             "task.delete" => {
                 let task: Id = args(value)?;
                 core.delete_task(task.id)?;
+                Ok(Value::Null)
+            }
+            "focus.start" => {
+                let task: Id = args(value)?;
+                self.start_focus(&task.id)
+            }
+            "focus.pause" => {
+                let timer: Timer = args(value)?;
+                let session = self.timer(&timer)?;
+                core.pause_focus_session(session.id, now)?;
+                Ok(Value::Null)
+            }
+            "focus.resume" => {
+                let timer: Timer = args(value)?;
+                let session = self.timer(&timer)?;
+                if session.phase == "onBreak" {
+                    core.end_focus_break(session.id, self.held()?, now, zone())?;
+                } else {
+                    core.resume_focus_session(session.id, now)?;
+                }
+                Ok(Value::Null)
+            }
+            // The block in hand is logged and its task completed (a daily is
+            // ticked); the queue moves on. Unscored: the web asks nothing.
+            "focus.done" => {
+                let timer: Timer = args(value)?;
+                let session = self.timer(&timer)?;
+                self.finish_block(&session, true)?;
+                Ok(Value::Null)
+            }
+            // Android's "End session": the time so far is logged, the task
+            // stays open and the queue is dropped.
+            "focus.stop" => {
+                let timer: Timer = args(value)?;
+                let session = self.timer(&timer)?;
+                if session.active_task_id.is_some() && session.phase != "onBreak" {
+                    self.finish_block(&session, false)?;
+                }
+                core.finish_focus_session(session.id, now)?;
                 Ok(Value::Null)
             }
             "undo" => Ok(json!(core.undo()?)),
@@ -677,6 +765,16 @@ impl Open {
             .core
             .task(id.to_string())?
             .ok_or_else(|| Fail::new("gone", "That task has gone."))?;
+        // Ticking the task being timed finishes its block, as on the phones,
+        // so the time is kept and the timer doesn't run on.
+        if task.status == "open"
+            && let Some(session) = self.core.active_focus_session()?
+            && session.phase == "running"
+            && session.active_task_id.as_deref() == Some(id)
+        {
+            let daily = self.finish_block(&session, true)?;
+            return Ok(json!({ "done": true, "daily": daily, "timed": true }));
+        }
         if task.status == "open" {
             let due = self
                 .core
@@ -705,6 +803,98 @@ impl Open {
         self.core
             .set_status(id.to_string(), status.into(), now, self.zone.clone())?;
         Ok(json!({ "done": status == "completed", "daily": false }))
+    }
+
+    /// What was last said about where you are, while it still holds.
+    fn held(&self) -> Result<FocusContext, Fail> {
+        Ok(self
+            .core
+            .focus_context(self.workspace()?)?
+            .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now_ms()))
+            .map(|held| FocusContext {
+                condition_ids: held.condition_ids,
+                ends_at_ms: held.available_until_ms,
+                mode: held.mode,
+            })
+            .unwrap_or_default())
+    }
+
+    fn timer(&self, drawn: &Timer) -> Result<SessionRow, Fail> {
+        self.core
+            .active_focus_session()?
+            .filter(|session| {
+                session.phase != "finished"
+                    && session.id == drawn.session_id
+                    && session.active_block_id == drawn.block_id
+            })
+            .ok_or_else(|| Fail::new("gone", "That timer has moved on."))
+    }
+
+    /// Whether what was logged was a daily's day.
+    fn finish_block(&self, session: &SessionRow, complete: bool) -> Result<bool, Fail> {
+        let now = now_ms();
+        let daily = match &session.active_task_id {
+            Some(id) => self
+                .core
+                .dailies_on(now, self.zone.clone())?
+                .iter()
+                .any(|daily| &daily.task.id == id),
+            None => false,
+        };
+        self.core.finish_focus_block(
+            session.id.clone(),
+            elapsed_seconds(session, now),
+            None,
+            complete,
+            session.active_block_id.clone(),
+            self.held()?,
+            now,
+            self.zone.clone(),
+        )?;
+        Ok(daily)
+    }
+
+    /// Play on a task, as Android's Today does it: with a session already
+    /// going, the task joins its queue.
+    fn start_focus(&self, id: &str) -> Answer {
+        let now = now_ms();
+        if let Some(session) = self
+            .core
+            .active_focus_session()?
+            .filter(|session| session.phase != "finished")
+        {
+            if session.active_task_id.as_deref() != Some(id) {
+                self.core
+                    .add_to_focus_queue(session.id.clone(), id.to_string(), None, now)?;
+            }
+            return Ok(json!({ "sessionId": session.id, "queued": true }));
+        }
+        let candidate = self
+            .core
+            .next_up_candidates(now, self.zone.clone())?
+            .into_iter()
+            .find(|candidate| candidate.id == id);
+        let planned = match candidate {
+            Some(candidate) => {
+                takt_core::focus::suggested_seconds(&candidate, &FocusContext::default(), now)
+            }
+            None => self
+                .core
+                .task(id.to_string())?
+                .and_then(|task| task.estimate_seconds)
+                .unwrap_or(WORK_SECONDS),
+        };
+        let session = self.core.start_focus_session(
+            id.to_string(),
+            Some(planned),
+            WORK_SECONDS,
+            BREAK_SECONDS,
+            None,
+            true,
+            now,
+            self.zone.clone(),
+        )?;
+        Ok(json!({ "sessionId": session, "queued": false }))
     }
 
     fn move_before(&self, id: &str, before: Option<String>) -> Answer {

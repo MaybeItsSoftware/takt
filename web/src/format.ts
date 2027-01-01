@@ -1,5 +1,14 @@
 // Dates and lengths of time, as rows say them.
 
+/** A running clock: `4:07`, `1:02:09`. */
+export function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor(whole / 60) % 60;
+  return `${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(whole % 60)}`;
+}
+
 const DAY = 86_400_000;
 const locale = 'en-GB';
 

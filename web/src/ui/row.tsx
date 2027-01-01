@@ -9,6 +9,7 @@ import {
   FolderInput,
   IndentDecrease,
   IndentIncrease,
+  Play,
   Repeat,
   Sun,
   Trash2,
@@ -26,7 +27,12 @@ import { openTask } from './router';
 export const isDone = (row: Row) => row.status !== 'open' || row.dailyDone === true;
 
 /** The small things after a title: each only when there is something to say. */
-export function Facts(props: { row: Row; list?: boolean; lead?: string | null }) {
+export function Facts(props: {
+  row: Row;
+  list?: boolean;
+  lead?: string | null;
+  logged?: number;
+}) {
   const { row } = props;
   const when = due(row);
   const starts = row.startAtMs !== null && row.startAtMs > Date.now() ? new Date(row.startAtMs) : null;
@@ -70,7 +76,17 @@ export function Facts(props: { row: Row; list?: boolean; lead?: string | null })
           {row.timesDone ?? 0}/{row.timesTarget}
         </span>
       ) : null}
-      {row.estimateSeconds ? <span class="mono">{length(row.estimateSeconds)}</span> : null}
+      {row.estimateSeconds || props.logged ? (
+        <span
+          class={
+            row.estimateSeconds && (props.logged ?? 0) > row.estimateSeconds ? 'mono over' : 'mono'
+          }
+        >
+          {props.logged ? length(props.logged) : null}
+          {props.logged && row.estimateSeconds ? '/' : null}
+          {row.estimateSeconds ? length(row.estimateSeconds) : null}
+        </span>
+      ) : null}
       {props.list && row.listName ? (
         <span class="list-name">
           <Dot color={row.listColor} />
@@ -201,6 +217,9 @@ export function TaskRow(props: {
   before?: ComponentChildren;
   /** After the facts: a daily's progress. */
   after?: ComponentChildren;
+  logged?: number;
+  /** Draws a start button, for a focus timer on the task. */
+  onStart?: () => void;
   depth?: number;
 }) {
   const { row } = props;
@@ -230,10 +249,21 @@ export function TaskRow(props: {
         }}
       >
         <span class="row-title">{row.title}</span>
-        <Facts row={row} list={props.list} lead={props.lead} />
+        <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
       </button>
       {props.after}
       <TaskMenu row={row} planned={props.planned} order={props.order} />
+      {props.onStart && !done ? (
+        <IconButton
+          icon={Play}
+          label={`Start focus on ${row.title}`}
+          class="start"
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onStart?.();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

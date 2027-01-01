@@ -65,7 +65,7 @@ export interface View<T> {
 
 /** A read of the workspace, asked again whenever it changes. The last answer
  * stays drawn meanwhile, unless it was for something else. */
-export function useView<T>(method: string, args: unknown = null): View<T> {
+export function useView<T>(method: string, args: unknown = null, tick = 0): View<T> {
   useNews();
   const key = `${method} ${JSON.stringify(args)}`;
   const [answer, setAnswer] = useState<View<T> & { key: string }>({
@@ -84,7 +84,7 @@ export function useView<T>(method: string, args: unknown = null): View<T> {
       (data) => mine === asked.current && setAnswer({ key, data, error: null }),
       (error: Refusal) => mine === asked.current && setAnswer({ key, data: null, error }),
     );
-  }, [key, ready, at]);
+  }, [key, ready, at, tick]);
   return answer.key === key ? answer : { data: null, error: null };
 }
 

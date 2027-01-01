@@ -3,7 +3,7 @@
 - `npm run engine` builds the Rust core to WASM (needs cargo).
 - `dev/up.sh` starts local accounts, mail, database and sync server (needs Docker).
 - `npm run dev` serves the app on http://localhost:5173.
-- `npm test` runs the engine tests; `npm run test:e2e` runs the two-browser round trip
+- `npm test` runs the engine tests; `npm run test:e2e` runs the two-browser round trips
   against the two above (`SHOTS=<folder>` saves screenshots).
 - `npm run build` writes `dist/`.
 

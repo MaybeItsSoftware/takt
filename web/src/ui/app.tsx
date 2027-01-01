@@ -315,7 +315,7 @@ function useKeys(task: string | null): void {
         }
       } else if (event.key === 'x' && task) {
         const row = rows.find((one) => one.dataset.task === task);
-        void toggle({ id: task, title: row?.querySelector('.row-title')?.textContent ?? '' });
+        void toggle({ id: task, title: row?.querySelector('.row-title, .running-title')?.textContent ?? '' });
       } else if (event.key === 'n') {
         event.preventDefault();
         document.querySelector<HTMLElement>('[data-add]')?.focus();

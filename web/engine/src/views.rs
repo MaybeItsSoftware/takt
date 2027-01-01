@@ -2,7 +2,7 @@
 //! Mac app joins them (`desktop/src/state/{today,board,outline}.rs`, which
 //! can't be linked here: they are part of the GPUI app).
 
-use crate::engine::{Answer, Fail, Open, now_ms, tally};
+use crate::engine::{Answer, Fail, Open, elapsed_seconds, now_ms, tally};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -236,8 +236,21 @@ fn missing_conditions(blocked: &Blocked) -> Option<&Vec<Vec<String>>> {
     })
 }
 
-/// The day, the dailies still owed, what starts later, what to do next and
-/// what a condition rules out. `today.rs`'s `compute`, section for section.
+/// The day's headings, in the order it is read: Android's `DaySectionKind`.
+const SECTIONS: [(&str, &str); 6] = [
+    ("running", "Running"),
+    ("planned", "Planned"),
+    ("overdue", "Overdue"),
+    ("dueToday", "Due today"),
+    ("startsToday", "Starts today"),
+    ("ranked", "Nothing planned: the top of the ranking"),
+];
+
+/// The day, the dailies still owed, what to do next and what a condition
+/// rules out. The day is read as the Android app reads it (`DayShaping.build`
+/// in `ui/today/DayModel.kt`): the core's plan under its reasons, or the head
+/// of the ranking when nothing is planned; a daily the day already holds is
+/// not listed again; and the core's forecast over the day's open tasks.
 fn today(open: &Open) -> Answer {
     let core = &open.core;
     let workspace = open.workspace()?;
@@ -263,6 +276,13 @@ fn today(open: &Open) -> Answer {
         .into_iter()
         .map(|condition| (condition.id, condition.name))
         .collect();
+    let session = core
+        .active_focus_session()?
+        .filter(|session| session.phase != "finished");
+    let running: Option<&str> = session
+        .as_ref()
+        .filter(|session| session.phase == "running")
+        .and_then(|session| session.active_task_id.as_deref());
 
     let mut ids: Vec<String> = next.day_plan.iter().map(|entry| entry.id.clone()).collect();
     ids.extend(next.ranked.iter().map(|one| one.candidate.id.clone()));
@@ -285,8 +305,21 @@ fn today(open: &Open) -> Answer {
         .into_iter()
         .map(|progress| (progress.daily_id.clone(), progress))
         .collect();
+    let logged: HashMap<String, i64> = core
+        .logged_work()?
+        .into_iter()
+        .map(|work| (work.task_id, work.seconds))
+        .collect();
 
-    let is_daily: HashSet<&str> = owed.iter().map(|daily| daily.task.id.as_str()).collect();
+    let ticked = |one: &takt_core::rows::DayDaily| {
+        one.contribution
+            .as_ref()
+            .is_some_and(|day| day.completed_at_ms.is_some())
+    };
+    let owed_by_task: HashMap<&str, &takt_core::rows::DayDaily> = owed
+        .iter()
+        .map(|daily| (daily.task.id.as_str(), daily))
+        .collect();
     let needed: HashMap<&str, Value> = next
         .blocked
         .iter()
@@ -302,75 +335,102 @@ fn today(open: &Open) -> Answer {
         row.insert("reason".into(), json!(reason));
         row.insert("explanation".into(), json!(explanation));
         row.insert("needs".into(), needed.get(id).cloned().unwrap_or_default());
+        row.insert(
+            "loggedSeconds".into(),
+            json!(logged.get(id).copied().unwrap_or(0)),
+        );
+        if let Some(one) = owed_by_task.get(id) {
+            let snapshot = progress.get(&one.daily.id);
+            row.insert(
+                "progress".into(),
+                json!({
+                    "dailyId": one.daily.id,
+                    "secondsLogged": one.contribution.as_ref().map_or(0, |day| day.seconds_logged),
+                    "targetSeconds": one.daily.target_seconds,
+                    "timesDone": one.contribution.as_ref().map_or(0, |day| day.times_done),
+                    "recent": snapshot.map(|p| p.recent_bricks.clone()),
+                    "metricUnit": one.daily.metric_unit,
+                    "metricDone": snapshot.and_then(|p| p.today.metric_done),
+                    "metricTarget": snapshot.and_then(|p| p.today.metric_target),
+                    "latestMetric": snapshot.and_then(|p| p.latest_metric_value),
+                }),
+            );
+        }
         Some(Value::Object(row))
     };
-    let starts_later = |id: &str| {
-        facts
-            .meta
-            .get(id)
-            .and_then(|meta| meta.start_at_ms)
-            .filter(|at| *at > now)
+
+    let entries: Vec<(&str, &str, Option<&str>)> = if next.day_plan.is_empty() {
+        next.ranked
+            .iter()
+            .take(LADDER as usize)
+            .map(|one| {
+                (
+                    one.candidate.id.as_str(),
+                    "ranked",
+                    one.explanation.as_deref(),
+                )
+            })
+            .collect()
+    } else {
+        next.day_plan
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.reason.as_str(), None))
+            .collect()
     };
 
     let mut shown: HashSet<&str> = HashSet::new();
-    let mut day = Vec::new();
-    let mut dailies = Vec::new();
-    let mut later: Vec<(i64, String, Value)> = Vec::new();
-    let mut needing = Vec::new();
-    let mut done = Vec::new();
-
-    for entry in &next.day_plan {
-        // Every daily sits with the dailies, except the one being timed.
-        if entry.reason != "running" && is_daily.contains(entry.id.as_str()) {
+    let mut sections: Vec<Vec<Value>> = vec![Vec::new(); SECTIONS.len()];
+    let mut forecast = Vec::new();
+    for (id, reason, explanation) in entries {
+        // Finished is finished: a daily met today leaves the day as a
+        // completed task does, unless it is the one being timed.
+        if owed_by_task.get(id).is_some_and(|one| ticked(one)) && running != Some(id) {
             continue;
         }
-        let Some(row) = draw(&entry.id, &entry.reason, None) else {
+        if shown.contains(id) {
+            continue;
+        }
+        let Some(row) = draw(id, reason, explanation) else {
             continue;
         };
-        shown.insert(&entry.id);
-        match starts_later(&entry.id).filter(|_| entry.reason != "running") {
-            Some(at) => later.push((at, tasks[&entry.id].title.clone(), row)),
-            None => day.push(row),
-        }
+        shown.insert(id);
+        // A block's time is stored when it ends, so the one running is added.
+        let live = match &session {
+            Some(session) if running == Some(id) => elapsed_seconds(session, now),
+            _ => 0,
+        };
+        forecast.push(takt_core::shaping::DayForecastEntry {
+            estimate_seconds: tasks[id].estimate_seconds,
+            logged_seconds: logged.get(id).copied().unwrap_or(0) + live,
+        });
+        // The one being timed is Running, whatever else put it in the day.
+        let under = if running == Some(id) {
+            "running"
+        } else {
+            reason
+        };
+        let at = SECTIONS
+            .iter()
+            .position(|(kind, _)| *kind == under)
+            .unwrap_or(1);
+        sections[at].push(row);
     }
+    let forecast = takt_core::shaping::day_forecast(forecast, now);
+
+    let mut dailies = Vec::new();
+    let mut done = Vec::new();
     for one in &owed {
         let id = one.task.id.as_str();
-        let Some(Value::Object(mut row)) = draw(id, "daily", None) else {
-            continue;
-        };
-        let ticked = one
-            .contribution
-            .as_ref()
-            .is_some_and(|day| day.completed_at_ms.is_some());
-        row.insert(
-            "progress".into(),
-            json!({
-                "dailyId": one.daily.id,
-                "secondsLogged": one.contribution.as_ref().map_or(0, |day| day.seconds_logged),
-                "targetSeconds": one.daily.target_seconds,
-                "timesDone": one.contribution.as_ref().map_or(0, |day| day.times_done),
-                "recent": progress.get(&one.daily.id).map(|p| p.recent_bricks.clone()),
-                "metricUnit": one.daily.metric_unit,
-                "metricDone": progress.get(&one.daily.id).and_then(|p| p.today.metric_done),
-                "metricTarget": progress.get(&one.daily.id).and_then(|p| p.today.metric_target),
-                "latestMetric": progress.get(&one.daily.id).and_then(|p| p.latest_metric_value),
-            }),
-        );
-        let row = Value::Object(row);
-        if ticked {
-            done.push(row);
+        let bucket = if ticked(one) {
+            &mut done
         } else if shown.contains(id) {
-            // Being timed: it is in the day.
-        } else if let Some(at) = starts_later(id) {
-            later.push((at, one.task.title.clone(), row));
-        } else if needed.contains_key(id) {
-            needing.push(row);
+            continue;
         } else {
-            dailies.push(row);
-        }
+            &mut dailies
+        };
+        bucket.extend(draw(id, "daily", None));
         shown.insert(id);
     }
-    later.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let ladder: Vec<Value> = next
         .ranked
         .iter()
@@ -386,10 +446,52 @@ fn today(open: &Open) -> Answer {
         })
         .filter_map(|one| draw(&one.candidate.id, "conditions", None))
         .collect();
+
+    let timer = match &session {
+        Some(session) => {
+            let task = match &session.active_task_id {
+                Some(id) => core.task(id.clone())?,
+                None => None,
+            };
+            let queued = core
+                .focus_queue(session.id.clone())?
+                .into_iter()
+                .filter(|entry| entry.item.state == "queued")
+                .filter(|entry| Some(&entry.item.task_id) != session.active_task_id.as_ref())
+                .count();
+            Some(json!({
+                "sessionId": session.id,
+                "blockId": session.active_block_id,
+                "taskId": session.active_task_id,
+                "title": task.map(|task| task.title),
+                "onBreak": session.phase == "onBreak",
+                "paused": session.paused_at_ms.is_some(),
+                "elapsedSeconds": elapsed_seconds(session, now),
+                "workSeconds": session.work_duration_seconds,
+                "openEnded": session.open_ended,
+                "queued": queued,
+                "asOfMs": now,
+            }))
+        }
+        None => None,
+    };
+
     Ok(json!({
-        "day": day,
+        "sections": SECTIONS
+            .iter()
+            .zip(sections)
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(|((kind, title), rows)| json!({ "kind": kind, "title": title, "rows": rows }))
+            .collect::<Vec<_>>(),
+        "forecast": {
+            "estimatedSeconds": forecast.estimated_seconds,
+            "loggedSeconds": forecast.logged_seconds,
+            "remainingSeconds": forecast.remaining_seconds,
+            "unestimatedCount": forecast.unestimated_count,
+            "finishAtMs": forecast.finish_at_ms,
+        },
+        "timer": timer,
         "dailies": dailies,
-        "later": later.into_iter().map(|(_, _, row)| row).chain(needing).collect::<Vec<_>>(),
         "ladder": ladder,
         "ruledOut": ruled_out,
         "done": done,

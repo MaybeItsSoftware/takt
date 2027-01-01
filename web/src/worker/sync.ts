@@ -70,6 +70,8 @@ export class Keeper {
   private ticker: ReturnType<typeof setInterval> | undefined;
   private poll: AbortController | null = null;
   private refreshing: Promise<Session> | null = null;
+  /** Whether the block this browser started is running now. */
+  private timing = false;
 
   constructor(private readonly hosts: Hosts) {}
 
@@ -124,7 +126,7 @@ export class Keeper {
   async signedIn(session: Session, choosePassword = false): Promise<void> {
     if (this.engine && this.saved.account === session.userId) {
       // A reset link opened while still signed in.
-      await this.keep({ session, email: session.email, account: session.userId });
+      await this.keep({ ...this.saved, session, email: session.email });
       this.show({ choosePassword });
       return;
     }
@@ -182,6 +184,7 @@ export class Keeper {
     this.cycling = null;
     this.again = false;
     this.failures = 0;
+    this.timing = false;
     if (this.engine) this.hosts.closeEngine(this.engine);
     this.engine = null;
   }
@@ -207,7 +210,25 @@ export class Keeper {
     if (method === 'open' || method.startsWith('sync.')) {
       throw new Refusal('badCall', `${method} isn’t a page’s to call.`);
     }
+    // A timer is one row that every device writes: start or change it only
+    // from what the account says now, or two could end up running.
+    if (method.startsWith('focus.')) {
+      await this.sync();
+      if (this.status.phase !== 'idle') {
+        throw new Refusal(
+          'offline',
+          this.status.phase === 'needsSubscription'
+            ? NEEDS_SUBSCRIPTION
+            : 'Timers need a connection, so nothing was changed.',
+        );
+      }
+    }
     const answer = await this.guarded(() => this.held().call(method, args));
+    if (method === 'focus.start') {
+      const { sessionId, queued } = answer as { sessionId: string; queued: boolean };
+      if (!queued) await this.keep({ ...this.saved, timer: sessionId });
+      this.timing ||= !queued;
+    }
     if (!method.startsWith('view.')) {
       this.show({ unsent: this.unsent(this.state()) });
       this.hosts.tell({ news: 'changed' });
@@ -336,6 +357,8 @@ export class Keeper {
     } catch (error) {
       console.error('takt: the passes failed', error);
     }
+    // A cycle pulls first, then banks the running block's time.
+    if (this.timing) void this.sync();
     // Even with nothing written, the minute moved: starts arrive, days turn.
     this.hosts.tell({ news: 'changed' });
   }
@@ -362,7 +385,12 @@ export class Keeper {
       await this.push(live);
       changed = await this.pull(live);
     }
-    const passed = await this.guarded(() => engine.call<{ changed: boolean }>('sync.passes'));
+    const passed = await this.guarded(() =>
+      engine.call<{ changed: boolean; timing: boolean }>('sync.passes', {
+        timer: this.saved.timer ?? null,
+      }),
+    );
+    this.timing = passed.timing;
     return changed || passed.changed;
   }
 
