@@ -36,6 +36,8 @@ export interface OutlineRow extends Row {
   children: number;
   childrenDone: number;
   startsLater: boolean;
+  /** Starts its siblings' blocked ones, or the ones still to start. */
+  heading: 'blocked' | 'later' | null;
 }
 
 export interface Outline {
@@ -47,6 +49,8 @@ export interface Outline {
 export interface Card extends Row {
   children: number;
   childrenDone: number;
+  /** Everything under it, its own subtasks at depth 0. */
+  beneath: (Row & { depth: number })[];
 }
 
 export interface Column {
@@ -100,9 +104,98 @@ export interface Timer {
   paused: boolean;
   elapsedSeconds: number;
   workSeconds: number;
+  breakSeconds: number;
+  breakEndsAtMs: number | null;
   openEnded: boolean;
   queued: number;
+  queue: { id: string; title: string; plannedSeconds: number | null; openEnded: boolean }[];
   asOfMs: number;
+}
+
+/** Why a task can't be worked on now. */
+export type Objection =
+  | { kind: 'startsLater'; atMs: number }
+  | { kind: 'conditions'; needs: Needs[] }
+  | { kind: 'time'; seconds: number }
+  | { kind: 'needsEstimate' | 'expired' | 'dailyNotScheduled' | 'dailyMet' | 'unavailable' };
+
+export interface FocusRow extends Row {
+  suggestedSeconds: number;
+  loggedSeconds: number;
+  pinned: boolean;
+}
+
+export interface FocusDay {
+  timer: Timer | null;
+  ladder: (FocusRow & { reason: string; explanation: string | null; met: Needs[] })[];
+  blocked: (FocusRow & { objections: Objection[] })[];
+  pinned: boolean;
+  points: { today: number };
+  context: {
+    mode: 'progress' | 'finish';
+    untilMs: number | null;
+    /** Said on an earlier day. */
+    stale: boolean;
+    suggested: string[];
+    sections: {
+      title: string;
+      /** Only one holds at a time. */
+      one: boolean;
+      items: {
+        id: string;
+        name: string;
+        on: boolean;
+        off: boolean;
+        device: boolean;
+        from: string[];
+      }[];
+    }[];
+  };
+}
+
+export interface FinishedRow extends Row {
+  completedAtMs: number | null;
+}
+
+export interface ReviewDay {
+  startMs: number;
+  endMs: number;
+  lanes: number;
+  totalSeconds: number;
+  points: number;
+  blocks: {
+    id: string;
+    taskId: string | null;
+    title: string;
+    seconds: number;
+    endedAtMs: number;
+    live: boolean;
+    offsetMinutes: number;
+    minutes: number;
+    lane: number;
+    hue: number | null;
+  }[];
+  tasks: { taskId: string | null; title: string; seconds: number; blocks: number }[];
+  finished: FinishedRow[];
+}
+
+export interface ReviewProgress {
+  days: { startMs: number; finished: number; added: number; focusMinutes: number }[];
+  finished: number;
+  added: number;
+  focusMinutes: number;
+  bestDay: number | null;
+  pointsToday: number;
+  pointsWeek: number;
+  pointsEver: number;
+  weekFinished: number;
+  weekSeconds: number;
+}
+
+export interface FinishedDay {
+  startMs: number;
+  kind: 'today' | 'yesterday' | 'earlier';
+  rows: FinishedRow[];
 }
 
 export interface Today {
@@ -124,12 +217,28 @@ export interface ListItem {
   inbox: boolean;
   open: number;
   shared: boolean;
+  /** Shared by this account, rather than with it. */
+  owned: boolean;
+}
+
+export interface NestedItem {
+  id: string;
+  name: string;
+  listId: string;
+  depth: number;
+  open: number;
+  pinned: boolean;
+  done: boolean;
 }
 
 export interface Sidebar {
   folders: { id: string; name: string; parentId: string | null }[];
   lists: ListItem[];
-  nested: { id: string; name: string; listId: string; depth: number; open: number }[];
+  nested: NestedItem[];
+  /** Prioritised lists, the most important first. */
+  priorities: string[];
+  /** How many are archived or completed. */
+  shelved: number;
   filters: { id: string; name: string; color: string | null }[];
   undo: string | null;
   redo: string | null;

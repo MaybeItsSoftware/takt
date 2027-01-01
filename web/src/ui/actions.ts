@@ -48,12 +48,17 @@ export function useLingering(): ReadonlySet<string> {
   return lingering;
 }
 
-/** Runs an edit, saying why when it is refused. Nothing when it was. */
-export async function edit<T>(method: string, args: unknown = null): Promise<T | undefined> {
+/** Runs an edit, saying why when it is refused. Nothing when it was. A dialog
+ * covers the usual place for saying so, and passes its own. */
+export async function edit<T>(
+  method: string,
+  args: unknown = null,
+  refused = (text: string) => say({ text, problem: true }),
+): Promise<T | undefined> {
   try {
     return await call<T>(method, args);
   } catch (error) {
-    say({ text: (error as Refusal).message, problem: true });
+    refused((error as Refusal).message);
     return undefined;
   }
 }
@@ -91,6 +96,18 @@ export async function toggle(task: Pick<Row, 'id' | 'title'>): Promise<void> {
       // A timed block is one step to undo, its logged time with it.
       void (result.daily && !result.timed ? edit('task.toggle', { id: task.id }) : undo());
     },
+  });
+}
+
+/** Cancelled is finished without being done; it stays where it was. */
+export async function setStatus(
+  task: Pick<Row, 'id' | 'title'>,
+  status: 'open' | 'cancelled',
+): Promise<void> {
+  if ((await edit('task.status', { id: task.id, status })) === undefined) return;
+  say({
+    text: `${status === 'open' ? 'Reinstated' : 'Cancelled'} “${task.title}”`,
+    undo: () => void undo(),
   });
 }
 
