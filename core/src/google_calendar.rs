@@ -21,7 +21,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{DateTime, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
+use chrono_tz::Tz;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,6 +31,7 @@ use sha2::{Digest, Sha256};
 use crate::CoreError;
 use crate::editor;
 use crate::journal;
+use crate::periodic;
 use crate::tasks::{self, NewTask};
 use crate::time::{parse_stored, stored};
 use crate::workspace::CoreWorkspace;
@@ -50,9 +52,9 @@ pub const PREF_CALENDAR: &str = "googleCalendar.calendarId";
 pub const PREF_IMPORT: &str = "googleCalendar.importEvents";
 pub const PREF_AGENDA: &str = "googleCalendar.agendaCalendars";
 pub const PREF_LEASE: &str = "googleCalendar.lease";
-/// Whether a timed task is put on the two-way calendar as an event. Off
-/// (unset) by default: the Mac's Google Tasks mirror carries every task,
-/// and Google Calendar shows them from there.
+/// Whether a timed task is put on the two-way calendar as an event. On by
+/// default (unset or `"true"`); `"false"` leaves timed tasks for the Mac's
+/// Google Tasks mirror instead.
 pub const PREF_TASK_EVENTS: &str = "googleCalendar.taskEvents";
 
 // MARK: - Requests and answers
@@ -130,6 +132,10 @@ pub struct GoogleCalendarEvent {
     /// `extendedProperties.private.taktTaskId`.
     pub task_id: Option<String>,
     pub html_link: Option<String>,
+    /// A repeating event, or one changed occurrence of one. One task cannot
+    /// stand for a series, so two-way sync leaves these alone.
+    #[uniffi(default = false)]
+    pub repeats: bool,
 }
 
 impl GoogleCalendarEvent {
@@ -139,6 +145,24 @@ impl GoogleCalendarEvent {
 
     fn timed(&self) -> Option<(i64, i64)> {
         Some((self.start_ms?, self.end_ms?))
+    }
+
+    /// Whether this is the event Takt makes for `task_id`, rather than one
+    /// made in Google.
+    fn is_takts_own(&self, task_id: &str) -> bool {
+        self.id == google_calendar_event_id(task_id.to_string())
+    }
+
+    /// The event as it stands, to be what was last agreed. An all-day event
+    /// has no time to agree on, and nothing a task holds equals zero.
+    fn observed(&self) -> Agreed {
+        let (start, end) = self.timed().unwrap_or((0, 0));
+        Agreed {
+            title: strip_done(&self.summary).trim().to_string(),
+            start,
+            end,
+            done: self.summary.starts_with(DONE_PREFIX),
+        }
     }
 }
 
@@ -339,6 +363,7 @@ fn event_from(value: &Value, calendar_id: &str) -> Option<GoogleCalendarEvent> {
             .and_then(Value::as_str)
             .map(str::to_string),
         html_link: string_at(value, "htmlLink"),
+        repeats: value.get("recurrence").is_some() || value.get("recurringEventId").is_some(),
     })
 }
 
@@ -496,6 +521,8 @@ pub struct LocalTask {
     pub title: String,
     /// The task's event, if it should have one now.
     pub shape: Option<(Anchor, i64, i64)>,
+    /// It starts on a day, not at a time: its start is that day's midnight.
+    pub starts_on_day: bool,
     pub is_open: bool,
     pub done: bool,
     /// The task's last write.
@@ -522,6 +549,13 @@ pub struct Link {
     pub agreed: Option<Agreed>,
 }
 
+impl Link {
+    /// Whether the event is one Takt made, which it may delete.
+    fn is_takts_own(&self) -> bool {
+        self.event_id == google_calendar_event_id(self.task_id.clone())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     /// Insert the event under its derived id (or bring it back).
@@ -536,7 +570,8 @@ pub enum Decision {
     Delete { task_id: String, event_id: String },
     /// Forget the link; the event is already gone.
     DropLink { task_id: String },
-    /// The event was deleted in Google: keep the task, stop following it.
+    /// The event was deleted in Google, or made to repeat: keep the task,
+    /// stop following it.
     Detach {
         task_id: String,
         event_id: String,
@@ -545,6 +580,7 @@ pub enum Decision {
     /// Google's side won: write it onto the task.
     WriteTask {
         task_id: String,
+        event_id: String,
         title: String,
         start: i64,
         end: i64,
@@ -598,9 +634,15 @@ fn merge(
     event: &GoogleCalendarEvent,
     out: &mut Vec<Decision>,
 ) {
-    let remote_title = strip_done(&event.summary).to_string();
+    let observed = event.observed();
+    // An event left without a title says nothing about the task's, as an
+    // all-day one says nothing about its time: as if unchanged.
+    let remote_title = if observed.title.is_empty() {
+        base.map_or(&local.title, |b| &b.title).clone()
+    } else {
+        observed.title.clone()
+    };
     let local_time = (local.start, local.end);
-    // An all-day event says nothing about the time: as if unchanged.
     let remote_time = event
         .timed()
         .or(base.map(|b| (b.start, b.end)))
@@ -629,25 +671,58 @@ fn merge(
     if result.title != local.title || time != local_time {
         out.push(Decision::WriteTask {
             task_id: task.id.clone(),
+            event_id: event.id.clone(),
             title: result.title.clone(),
             start: result.start,
             end: result.end,
         });
     }
-    if result.summary() != event.summary || event.timed() != Some(time) {
-        out.push(Decision::Update {
-            task_id: task.id.clone(),
-            event_id: event.id.clone(),
-            values: result,
-        });
+    if event.is_takts_own(&task.id) {
+        if result != observed {
+            out.push(Decision::Update {
+                task_id: task.id.clone(),
+                event_id: event.id.clone(),
+                values: result,
+            });
+        } else {
+            out.push(Decision::Agree {
+                task_id: task.id.clone(),
+                event_id: event.id.clone(),
+                values: result,
+                remote_updated_ms: event.updated_ms,
+            });
+        }
     } else {
+        // Never rename, move or prefix an event Takt did not make. Store what
+        // Google currently holds as the agreed state so the unchanged event
+        // does not later overwrite local task edits.
         out.push(Decision::Agree {
             task_id: task.id.clone(),
             event_id: event.id.clone(),
-            values: result,
+            values: Agreed {
+                title: remote_title,
+                start: remote_time.0,
+                end: remote_time.1,
+                done: observed.done,
+            },
             remote_updated_ms: event.updated_ms,
         });
     }
+}
+
+/// Whether an event is known to end strictly after `now_ms`. Past events
+/// (`end <= now_ms`) and events with an unknown end are history and must never
+/// be deleted by Takt.
+fn event_is_future(
+    remote: Option<&GoogleCalendarEvent>,
+    agreed: Option<&Agreed>,
+    now_ms: i64,
+) -> bool {
+    let end = match remote {
+        Some(event) => event.end_ms,
+        None => agreed.map(|a| a.end),
+    };
+    end.is_some_and(|end| end > now_ms)
 }
 
 /// Works out one pass. `events` are the changed events (every event, when
@@ -658,6 +733,7 @@ pub fn decide(
     events: &[GoogleCalendarEvent],
     full: bool,
     import: bool,
+    task_events: bool,
     now_ms: i64,
 ) -> Vec<Decision> {
     let tasks_by_id: HashMap<&str, &LocalTask> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
@@ -671,21 +747,27 @@ pub fn decide(
     let mut remote_by_task: HashMap<String, &GoogleCalendarEvent> = HashMap::new();
     let mut unclaimed = Vec::new();
     for event in events {
-        let owner = task_by_event
-            .get(event.id.as_str())
-            .map(|id| id.to_string())
-            .or_else(|| {
-                event.task_id.clone().filter(|id| {
-                    tasks_by_id.contains_key(id.as_str()) || links_by_task.contains_key(id.as_str())
-                })
-            });
-        match owner {
-            Some(task_id) => {
-                remote_by_task.insert(task_id, event);
-            }
-            None if event.task_id.is_none() => unclaimed.push(event),
-            // Ours, for a task this device has not seen yet: leave it.
-            None => {}
+        if let Some(task_id) = task_by_event.get(event.id.as_str()) {
+            remote_by_task.insert(task_id.to_string(), event);
+            continue;
+        }
+        let Some(task_id) = event.task_id.as_deref() else {
+            unclaimed.push(event);
+            continue;
+        };
+        // Tagged with a task it is not linked to. Beside a linked event it is
+        // a copy of it, or one occurrence of a series, both of which keep the
+        // tag; and a task this device has not seen yet is left for later.
+        if links_by_task.contains_key(task_id)
+            || !tasks_by_id.contains_key(task_id)
+            || event.repeats
+        {
+            continue;
+        }
+        // The link has not reached this device, or went when another calendar
+        // was chosen. Of several, the event Takt made is the task's.
+        if event.is_takts_own(task_id) || !remote_by_task.contains_key(task_id) {
+            remote_by_task.insert(task_id.to_string(), event);
         }
     }
 
@@ -703,7 +785,19 @@ pub fn decide(
         let task = tasks_by_id.get(id.as_str()).copied();
         let link = links_by_task.get(id.as_str()).copied();
         let remote = remote_by_task.get(&id).copied();
-        let desired = task.and_then(LocalTask::desired);
+        let desired = task.and_then(LocalTask::desired).filter(|values| {
+            // A day is not a time to put on a calendar. Midnight that came
+            // from the event, or that it was agreed to have, is one.
+            let is_day = task.is_some_and(|t| t.starts_on_day);
+            !is_day
+                || match link {
+                    Some(link) => link
+                        .agreed
+                        .as_ref()
+                        .is_some_and(|agreed| agreed.start == values.start),
+                    None => remote.is_some_and(|event| !event.is_cancelled()),
+                }
+        });
         let fresh = |values: &Agreed| values.end >= now_ms - CREATE_HORIZON_MS;
 
         match (link, desired) {
@@ -714,17 +808,22 @@ pub fn decide(
                     Some(event) if !event.is_cancelled() => {
                         merge(task, &values, None, event, &mut out)
                     }
-                    _ if task.is_open && fresh(&values) => out.push(Decision::Create {
-                        task_id: id.clone(),
-                        values,
-                    }),
+                    _ if task_events && task.is_open && fresh(&values) => {
+                        out.push(Decision::Create {
+                            task_id: id.clone(),
+                            values,
+                        })
+                    }
                     _ => {}
                 }
             }
             (None, None) => {
                 // An event of ours whose task exists but should not have one.
+                // Past events are history and are never deleted.
                 if let (Some(_), Some(event)) = (task, remote)
                     && !event.is_cancelled()
+                    && event.is_takts_own(&id)
+                    && event_is_future(Some(event), None, now_ms)
                 {
                     out.push(Decision::Delete {
                         task_id: id.clone(),
@@ -734,28 +833,50 @@ pub fn decide(
             }
             // The task no longer wants an event.
             (Some(link), None) => {
-                if link.detached || remote.is_some_and(GoogleCalendarEvent::is_cancelled) {
+                let let_go = link.detached
+                    || remote.is_some_and(|event| event.is_cancelled() || event.repeats);
+                if let_go || (task.is_none() && !link.is_takts_own()) {
                     out.push(Decision::DropLink {
                         task_id: id.clone(),
                     });
-                } else {
-                    out.push(Decision::Delete {
-                        task_id: id.clone(),
-                        event_id: link.event_id.clone(),
-                    });
+                } else if link.is_takts_own() {
+                    if event_is_future(remote, link.agreed.as_ref(), now_ms) {
+                        out.push(Decision::Delete {
+                            task_id: id.clone(),
+                            event_id: link.event_id.clone(),
+                        });
+                    } else {
+                        out.push(Decision::DropLink {
+                            task_id: id.clone(),
+                        });
+                    }
                 }
+                // Otherwise somebody made the event in Google, and it is not
+                // Takt's to delete. The link stays so Google edits still reach
+                // the task.
             }
             (Some(link), Some(values)) => {
                 let task = task.expect("desired comes from a task");
                 let base = link.agreed.as_ref();
                 match remote {
+                    // Made to repeat in Google: ticking, moving or deleting
+                    // it now would do so to every occurrence.
+                    Some(event) if event.repeats && !event.is_cancelled() => {
+                        if !link.detached {
+                            out.push(Decision::Detach {
+                                task_id: id.clone(),
+                                event_id: link.event_id.clone(),
+                                values,
+                            });
+                        }
+                    }
                     Some(event) if !event.is_cancelled() => {
                         merge(task, &values, base, event, &mut out)
                     }
                     _ if link.detached => {
                         let moved =
                             base.is_none_or(|b| (b.start, b.end) != (values.start, values.end));
-                        if moved && task.is_open {
+                        if task_events && moved && task.is_open {
                             out.push(Decision::Create {
                                 task_id: id.clone(),
                                 values,
@@ -773,7 +894,7 @@ pub fn decide(
                         values,
                     }),
                     None => {
-                        if base != Some(&values) {
+                        if link.is_takts_own() && base != Some(&values) {
                             out.push(Decision::Update {
                                 task_id: id.clone(),
                                 event_id: link.event_id.clone(),
@@ -789,6 +910,7 @@ pub fn decide(
     if import {
         for event in unclaimed {
             if !event.is_cancelled()
+                && !event.repeats
                 && let Some((_, end)) = event.timed()
                 && end >= now_ms - CREATE_HORIZON_MS
                 && !strip_done(&event.summary).trim().is_empty()
@@ -806,12 +928,23 @@ pub fn decide(
 /// came in through "Sync events too") keeps wanting one. Every other task
 /// wants none, so the merge deletes the event Takt made for it and drops
 /// the link, and the Google Tasks mirror takes the task back.
-fn keep_only_imported_events(tasks: &mut [LocalTask], links: &[Link]) {
-    let imported: HashSet<&str> = links
+///
+/// The event's own tag counts as well as the link: the link goes when another
+/// calendar is chosen, and may be on its way from the device that made it.
+fn keep_only_imported_events(
+    tasks: &mut [LocalTask],
+    links: &[Link],
+    events: &[GoogleCalendarEvent],
+) {
+    let linked = links
         .iter()
-        .filter(|l| l.event_id != google_calendar_event_id(l.task_id.clone()))
-        .map(|l| l.task_id.as_str())
-        .collect();
+        .filter(|l| !l.is_takts_own())
+        .map(|l| l.task_id.as_str());
+    let tagged = events.iter().filter_map(|event| {
+        let task_id = event.task_id.as_deref()?;
+        (!event.is_takts_own(task_id) && !event.repeats && !event.is_cancelled()).then_some(task_id)
+    });
+    let imported: HashSet<&str> = linked.chain(tagged).collect();
     for task in tasks.iter_mut() {
         if !imported.contains(task.id.as_str()) {
             task.shape = None;
@@ -874,6 +1007,16 @@ fn event_body(values: &Agreed, zone: &str) -> Value {
     })
 }
 
+/// [`event_body`] over an event already there. `PATCH` merges, and Google
+/// refuses a start with both a time and a day, so the day an all-day event
+/// has is taken off by name.
+fn patch_body(values: &Agreed, zone: &str) -> Value {
+    let mut body = event_body(values, zone);
+    body["start"]["date"] = Value::Null;
+    body["end"]["date"] = Value::Null;
+    body
+}
+
 fn tag(task_id: &str) -> Value {
     json!({"private": {TASK_PROPERTY: task_id}})
 }
@@ -898,7 +1041,7 @@ fn create_push(
     let mut body = event_body(values, zone);
     body["id"] = json!(event_id);
     body["extendedProperties"] = tag(task_id);
-    let mut revive = event_body(values, zone);
+    let mut revive = patch_body(values, zone);
     revive["status"] = json!("confirmed");
     revive["extendedProperties"] = tag(task_id);
     GoogleCalendarPush {
@@ -919,10 +1062,19 @@ fn create_push(
 
 // MARK: - The workspace
 
-fn local_tasks(
-    connection: &Connection,
-    only: Option<&[String]>,
-) -> Result<Vec<LocalTask>, CoreError> {
+/// The moment to the second, as an event holds it: a finer one would come
+/// back from Google looking like an edit.
+fn whole_second(ms: i64) -> i64 {
+    ms.div_euclid(1000) * 1000
+}
+
+fn is_midnight(ms: i64, zone: Tz) -> bool {
+    Utc.timestamp_millis_opt(ms)
+        .single()
+        .is_some_and(|at| at.with_timezone(&zone).time() == NaiveTime::MIN)
+}
+
+fn local_tasks(connection: &Connection, zone: Tz) -> Result<Vec<LocalTask>, CoreError> {
     let mut statement = connection.prepare(
         "SELECT t.id, t.status, t.archivedAt IS NOT NULL OR l.isArchived = 1,
                 COALESCE(t.itemKind, 'task'), t.updatedAt, m.updatedAt
@@ -947,9 +1099,6 @@ fn local_tasks(
         .collect::<Result<_, _>>()?;
     let mut out = Vec::new();
     for (id, status, archived, kind, task_updated, metadata_updated) in rows {
-        if only.is_some_and(|ids| !ids.contains(&id)) {
-            continue;
-        }
         let snapshot = editor::snapshot(connection, &id)?;
         let duration = snapshot
             .estimate_seconds
@@ -958,7 +1107,8 @@ fn local_tasks(
             .unwrap_or(DEFAULT_DURATION_MS);
         let planning = snapshot.planning.as_ref();
         let due_is_time = planning.is_none_or(|p| p.due_date.is_none());
-        let shape = match (planning.and_then(|p| p.start_at_ms), snapshot.due_at_ms) {
+        let start_at_ms = planning.and_then(|p| p.start_at_ms).map(whole_second);
+        let shape = match (start_at_ms, snapshot.due_at_ms.map(whole_second)) {
             (Some(start), _) => Some((Anchor::Start, start, start + duration)),
             (None, Some(due)) if due_is_time => Some((Anchor::Due, due - duration, due)),
             _ => None,
@@ -975,6 +1125,7 @@ fn local_tasks(
             id,
             title: snapshot.title,
             shape: shape.filter(|_| eligible),
+            starts_on_day: start_at_ms.is_some_and(|start| is_midnight(start, zone)),
             is_open: status == "open",
             done: status == "completed",
             changed_ms,
@@ -1145,6 +1296,8 @@ impl CoreWorkspace {
 
     /// Stores the account's calendar choices. Choosing another two-way
     /// calendar forgets the links to the old one's events, which stay there.
+    /// Switching two-way sync off keeps them, so switching it on again finds
+    /// each event it left.
     pub fn set_google_calendar_settings(
         &self,
         settings_: GoogleCalendarSettings,
@@ -1154,7 +1307,7 @@ impl CoreWorkspace {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let previous = settings(&transaction)?;
         let calendar = settings_.calendar_id.filter(|id| !id.trim().is_empty());
-        if previous.calendar_id != calendar {
+        if calendar.is_some() && previous.calendar_id != calendar {
             transaction.execute(
                 "DELETE FROM calendar_event_links WHERE calendarId IS NOT ?1",
                 [&calendar],
@@ -1173,6 +1326,31 @@ impl CoreWorkspace {
             now_ms,
         )?;
         crate::setup::set_preference(&transaction, PREF_AGENDA, Some(&agenda), now_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Whether timed tasks go on the two-way calendar as events (on by
+    /// default: unset or `"true"` = Calendar event, `"false"` = Google Task).
+    /// Kept out of [`GoogleCalendarSettings`], which is written whole: a
+    /// device changing another choice must not put this one back.
+    pub fn google_calendar_task_events(&self) -> Result<bool, CoreError> {
+        Ok(preference(&self.lock(), PREF_TASK_EVENTS)?.as_deref() != Some("false"))
+    }
+
+    /// Switches timed tasks between Calendar events (`true`) and Google Tasks
+    /// (`false`). In Google Task mode, the next pass deletes future events
+    /// Takt made and drops links to past ones; in Calendar event mode, it
+    /// makes events again.
+    pub fn set_google_calendar_task_events(&self, on: bool, now_ms: i64) -> Result<(), CoreError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::setup::set_preference(
+            &transaction,
+            PREF_TASK_EVENTS,
+            Some(if on { "true" } else { "false" }),
+            now_ms,
+        )?;
         transaction.commit()?;
         Ok(())
     }
@@ -1197,10 +1375,15 @@ impl CoreWorkspace {
         if let Some(lease) = renewed {
             crate::setup::set_preference(&transaction, PREF_LEASE, Some(&lease), now_ms)?;
         }
+        // Choosing a calendar forgets the links, on whichever device it was
+        // chosen, so a feed left off before that is read whole again: events
+        // Takt already has there would otherwise be missed, and made twice.
         let sync_token = transaction
             .query_row(
-                "SELECT syncToken FROM calendar_sync_tokens WHERE calendarId = ?1",
-                [&calendar_id],
+                "SELECT syncToken FROM calendar_sync_tokens WHERE calendarId = ?1
+                   AND updatedAt >= COALESCE(
+                     (SELECT updatedAt FROM preferences WHERE key = ?2), '')",
+                [calendar_id.as_str(), PREF_CALENDAR],
                 |row| row.get::<_, Option<String>>(0),
             )
             .optional()?
@@ -1243,14 +1426,35 @@ impl CoreWorkspace {
     ) -> Result<GoogleCalendarReconcile, CoreError> {
         journal::journalled(&mut self.lock(), "Google Calendar", |tx| {
             let import = settings(tx)?.import_events;
-            let mut tasks = local_tasks(tx, None)?;
+            let mut tasks = local_tasks(tx, periodic::zone(&zone))?;
             let links = links(tx, &calendar_id)?;
-            if preference(tx, PREF_TASK_EVENTS)?.as_deref() != Some("true") {
-                keep_only_imported_events(&mut tasks, &links);
+            let task_events = preference(tx, PREF_TASK_EVENTS)?.as_deref() != Some("false");
+            if !task_events {
+                keep_only_imported_events(&mut tasks, &links, &events);
             }
-            let decisions = decide(&tasks, &links, &events, full, import, now_ms);
+            let decisions = decide(&tasks, &links, &events, full, import, task_events, now_ms);
             let by_id: HashMap<&str, &LocalTask> =
                 tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+            let events_by_id: HashMap<&str, &GoogleCalendarEvent> =
+                events.iter().map(|e| (e.id.as_str(), e)).collect();
+            // What the event holds is what is agreed until a write over it
+            // goes through. The feed gives a change once, so without this a
+            // write Google refused would be forgotten rather than sent again.
+            let observe = |task_id: &str, event_id: &str| -> Result<(), CoreError> {
+                let Some(event) = events_by_id.get(event_id) else {
+                    return Ok(());
+                };
+                save_link(
+                    tx,
+                    task_id,
+                    calendar_id.as_str(),
+                    event_id,
+                    "linked",
+                    Some(&event.observed().json()),
+                    event.updated_ms,
+                    now_ms,
+                )
+            };
             let mut result = GoogleCalendarReconcile::default();
             let token = access_token.as_str();
             let cal = calendar_id.as_str();
@@ -1272,6 +1476,7 @@ impl CoreWorkspace {
                         if refused.contains(&task_id) {
                             continue;
                         }
+                        observe(&task_id, &event_id)?;
                         result.pushes.push(GoogleCalendarPush {
                             task_id,
                             calendar_id: cal.into(),
@@ -1280,7 +1485,7 @@ impl CoreWorkspace {
                             request: write(
                                 "PATCH",
                                 event_url(cal, &event_id),
-                                Some(event_body(&values, &zone)),
+                                Some(patch_body(&values, &zone)),
                                 token,
                             ),
                             on_conflict: None,
@@ -1315,6 +1520,7 @@ impl CoreWorkspace {
                     )?,
                     Decision::WriteTask {
                         task_id,
+                        event_id,
                         title,
                         start,
                         end,
@@ -1324,14 +1530,13 @@ impl CoreWorkspace {
                         };
                         if write_task(tx, task, &title, start, end, now_ms, &zone)? {
                             result.tasks_updated += 1;
-                        } else if let Some(values) = task.desired() {
+                        } else if event_id == google_calendar_event_id(task_id.clone())
+                            && let Some(values) = task.desired()
+                        {
                             // Refused (a start past its due date): Takt's
-                            // values go back over Google's.
-                            let event_id = links
-                                .iter()
-                                .find(|l| l.task_id == task_id)
-                                .map(|l| l.event_id.clone())
-                                .unwrap_or_else(|| google_calendar_event_id(task_id.clone()));
+                            // values go back over Google's, only for events
+                            // Takt created.
+                            observe(&task_id, &event_id)?;
                             refused.push(task_id.clone());
                             result.pushes.push(GoogleCalendarPush {
                                 task_id,
@@ -1341,7 +1546,7 @@ impl CoreWorkspace {
                                 request: write(
                                     "PATCH",
                                     event_url(cal, &event_id),
-                                    Some(event_body(&values, &zone)),
+                                    Some(patch_body(&values, &zone)),
                                     token,
                                 ),
                                 on_conflict: None,
@@ -1407,6 +1612,19 @@ impl CoreWorkspace {
                             done: false,
                         };
                         result.tasks_imported += 1;
+                        // Linked with the task, not when the tag is answered:
+                        // a pass cut off between the two would come back to an
+                        // event nobody has, and make its task again.
+                        save_link(
+                            tx,
+                            &task_id,
+                            cal,
+                            &event.id,
+                            "linked",
+                            Some(&values.json()),
+                            event.updated_ms,
+                            now_ms,
+                        )?;
                         result.pushes.push(GoogleCalendarPush {
                             task_id: task_id.clone(),
                             calendar_id: cal.into(),
@@ -1509,7 +1727,7 @@ impl CoreWorkspace {
         to_ms: i64,
     ) -> Result<Vec<GoogleCalendarAgendaEntry>, CoreError> {
         let connection = self.lock();
-        let tasks = local_tasks(&connection, None)?;
+        let tasks = local_tasks(&connection, Tz::UTC)?;
         let linked: std::collections::HashSet<String> = connection
             .prepare("SELECT eventId FROM calendar_event_links")?
             .query_map([], |row| row.get(0))?
@@ -1564,27 +1782,6 @@ impl CoreWorkspace {
 }
 
 impl CoreWorkspace {
-    /// Whether timed tasks go on the two-way calendar as events (off by
-    /// default). Rust only, like the switch's only home, the Mac.
-    pub fn google_calendar_task_events(&self) -> Result<bool, CoreError> {
-        Ok(preference(&self.lock(), PREF_TASK_EVENTS)?.as_deref() == Some("true"))
-    }
-
-    /// Turns task events on or off. Off, the next pass deletes the events
-    /// Takt made for tasks; on, it makes them again.
-    pub fn set_google_calendar_task_events(&self, on: bool, now_ms: i64) -> Result<(), CoreError> {
-        let mut connection = self.lock();
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        crate::setup::set_preference(
-            &transaction,
-            PREF_TASK_EVENTS,
-            Some(if on { "true" } else { "false" }),
-            now_ms,
-        )?;
-        transaction.commit()?;
-        Ok(())
-    }
-
     /// The tasks that have an event on the two-way calendar now (linked,
     /// not detached). The Mac's Google Tasks mirror leaves them out, so a
     /// timed task shows once in Google Calendar, as its event, rather than
@@ -1592,8 +1789,10 @@ impl CoreWorkspace {
     pub fn google_calendar_linked_task_ids(&self) -> Result<Vec<String>, CoreError> {
         crate::records::all(
             &self.read(),
-            "SELECT taskId FROM calendar_event_links WHERE state = 'linked' ORDER BY taskId",
-            [],
+            "SELECT taskId FROM calendar_event_links WHERE state = 'linked'
+               AND calendarId = (SELECT value FROM preferences WHERE key = ?1)
+             ORDER BY taskId",
+            [PREF_CALENDAR],
             |row| row.get(0),
         )
     }

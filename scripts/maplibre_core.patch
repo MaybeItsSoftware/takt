@@ -1,0 +1,19 @@
+diff --git a/src/mln/mtl/offscreen_texture.cpp b/src/mln/mtl/offscreen_texture.cpp
+index 5658c55..3962351 100644
+--- a/src/mln/mtl/offscreen_texture.cpp
++++ b/src/mln/mtl/offscreen_texture.cpp
+@@ -85,6 +85,14 @@ public:
+ 
+     void swap() override {
+         assert(commandBuffer);
++        // Where the GPU has memory of its own, as on Intel Macs, what it drew
++        // has to be asked back before `getBytes` can read it.
++        auto* drawn = static_cast<Texture2D*>(colorTexture.get())->getMetalTexture();
++        if (drawn && drawn->storageMode() == MTL::StorageModeManaged) {
++            auto* blit = commandBuffer->blitCommandEncoder();
++            blit->synchronizeResource(drawn);
++            blit->endEncoding();
++        }
+         commandBuffer->commit();
+         commandBuffer->waitUntilCompleted();
+         commandBuffer.reset();

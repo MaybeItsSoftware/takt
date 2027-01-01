@@ -33,6 +33,7 @@ struct BoardCard: Identifiable, Equatable, Sendable {
 
 /// What the board reads for a scope: its columns and the cards in each.
 struct BoardSnapshot: Equatable, Sendable {
+  var templates: [BoardTemplateSummary] = []
   var columns: [WorkspaceKanbanColumn] = WorkspaceKanbanColumn.blitzitDefaults
   /// The layout an edit saves, as the core resolved it: the board's own,
   /// its list's or the default, columns an entered card hides included.
@@ -108,6 +109,7 @@ struct BoardSnapshot: Equatable, Sendable {
     _ = try store.kanbanBoardConfigurations(legacy: [:], currentKey: scope.boardKey)
     let columnRead = try store.boardColumns(key: scope.boardKey, listIDs: listIDs, now: now)
     snapshot.columns = columnRead.columns
+    snapshot.templates = try store.boardTemplates()
     snapshot.layout = columnRead.layout
     snapshot.positions = board.positions
     snapshot.plannedTaskIDs = Set(filed.filter { $0.value == NextUpSelector.todayColumnID }.keys)
@@ -294,6 +296,32 @@ final class BoardModel {
       snapshot.layout = updated
       snapshot.columns = columns.map(rename)
     }
+  }
+
+  /// A template goes on one list's board, or one entered in it.
+  var takesTemplates: Bool {
+    switch scope {
+    case .list, .nested: true
+    case .everything, .folder, .filter: false
+    }
+  }
+
+  var templates: [BoardTemplateSummary] { snapshot.templates }
+
+  func applyTemplate(_ id: String, model: WorkspaceModel) {
+    let key = scope.boardKey
+    model.perform { try $0.applyBoardTemplate(key: key, templateID: id) }
+  }
+
+  func saveTemplate(named name: String, model: WorkspaceModel) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return }
+    let key = scope.boardKey
+    model.perform { try $0.saveBoardTemplate(key: key, name: name) }
+  }
+
+  func deleteTemplate(_ id: String, model: WorkspaceModel) {
+    model.perform { try $0.deleteBoardTemplate(id: id) }
   }
 
   /// Deletes a column, moving the cards filed in it into the first column

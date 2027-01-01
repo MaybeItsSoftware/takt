@@ -57,14 +57,19 @@ final class SyncEndpointsTests: XCTestCase {
       server: "http://localhost:8080", supabaseURL: "http://127.0.0.1:54321/auth/v1", supabaseKey: "eyJhbGciOi.x.y")
     XCTAssertEqual(pasted.serverURL.absoluteString, "http://localhost:8080")
     XCTAssertEqual(pasted.supabaseURL.absoluteString, "http://127.0.0.1:54321")
+
+    let gotrue = try SyncEndpoints.resolve(
+      server: "sync.example.com", supabaseURL: "https://auth.example.com/auth/v1/", supabaseKey: "")
+    XCTAssertEqual(gotrue.serverURL.absoluteString, "https://sync.example.com")
+    XCTAssertEqual(gotrue.supabaseURL.absoluteString, "https://auth.example.com")
+    XCTAssertEqual(gotrue.supabaseKey, "takt-public")
   }
 
   func testWhatCantBeUsedSaysWhy() {
     let cases: [(String, String, String, String)] = [
       ("ftp://sync.example.com", "", "", "sync server address"),
-      ("", "https://abc.supabase.co", "", "publishable key"),
       ("", "", "sb_publishable_own", "URL as well"),
-      ("", "ftp://abc", "sb_publishable_own", "Supabase URL isn't"),
+      ("", "ftp://abc", "sb_publishable_own", "auth server URL isn't"),
       ("", "https://abc.supabase.co", "sb_secret_oops", "secret key"),
       ("", "https://abc.supabase.co", "sb_publishable own", "space"),
     ]
@@ -80,7 +85,16 @@ final class SyncEndpointsTests: XCTestCase {
     let saved = #"{"serverURL":"https://priority-sync.up.railway.app","supabaseURL":"https://abc.supabase.co","supabaseKey":"k"}"#
     let decoded = try JSONDecoder().decode(SyncEndpoints.self, from: Data(saved.utf8))
     XCTAssertEqual(decoded.serverURL, SyncServer.defaultURL)
+    XCTAssertEqual(decoded.supabaseURL.absoluteString, "https://abc.supabase.co")
+    XCTAssertEqual(decoded.supabaseKey, "k")
     XCTAssertEqual(try JSONDecoder().decode(SyncEndpoints.self, from: JSONEncoder().encode(own)), own)
+
+    let retiredHostedAuth =
+      #"{"serverURL":"https://sync.example.com","supabaseURL":"https://rsckzmldfpfjdrvulwke.supabase.co","supabaseKey":"sb_publishable_old"}"#
+    let migrated = try JSONDecoder().decode(SyncEndpoints.self, from: Data(retiredHostedAuth.utf8))
+    XCTAssertEqual(migrated.serverURL.absoluteString, "https://sync.example.com")
+    XCTAssertEqual(migrated.supabaseURL, SyncServer.supabaseURL)
+    XCTAssertEqual(migrated.supabaseKey, SyncServer.supabasePublishableKey)
   }
 
   // MARK: - Checking

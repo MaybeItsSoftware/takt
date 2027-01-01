@@ -712,6 +712,30 @@ impl Tools {
                 ))
             }
 
+            "workspace_board_templates" => Ok(outcome(
+                "Board templates",
+                self.workspace.board_templates()?,
+            )),
+
+            "workspace_board_template_apply" => {
+                let list_id = required_string(arguments, "list_id")?;
+                let template_id = required_string(arguments, "template_id")?;
+                Ok(outcome(
+                    "Board template applied",
+                    self.workspace
+                        .apply_board_template(list_id.trim(), template_id.trim())?,
+                ))
+            }
+
+            "workspace_board_template_save" => {
+                let board = required_string(arguments, "board")?;
+                let name = required_string(arguments, "name")?;
+                Ok(outcome(
+                    "Board template saved",
+                    self.workspace.save_board_template(board.trim(), &name)?,
+                ))
+            }
+
             "workspace_board_columns" => {
                 let payload = self
                     .workspace

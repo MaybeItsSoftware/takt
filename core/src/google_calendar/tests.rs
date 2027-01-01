@@ -3,6 +3,9 @@ use std::sync::Arc;
 use super::*;
 use crate::schema::migrate_workspace;
 
+mod fake;
+mod passes;
+
 const HOUR: i64 = 60 * 60 * 1000;
 const NOW: i64 = 1_800_000_000_000;
 
@@ -81,6 +84,7 @@ fn event(
         updated_ms: Some(updated),
         task_id: task.map(str::to_string),
         html_link: None,
+        repeats: false,
     }
 }
 
@@ -215,6 +219,7 @@ fn task(id: &str, title: &str, start: i64, changed: i64) -> LocalTask {
         id: id.into(),
         title: title.into(),
         shape: Some((Anchor::Start, start, start + HOUR)),
+        starts_on_day: false,
         is_open: true,
         done: false,
         changed_ms: changed,
@@ -224,7 +229,7 @@ fn task(id: &str, title: &str, start: i64, changed: i64) -> LocalTask {
 fn link(id: &str, title: &str, start: i64) -> Link {
     Link {
         task_id: id.into(),
-        event_id: format!("e-{id}"),
+        event_id: google_calendar_event_id(id.into()),
         detached: false,
         agreed: Some(Agreed {
             title: title.into(),
@@ -239,8 +244,9 @@ fn link(id: &str, title: &str, start: i64) -> Link {
 fn both_sides_moving_the_same_field_go_to_the_later_writer() {
     let local = task("t", "Write", NOW + 2 * HOUR, NOW - 10);
     let base = link("t", "Write", NOW + HOUR);
+    let event_id = base.event_id.clone();
     let remote = event(
-        "e-t",
+        &event_id,
         "Write",
         NOW + 3 * HOUR,
         NOW + 4 * HOUR,
@@ -253,6 +259,7 @@ fn both_sides_moving_the_same_field_go_to_the_later_writer() {
         &[remote],
         false,
         false,
+        true,
         NOW,
     );
     assert!(
@@ -262,14 +269,14 @@ fn both_sides_moving_the_same_field_go_to_the_later_writer() {
     );
 
     let older = event(
-        "e-t",
+        &event_id,
         "Write",
         NOW + 3 * HOUR,
         NOW + 4 * HOUR,
         NOW - 20,
         Some("t"),
     );
-    let decisions = decide(&[local], &[base], &[older], false, false, NOW);
+    let decisions = decide(&[local], &[base], &[older], false, false, true, NOW);
     assert!(
         decisions.iter().any(
             |d| matches!(d, Decision::Update { values, .. } if values.start == NOW + 2 * HOUR)
@@ -288,15 +295,16 @@ fn fields_merge_separately() {
     let local = task("t", "Write", NOW + 2 * HOUR, NOW);
     let base = link("t", "Write", NOW + HOUR);
     let remote = event(
-        "e-t",
+        &base.event_id,
         "Write the report",
         NOW + HOUR,
         NOW + 2 * HOUR,
         NOW + 1,
         Some("t"),
     );
-    let decisions = decide(&[local], &[base], &[remote], false, false, NOW);
+    let decisions = decide(&[local], &[base], &[remote], false, false, true, NOW);
     assert!(decisions.contains(&Decision::WriteTask {
+        event_id: google_calendar_event_id("t".into()),
         task_id: "t".into(),
         title: "Write the report".into(),
         start: NOW + 2 * HOUR,
@@ -321,11 +329,12 @@ fn stale_tasks_are_not_created_and_unknown_events_are_not_imported_by_default() 
         std::slice::from_ref(&stranger),
         false,
         false,
+        true,
         NOW,
     );
     assert_eq!(decisions.len(), 1);
     assert!(matches!(&decisions[0], Decision::Create { task_id, .. } if task_id == "new"));
-    let decisions = decide(&[], &[], &[stranger], false, true, NOW);
+    let decisions = decide(&[], &[], &[stranger], false, true, true, NOW);
     assert!(matches!(&decisions[0], Decision::Import { .. }));
 }
 
@@ -341,13 +350,28 @@ fn a_detached_task_comes_back_only_when_its_time_changes() {
             &[],
             false,
             false,
+            true,
             NOW
         )
         .is_empty()
     );
     let moved = task("t", "Write", NOW + 5 * HOUR, NOW);
-    let decisions = decide(&[moved], &[detached], &[], false, false, NOW);
+    let decisions = decide(
+        std::slice::from_ref(&moved),
+        std::slice::from_ref(&detached),
+        &[],
+        false,
+        false,
+        true,
+        NOW,
+    );
     assert!(matches!(&decisions[0], Decision::Create { .. }));
+    // In Google Task mode, a detached and moved task never creates an event.
+    assert!(
+        decide(&[moved], &[detached], &[], false, false, false, NOW)
+            .iter()
+            .all(|d| !matches!(d, Decision::Create { .. }))
+    );
 }
 
 #[test]
@@ -361,12 +385,136 @@ fn a_full_list_without_a_linked_event_detaches_it() {
             &[],
             false,
             false,
+            true,
             NOW
         )
         .is_empty()
     );
-    let decisions = decide(&[local], &[base], &[], true, false, NOW);
+    let decisions = decide(&[local], &[base], &[], true, false, true, NOW);
     assert!(matches!(&decisions[0], Decision::Detach { .. }));
+}
+
+#[test]
+fn past_and_unknown_end_events_are_never_deleted() {
+    let derived = google_calendar_event_id("t".into());
+    // Boundary: end == NOW counts as past.
+    let past_event = event(&derived, "Done", NOW - HOUR, NOW, NOW - HOUR, Some("t"));
+    let past_link = Link {
+        task_id: "t".into(),
+        event_id: derived.clone(),
+        detached: false,
+        agreed: Some(Agreed {
+            title: "Done".into(),
+            start: NOW - HOUR,
+            end: NOW,
+            done: false,
+        }),
+    };
+    let untimed = LocalTask {
+        id: "t".into(),
+        title: "Done".into(),
+        shape: None,
+        starts_on_day: false,
+        is_open: true,
+        done: false,
+        changed_ms: NOW,
+    };
+
+    // Full pass with remote event ending at NOW: drop link, never delete.
+    assert_eq!(
+        decide(
+            std::slice::from_ref(&untimed),
+            std::slice::from_ref(&past_link),
+            std::slice::from_ref(&past_event),
+            true,
+            false,
+            true,
+            NOW,
+        ),
+        vec![Decision::DropLink {
+            task_id: "t".into()
+        }]
+    );
+
+    // Incremental pass (remote absent): uses agreed end <= NOW -> drop link.
+    assert_eq!(
+        decide(
+            std::slice::from_ref(&untimed),
+            std::slice::from_ref(&past_link),
+            &[],
+            false,
+            false,
+            true,
+            NOW,
+        ),
+        vec![Decision::DropLink {
+            task_id: "t".into()
+        }]
+    );
+
+    // Unknown end (agreed = None, remote absent): keep event, drop link.
+    let unknown_link = Link {
+        agreed: None,
+        ..past_link.clone()
+    };
+    assert_eq!(
+        decide(
+            std::slice::from_ref(&untimed),
+            &[unknown_link],
+            &[],
+            false,
+            false,
+            true,
+            NOW,
+        ),
+        vec![Decision::DropLink {
+            task_id: "t".into()
+        }]
+    );
+
+    // Unknown end on remote event (all-day, end_ms = None): keep event, drop link.
+    let mut all_day = past_event.clone();
+    all_day.start_ms = None;
+    all_day.end_ms = None;
+    all_day.start_date = Some("2027-01-15".into());
+    all_day.end_date = Some("2027-01-16".into());
+    assert_eq!(
+        decide(
+            std::slice::from_ref(&untimed),
+            std::slice::from_ref(&past_link),
+            &[all_day],
+            true,
+            false,
+            true,
+            NOW,
+        ),
+        vec![Decision::DropLink {
+            task_id: "t".into()
+        }]
+    );
+
+    // Untagged-link (None, None) branch: past event is never deleted...
+    assert!(
+        decide(
+            std::slice::from_ref(&untimed),
+            &[],
+            &[past_event],
+            true,
+            false,
+            true,
+            NOW,
+        )
+        .is_empty()
+    );
+    // ...while a future event in (None, None) is still deleted.
+    let future_event = event(&derived, "Soon", NOW + HOUR, NOW + 2 * HOUR, NOW, Some("t"));
+    assert_eq!(
+        decide(&[untimed], &[], &[future_event], true, false, true, NOW,),
+        vec![Decision::Delete {
+            task_id: "t".into(),
+            event_id: derived,
+        }]
+    );
 }
 
 // MARK: - Through the workspace
@@ -574,29 +722,35 @@ fn events_made_in_google_become_tasks_only_when_asked() {
 }
 
 #[test]
-fn by_default_tasks_make_no_events_and_takts_old_ones_are_deleted() {
+fn by_default_tasks_make_events_and_explicit_false_switches_to_google_tasks() {
     let (core, inbox) = open();
-    enable(&core, false);
-    core.set_google_calendar_task_events(false, NOW - 4 * HOUR)
-        .unwrap();
-    // Off by default, and the switch reads back.
-    let (fresh, _) = open();
-    assert!(!fresh.google_calendar_task_events().unwrap());
-    assert!(!core.google_calendar_task_events().unwrap());
+    // Unset preference defaults to Calendar events (true).
+    assert!(core.google_calendar_task_events().unwrap());
+    core.set_google_calendar_settings(
+        GoogleCalendarSettings {
+            calendar_id: Some("takt@group.calendar.google.com".into()),
+            import_events: false,
+            agenda_calendar_ids: vec!["primary".into()],
+        },
+        NOW - 4 * HOUR,
+    )
+    .unwrap();
 
     let id = add(&core, &inbox, "Call", Some(NOW + HOUR), None);
-    assert!(reconcile(&core, vec![], true, NOW).pushes.is_empty());
-
-    // An event made while task events were on goes when they are off.
-    core.set_google_calendar_task_events(true, NOW).unwrap();
     let first = reconcile(&core, vec![], true, NOW);
+    assert_eq!(first.pushes.len(), 1);
+    assert_eq!(first.pushes[0].kind, GoogleCalendarPushKind::Create);
     send_all(&core, &first.pushes, NOW);
     assert_eq!(
         core.google_calendar_linked_task_ids().unwrap(),
         std::slice::from_ref(&id)
     );
+
+    // Explicit false switches to Google Task mode: future Takt events are
+    // deleted and unlinked, and new timed tasks do not create events.
     core.set_google_calendar_task_events(false, NOW + 1)
         .unwrap();
+    assert!(!core.google_calendar_task_events().unwrap());
     let standing = event(
         &first.pushes[0].event_id,
         "Call",
@@ -611,6 +765,9 @@ fn by_default_tasks_make_no_events_and_takts_old_ones_are_deleted() {
     send_all(&core, &off.pushes, NOW + 2);
     // Unlinked, so the Google Tasks mirror carries it again.
     assert!(core.google_calendar_linked_task_ids().unwrap().is_empty());
+
+    add(&core, &inbox, "Second", Some(NOW + 2 * HOUR), None);
+    assert!(reconcile(&core, vec![], true, NOW + 3).pushes.is_empty());
 }
 
 #[test]

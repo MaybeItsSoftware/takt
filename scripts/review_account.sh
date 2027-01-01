@@ -1,53 +1,50 @@
 #!/usr/bin/env bash
-# Creates (or resets) the App Review account on Takt's Supabase project (the
-# one still named "priority"). docs/store-listing.md says where it goes.
+# Creates (or resets) the App Review account on Takt's own auth server
+# (auth.takt) and gives it Takt Sync free. docs/store-listing.md says where
+# the password goes.
 #
-#   scripts/review_account.sh                        # new random password
-#   REVIEW_PASSWORD='…' scripts/review_account.sh    # a password of your own
+#   TAKT_HOST=user@server scripts/review_account.sh           # new random password
+#   REVIEW_PASSWORD='…' TAKT_HOST=… scripts/review_account.sh # a password of your own
+#   TAKT_HOST=… scripts/review_account.sh --check             # changes nothing
 #
-# Needs the Supabase CLI, logged in (`supabase login`). Running it again keeps
-# the same account and sets the password again. The password is printed once
-# and stored nowhere; put it in your password manager.
+# --check says whether the account exists and has Takt Sync; with
+# REVIEW_PASSWORD set it also signs in with it.
+#
+# Needs SSH access to the server. The work happens there
+# (scripts/review_account.py), so no server secret comes to this machine.
+# A new password is printed once and stored nowhere; put it in your password
+# manager.
 set -euo pipefail
 
-REF="${TAKT_PROJECT_REF:-rsckzmldfpfjdrvulwke}"
+usage() { echo "usage: TAKT_HOST=user@server $0 [--check]" >&2; exit 2; }
+
+MODE=set
+case "${1:-}" in
+  "") ;;
+  --check) MODE=check ;;
+  *) usage ;;
+esac
+[ -n "${TAKT_HOST:-}" ] || usage
+
 EMAIL="${REVIEW_EMAIL:-appreview@maybeitssoftware.co.uk}"
-URL="https://$REF.supabase.co"
-
-PASSWORD="${REVIEW_PASSWORD:-$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)}"
-if [ "${#PASSWORD}" -lt 8 ]; then echo "The password needs at least 8 characters." >&2; exit 1; fi
-
-KEY=$(supabase projects api-keys --project-ref "$REF" -o json 2>/dev/null | python3 -c '
-import json, sys
-keys = json.load(sys.stdin)
-print(next(k["api_key"] for k in keys if k.get("name") == "service_role"))
-') || { echo "Couldn't read the project's service key. Run: supabase login" >&2; exit 1; }
-
-auth=(-H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json")
-body=$(EMAIL="$EMAIL" PASSWORD="$PASSWORD" python3 -c '
-import json, os
-print(json.dumps({"email": os.environ["EMAIL"], "password": os.environ["PASSWORD"], "email_confirm": True}))')
-
-# Find the account by email, a page of users at a time.
-id=""
-for page in $(seq 1 50); do
-  users=$(curl -fsS "${auth[@]}" "$URL/auth/v1/admin/users?page=$page&per_page=200")
-  found=$(EMAIL="$EMAIL" python3 -c '
-import json, os, sys
-users = json.load(sys.stdin).get("users", [])
-match = [u["id"] for u in users if (u.get("email") or "").lower() == os.environ["EMAIL"].lower()]
-print(match[0] if match else ("" if users else "END"))' <<<"$users")
-  [ "$found" = END ] && break
-  [ -n "$found" ] && { id=$found; break; }
-done
-
-if [ -n "$id" ]; then
-  curl -fsS -X PUT "${auth[@]}" "$URL/auth/v1/admin/users/$id" -d "$body" >/dev/null
-  echo "Updated $EMAIL and set its password."
-else
-  curl -fsS -X POST "${auth[@]}" "$URL/auth/v1/admin/users" -d "$body" >/dev/null
-  echo "Created $EMAIL (confirmed, so it never needs to receive mail)."
+PASSWORD="${REVIEW_PASSWORD:-}"
+if [ "$MODE" = set ]; then
+  [ -n "$PASSWORD" ] || PASSWORD=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)
+  if [ "${#PASSWORD}" -lt 8 ]; then echo "The password needs at least 8 characters." >&2; exit 1; fi
 fi
+
+# The settings travel on stdin ahead of the program, so the password is never
+# in a command line on either machine.
+here=$(cd "$(dirname "$0")" && pwd)
+{
+  REVIEW_EMAIL="$EMAIL" REVIEW_PASSWORD="$PASSWORD" REVIEW_MODE="$MODE" python3 -I -c '
+import os
+names = ("REVIEW_EMAIL", "REVIEW_PASSWORD", "REVIEW_MODE")
+print("import os; os.environ.update(%r)" % {n: os.environ[n] for n in names})'
+  cat "$here/review_account.py"
+} | ssh "$TAKT_HOST" python3 -
+
+[ "$MODE" = set ] || exit 0
 
 cat <<EOF
 

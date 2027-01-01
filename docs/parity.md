@@ -31,7 +31,7 @@ Last checked against `main` on 6 October 2026.
 | Undo, redo and history | Done | Same journal and the same labels |
 | Search | Done | In the Find tab, under commands and lists |
 | Command palette | Done | The Find tab, by touch: commands, lists and tasks in one field, ranked by the core (`core/src/palette.rs`). `Ctrl+K` with a hardware keyboard. See [the phones' UX](mobile-ux.md) |
-| Typed command language (`CommandEngine`) | Not on a phone | It has no surface on the Mac either |
+| Typed commands (`due tomorrow 9am`) | Not on a phone | On the Mac they are typed into the palette |
 
 ## Dailies and habits
 
@@ -63,7 +63,7 @@ Last checked against `main` on 6 October 2026.
 | Default theme Zed One with IBM Plex Sans and Lilex | Done | The fonts are bundled in `res/font` and survive release shrinking. `BundledFontsTest` pins the mapping |
 | Built-in themes, theme files, import, follow the device's choice | Done | Shared conformance fixtures in `shared/themes` |
 | Theme gallery with miniatures | Done, as a list | Themes are listed by name, without miniatures |
-| Font controls: interface, heading and numeral families, text size (cc8a82d, 8108dae) | Done | Settings → Type. `ThemeTypographyOverride` in `:core`, merged over the theme as on the Mac and kept per device. The faces are the seven bundled families; a phone cannot offer fonts installed on the system. The size scales the theme's own sizes, on top of the system font scale |
+| Font controls: interface, heading and numeral families, text size (cc8a82d, 8108dae) | Done | Settings → Appearance → Fonts (iPhone: Settings → Fonts). `ThemeTypographyOverride` in `:core`, merged over the theme as on the Mac and kept per device. The faces are the seven bundled families; a phone cannot offer fonts installed on the system. The size scales the theme's own sizes, on top of the system font scale |
 | Completion celebrations (Strike, Spark, Fold, None) | Done | |
 | Celebration preview in Settings | Done | Plays on a sample row when chosen, or with Preview |
 

@@ -43,6 +43,8 @@ sealed interface ListDialog {
     data object AddColumn : ListDialog
     data class RemoveColumn(val id: String, val title: String) : ListDialog
     data class RenameColumn(val id: String, val title: String) : ListDialog
+    data object Templates : ListDialog
+    data object SaveTemplate : ListDialog
 }
 
 /**

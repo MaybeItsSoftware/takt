@@ -221,3 +221,38 @@ fn soonest_first_and_capped() {
     assert_eq!(capped.len(), 2);
     assert_eq!(capped[1].id, "today.2026-11-06");
 }
+
+fn starts(connection: &Connection, id: &str, start_at: &str) {
+    connection
+        .execute(
+            "INSERT INTO task_metadata (taskId, tagsJSON, externalLinksJSON, startAt, updatedAt)
+             VALUES (?1, '[]', '[]', ?2, ?3)",
+            params![id, start_at, T],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_start_time_goes_off_then_and_a_start_day_does_not() {
+    let connection = workspace();
+    task(&connection, "a", "Scoliosis", None);
+    starts(&connection, "a", "2026-11-06 18:00:00.000");
+    // Midnight in London: a day, not a time.
+    task(&connection, "day", "Sometime", None);
+    starts(&connection, "day", "2026-11-07 00:00:00.000");
+    // Starting when it is due rings once, as due.
+    task(&connection, "both", "Call", Some("2026-11-06 15:00:00.000"));
+    starts(&connection, "both", "2026-11-06 15:00:00.000");
+    let settings = ReminderSettings {
+        due_time: true,
+        ..ReminderSettings::default()
+    };
+    let got = read(&connection, &settings, 7);
+    let ids: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["due.both", "start.a"]);
+    assert_eq!(got[1].title, "Starting now");
+    assert_eq!(got[1].body, "Scoliosis");
+    assert_eq!(got[1].fire_at_ms, ms("2026-11-06 18:00:00.000"));
+    assert_eq!(got[1].task_id.as_deref(), Some("a"));
+    assert!(read(&connection, &ReminderSettings::default(), 7).is_empty());
+}

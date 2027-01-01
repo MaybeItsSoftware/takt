@@ -140,6 +140,9 @@ impl App {
         if is_list {
             entries.push(self.item("taskPromoteList", "Pin to the sidebar"));
         }
+        if self.places_on() {
+            entries.push(self.item(super::places::TASK_PLACES, "Places…"));
+        }
         entries.push(self.item("taskAddLink", "Add a link…"));
         let links = self.task_links(task_id);
         for (ix, link) in links.iter().enumerate().take(5) {
@@ -275,7 +278,7 @@ impl App {
     /// The menu for a pane's empty space: what to add, how to look.
     pub fn open_pane_menu(&mut self, x: f32, y: f32) {
         self.region = Region::Tasks;
-        let entries = vec![
+        let mut entries = vec![
             self.item("taskNew", "New task"),
             MenuEntry::Divider,
             self.item("planHideCompleted", "Hide or show completed"),
@@ -283,6 +286,9 @@ impl App {
             self.item("folderExpandAll", "Expand all"),
             self.item("goCommandPalette", "Command palette…"),
         ];
+        if self.takes_templates() {
+            entries.insert(1, self.item("planBoardTemplates", "Board templates…"));
+        }
         let entries = entries
             .into_iter()
             .filter(|entry| match entry {
@@ -290,6 +296,53 @@ impl App {
                 MenuEntry::Divider => true,
             })
             .collect();
+        self.context_menu = Some(ContextMenu {
+            x,
+            y,
+            entries,
+            index: None,
+        });
+    }
+
+    /// Board templates: put one on this board, save this board as one, or
+    /// delete a saved one.
+    pub fn open_template_menu(&mut self, x: f32, y: f32) {
+        if !self.takes_templates() {
+            self.message = Some("Templates go on one list's board.".into());
+            return;
+        }
+        let item = |title: String, action: String, destructive| {
+            MenuEntry::Item(MenuItem {
+                title,
+                action,
+                keys: String::new(),
+                destructive,
+            })
+        };
+        let templates = self.store.core.board_templates().unwrap_or_default();
+        let mut entries: Vec<MenuEntry> = templates
+            .iter()
+            .map(|t| {
+                item(
+                    format!("Use “{}”", t.name),
+                    format!("template:apply:{}", t.id),
+                    false,
+                )
+            })
+            .collect();
+        entries.push(MenuEntry::Divider);
+        entries.push(item(
+            "Save columns as template…".into(),
+            "template:save".into(),
+            false,
+        ));
+        entries.extend(templates.iter().filter(|t| !t.built_in).map(|t| {
+            item(
+                format!("Delete “{}”", t.name),
+                format!("template:delete:{}", t.id),
+                true,
+            )
+        }));
         self.context_menu = Some(ContextMenu {
             x,
             y,
@@ -515,6 +568,10 @@ impl App {
             if let Ok(ix) = ix.parse::<usize>() {
                 self.go_to_history_step(ix);
             }
+            return;
+        }
+        if let Some(rest) = action.strip_prefix("template:") {
+            self.run_template_action(rest);
             return;
         }
         if action.starts_with("link-") && self.run_link_action(action) {

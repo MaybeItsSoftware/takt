@@ -111,18 +111,46 @@ fn a_command_word_with_nothing_after_it_is_unknown() {
 }
 
 #[test]
-fn priority_ranks() {
-    for rank in 1..=9 {
-        assert_eq!(p(&format!("priority {rank}")), C::Priority { rank });
-    }
-    assert_eq!(p("priority 10"), C::Priority { rank: 10 });
-    assert_eq!(p("priority 99"), C::Priority { rank: 99 });
+fn tag_strips_a_leading_hash() {
     assert_eq!(
-        p("priority 0"),
-        C::Unknown {
-            input: "priority 0".into()
+        p("tag #errand"),
+        C::Tag {
+            tag: "errand".into()
         }
     );
+    assert_eq!(
+        p("untag #errand"),
+        C::Untag {
+            tag: "errand".into()
+        }
+    );
+    assert_eq!(
+        p("tag #"),
+        C::Unknown {
+            input: "tag #".into()
+        }
+    );
+    assert_eq!(
+        p("untag #"),
+        C::Unknown {
+            input: "untag #".into()
+        }
+    );
+}
+
+#[test]
+fn priority_ranks() {
+    for rank in 1..=4 {
+        assert_eq!(p(&format!("priority {rank}")), C::Priority { rank });
+    }
+    for out_of_range in ["priority 0", "priority 5", "priority 10", "priority 99"] {
+        assert_eq!(
+            p(out_of_range),
+            C::Unknown {
+                input: out_of_range.into()
+            }
+        );
+    }
     assert_eq!(p("priority back"), C::PriorityBack);
     assert_eq!(p("priority end"), C::PriorityBack);
     assert_eq!(p("priority clear"), C::ClearPriority);

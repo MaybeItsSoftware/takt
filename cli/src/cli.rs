@@ -225,6 +225,21 @@ pub enum Command {
     /// List the tools this binary exposes.
     Tools,
 
+    /// Print a shell completion script.
+    ///
+    /// Generated from this binary's own command definitions, so it always
+    /// matches the commands and flags it accepts. For example:
+    ///
+    ///   zsh:   takt completions zsh > ~/.zfunc/_takt   (with ~/.zfunc on $fpath)
+    ///   bash:  takt completions bash > ~/.local/share/bash-completion/completions/takt
+    ///   fish:  takt completions fish > ~/.config/fish/completions/takt.fish
+    #[command(verbatim_doc_comment)]
+    Completions {
+        /// The shell to complete for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+
     /// Call a tool by name with raw JSON arguments.
     Call {
         /// Tool name, as listed by `takt tools`.
@@ -720,6 +735,19 @@ pub enum WsCommand {
         #[arg(long, value_name = "COLUMN_ID")]
         to: Option<String>,
     },
+    /// Board templates: the built-in ones and the saved ones.
+    Templates,
+    /// Give a list's board a template's columns.
+    TemplateApply {
+        list_id: String,
+        template_id: String,
+    },
+    /// Save a board's columns as a template.
+    TemplateSave {
+        /// A list id, everything or default.
+        board: String,
+        name: String,
+    },
     /// The agent's standing instructions: every scope's, or one's.
     Instructions {
         #[command(flatten)]
@@ -922,7 +950,7 @@ pub fn resolve(cli: &Cli) -> Result<(String, Map<String, Value>)> {
     let name = match command {
         // Not tool calls: they configure or introspect this binary rather than
         // touching any data, so they are handled before dispatch.
-        Command::Mcp | Command::Tools | Command::Auth { .. } => {
+        Command::Mcp | Command::Tools | Command::Completions { .. } | Command::Auth { .. } => {
             unreachable!("handled before dispatch")
         }
 
@@ -1545,6 +1573,20 @@ fn resolve_workspace(
             arguments.insert("column_id".into(), json!(column_id));
             insert_if_some(arguments, "move_to", to.as_deref());
             "workspace_board_column_delete"
+        }
+        WsCommand::Templates => "workspace_board_templates",
+        WsCommand::TemplateApply {
+            list_id,
+            template_id,
+        } => {
+            arguments.insert("list_id".into(), json!(list_id));
+            arguments.insert("template_id".into(), json!(template_id));
+            "workspace_board_template_apply"
+        }
+        WsCommand::TemplateSave { board, name } => {
+            arguments.insert("board".into(), json!(board));
+            arguments.insert("name".into(), json!(name));
+            "workspace_board_template_save"
         }
         WsCommand::Instructions { scope } => {
             scope.insert(arguments);
@@ -2676,6 +2718,13 @@ fn format_duration(seconds: i64) -> String {
     } else {
         format!("{minutes}m")
     }
+}
+
+/// Writes the completion script for `shell` to `out`, naming the command
+/// `takt` whatever the binary was invoked as.
+pub fn write_completions(shell: clap_complete::Shell, out: &mut dyn std::io::Write) {
+    use clap::CommandFactory;
+    clap_complete::generate(shell, &mut Cli::command(), "takt", out);
 }
 
 pub fn run(tools: Tools, cli: &Cli) -> Result<()> {

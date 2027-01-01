@@ -324,6 +324,12 @@ resets there and then. A client built before it ignores the rows and never
 resets; on it the context simply carries over, and a reset another device
 made reaches it as an ordinary context change.
 
+Places on the map came with no migration, for the same reason: they are
+`preferences` rows, `places.place.<id>` for a place as JSON and
+`places.link.<series id>.<place id>` for a task tied to one
+(`core/src/places.rs`, [places](places.md)). A client built before them
+keeps and syncs the rows and shows nothing of them.
+
 `v37_shared_lists` adds three tables of the device's own, none of them
 synced or journalled: `sync_spaces` (the shared lists this account is in, as
 the last pull listed them: space, list, role, members), `sync_row_spaces`
@@ -445,6 +451,24 @@ are GRDB's `"yyyy-MM-dd HH:mm:ss.SSS"` text in UTC, and booleans are `0`/`1`.
 - `POST /v1/account/delete` deletes the account's rows, its devices and the
   Supabase user. The app asks the user to confirm first. Every device keeps
   its local copy.
+
+  The body may be empty, or carry what the server needs to revoke Sign in with
+  Apple: `{ "apple": { "code", "client": "app" } }`. GoTrue keeps no Apple
+  token after a native sign-in, so the iPhone shows Apple's sheet again for a
+  fresh authorization code, which the server swaps for a token and revokes.
+  That happens after the account is deleted, so Apple can't stop it, and the
+  answer adds `"appleRevoked": true | false`. On `false` the app says how to
+  remove Takt in the iPhone's settings.
+
+  The Mac and Android apps don't send this yet. They sign in with Apple on the
+  web, where GoTrue hands the session a `provider_refresh_token`; they should
+  sign in again before deleting and send that as `{ "apple": {
+  "refreshToken", "client": "web" } }`.
+
+A connected assistant (a token carrying the `client_id` of an OAuth client,
+`docs/remote-mcp.md`) works as one more device: `GET /v1/account`, `POST
+/v1/devices`, `POST /v1/push` and `GET /v1/changes`. Everything else answers
+it `403`.
 
 ### Signing in on the Mac and iPhone
 

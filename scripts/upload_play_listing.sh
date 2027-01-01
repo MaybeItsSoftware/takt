@@ -20,12 +20,11 @@ import re, sys, pathlib
 doc = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2])
 field = lambda label: re.search(r"\*\*" + re.escape(label) + r"\*\*[^\n]*?\n?`([^`]+)`", doc).group(1)
-description = re.search(r"\*\*Description\*\* \[4000\]:\s*```\n(.*?)```", doc, re.S).group(1)
-# Play reflows paragraphs; the doc's are wrapped at 76 columns for reading.
-paragraphs = [re.sub(r"\n(?!•) *", " ", p.strip()) for p in description.strip().split("\n\n")]
+description = re.search(r"\*\*Play description\*\*.*?```\n(.*?)```", doc, re.S).group(1)
+# The Play block is written line for line as it should appear.
 (out / "title.txt").write_text(field("Name"))
 (out / "short_description.txt").write_text(field("Short description"))
-(out / "full_description.txt").write_text("\n\n".join(paragraphs))
+(out / "full_description.txt").write_text(description.strip())
 for name in ("title", "short_description", "full_description"):
     limit = {"title": 30, "short_description": 80, "full_description": 4000}[name]
     text = (out / f"{name}.txt").read_text()

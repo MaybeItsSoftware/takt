@@ -1,0 +1,7 @@
+# The map library the Mac app links (scripts/build_maplibre_core.sh), so that
+# any cargo command run in this repository finds it. Only the
+# `maplibre_native` crate reads these.
+[env]
+MLN_PRECOMPILE = "1"
+MLN_CORE_LIBRARY_PATH = { value = "build/maplibre/libtakt-maplibre-core.a", relative = true }
+MLN_CORE_LIBRARY_HEADERS_PATH = { value = "build/maplibre/headers.tar.gz", relative = true }

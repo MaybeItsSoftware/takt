@@ -6,16 +6,20 @@
 
 use crate::keys::Bindings;
 use crate::state::sidebar::RowKind;
+use crate::state::typed::{Typed, read};
 use crate::state::{App, Overlay, Region};
 use crate::text_field::TextField;
+use takt_core::keymap::{CommandEntry, CommandSurface};
 use takt_core::palette::{PaletteCandidate, palette_rank, palette_rank_commands};
 
 /// What picking a row does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     Command(String),
     /// A command typed in full: `due fri`, `tag errand`.
     Typed(String),
+    /// Puts text in the palette's field to be finished, and leaves it up.
+    Fill(String),
     Place(RowKind),
     Task {
         id: String,
@@ -95,6 +99,17 @@ impl OverlayState {
         }
     }
 
+    /// Return on a row that only fills the field. True when it did.
+    pub fn fill(&mut self, app: &App) -> bool {
+        let Some(Pick::Fill(text)) = self.picked() else {
+            return false;
+        };
+        self.field = TextField::new(&text);
+        self.index = 0;
+        self.refresh(app);
+        true
+    }
+
     pub fn picked(&self) -> Option<Pick> {
         self.items.get(self.index).map(|item| item.pick.clone())
     }
@@ -156,35 +171,113 @@ pub fn apply(app: &mut App, pick: Pick) {
             }
         }
         Pick::Setting(id) => app.change_setting(&id),
-        Pick::Nothing => {}
+        // The palette's own, before it gets here (`OverlayState::fill`).
+        Pick::Fill(_) | Pick::Nothing => {}
+    }
+}
+
+/// What `:` offers before a command is typed: the text Return puts in the
+/// field, an example of it, and what it does.
+const TYPED_EXAMPLES: [(&str, &str, &str); 10] = [
+    ("due ", "due tomorrow 9am", "Due date and time"),
+    ("start ", "start next monday", "Start date"),
+    ("repeat ", "repeat every 2 weeks", "Repeat"),
+    ("tag ", "tag errand", "Add a tag"),
+    ("untag ", "untag errand", "Remove a tag"),
+    ("priority ", "priority 1", "Priority"),
+    ("times ", "times 3", "Times before it is done"),
+    ("list ", "list groceries", "Go to a list"),
+    ("clear due", "clear due", "Remove the due date"),
+    ("done", "done", "Complete"),
+];
+
+/// The row that runs `input`, a command typed in full.
+fn typed_item(app: &App, input: &str, label: String, needs_task: bool) -> Item {
+    Item {
+        title: label,
+        detail: match (needs_task, app.selected_task.is_some()) {
+            (true, true) => "on the selection".into(),
+            (true, false) => "select a task first".into(),
+            (false, _) => String::new(),
+        },
+        keys: "↩".into(),
+        pick: Pick::Typed(input.to_string()),
+    }
+}
+
+fn note(title: String) -> Item {
+    Item {
+        title,
+        detail: String::new(),
+        keys: String::new(),
+        pick: Pick::Nothing,
+    }
+}
+
+/// The palette after `:`: typed commands only.
+fn typed_commands(app: &App, input: &str) -> Vec<Item> {
+    match read(input, &app.store.zone) {
+        Typed::Runs { label, needs_task } => vec![typed_item(app, input, label, needs_task)],
+        Typed::Unreadable(why) => vec![note(why)],
+        Typed::Not => {
+            let typed = input.to_lowercase();
+            let examples: Vec<Item> = TYPED_EXAMPLES
+                .iter()
+                .filter(|(fill, ..)| fill.starts_with(&typed) || typed.starts_with(fill.trim()))
+                .map(|(fill, example, does)| Item {
+                    title: format!(":{example}"),
+                    detail: (*does).into(),
+                    keys: String::new(),
+                    pick: Pick::Fill(format!(":{fill}")),
+                })
+                .collect();
+            if examples.is_empty() {
+                vec![note("Not a typed command".into())]
+            } else {
+                examples
+            }
+        }
     }
 }
 
 fn commands(app: &App, query: &str) -> Vec<Item> {
-    let runnable: Vec<_> = app
+    if let Some(input) = query.strip_prefix(':') {
+        return typed_commands(app, input.trim());
+    }
+    let mut runnable: Vec<_> = app
         .bindings
         .commands
         .iter()
         .filter(|entry| app.palette_can_run(&entry.id))
         .cloned()
         .collect();
-    let ranked = palette_rank_commands(query.into(), runnable, app.prefs.recent_commands.clone());
-    let typed = crate::state::typed::describe(query).map(|label| Item {
-        title: label,
-        detail: if app.selected().is_some() {
-            "on the selection".into()
-        } else {
-            String::new()
-        },
-        keys: "↩".into(),
-        pick: Pick::Typed(query.to_string()),
-    });
+    runnable.extend(app.place_commands().map(|(id, title)| CommandEntry {
+        id: id.into(),
+        title: title.into(),
+        group: "Places".into(),
+        keys: Vec::new(),
+        surface_keys: Vec::new(),
+        surface: CommandSurface::Anywhere,
+        motion: false,
+        note: None,
+    }));
+    let ranked = palette_rank_commands(
+        query.into(),
+        runnable.clone(),
+        app.prefs.recent_commands.clone(),
+    );
+    // A command typed in full needs no `:`, and comes first.
+    let typed = match read(query, &app.store.zone) {
+        Typed::Runs { label, needs_task } => Some(typed_item(app, query, label, needs_task)),
+        Typed::Unreadable(why) if ranked.is_empty() => Some(note(why)),
+        _ => None,
+    };
     typed
         .into_iter()
         .chain(
             ranked
                 .into_iter()
-                .filter_map(|id| app.bindings.entry(&id))
+                .filter_map(|id| runnable.iter().find(|entry| entry.id == id))
                 .map(|entry| Item {
                     title: entry.title.clone(),
                     detail: entry.group.clone(),
@@ -418,4 +511,121 @@ fn settings(app: &App, query: &str) -> Vec<Item> {
             pick: Pick::Setting(row.id.clone()),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Days, Local, TimeZone, Timelike};
+
+    /// An app on a throwaway workspace, one task selected, the palette up.
+    fn palette(name: &str) -> (App, OverlayState, std::path::PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("takt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = App::open_for_test(&dir.join("test.sqlite"));
+        let list = app.lists[0].id.clone();
+        let task = app.new_task_from("Book the room", &list).expect("a task");
+        let now = crate::state::store::now_ms();
+        let id = app.store.core.create_task(task, now).expect("created");
+        app.reload_rows();
+        app.selected_task = Some(id.clone());
+        app.open_overlay(Overlay::CommandPalette);
+        (app, OverlayState::default(), dir, id)
+    }
+
+    fn type_in(app: &App, state: &mut OverlayState, text: &str) {
+        state.field = TextField::new(text);
+        state.index = 0;
+        state.refresh(app);
+    }
+
+    /// Return, as the window does it.
+    fn enter(app: &mut App, state: &mut OverlayState) {
+        if state.fill(app) {
+            return;
+        }
+        let pick = state.picked().expect("a row");
+        state.reset();
+        apply(app, pick);
+    }
+
+    #[test]
+    fn a_typed_due_date_is_set_on_the_selection_with_and_without_the_colon() {
+        for (name, typed) in [
+            ("typed-colon", ":due tomorrow 9am"),
+            ("typed-bare", "due tomorrow 9am"),
+        ] {
+            let (mut app, mut state, dir, id) = palette(name);
+            type_in(&app, &mut state, typed);
+            assert_eq!(state.items[0].title, "Due tomorrow 9am");
+            enter(&mut app, &mut state);
+            let due = app
+                .store
+                .core
+                .editor_snapshot(id)
+                .expect("the task")
+                .due_at_ms
+                .expect("a due moment");
+            let due = Local.timestamp_millis_opt(due).unwrap();
+            let tomorrow = Local::now().date_naive() + Days::new(1);
+            assert_eq!(
+                (due.date_naive(), due.hour(), due.minute()),
+                (tomorrow, 9, 0)
+            );
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_colon_lists_the_commands_and_return_fills_one_in() {
+        let (mut app, mut state, dir, _) = palette("typed-examples");
+        type_in(&app, &mut state, ":");
+        assert_eq!(state.items.len(), TYPED_EXAMPLES.len());
+        type_in(&app, &mut state, ":du");
+        enter(&mut app, &mut state);
+        assert_eq!(state.field.text, ":due ");
+        assert_eq!(app.overlay, Some(Overlay::CommandPalette));
+        type_in(&app, &mut state, ":make tea");
+        assert_eq!(state.items[0].pick, Pick::Nothing);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn every_example_is_a_command_that_runs() {
+        for (fill, example, _) in TYPED_EXAMPLES {
+            assert!(example.starts_with(fill), "{example}");
+            assert!(
+                matches!(read(example, "Europe/London"), Typed::Runs { .. }),
+                "{example}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_typed_row_never_hides_the_command_that_was_asked_for() {
+        let (app, mut state, dir, _) = palette("typed-shadow");
+        for query in ["settings", "start focus"] {
+            type_in(&app, &mut state, query);
+            assert!(
+                matches!(state.items.first().map(|i| &i.pick), Some(Pick::Command(_))),
+                "{query}: {:?}",
+                state.items.first()
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_unreadable_value_or_no_selection_changes_nothing_and_says_why() {
+        let (mut app, mut state, dir, id) = palette("typed-refused");
+        type_in(&app, &mut state, ":repeat fortnightly");
+        assert_eq!(state.items[0].pick, Pick::Nothing);
+        app.apply_typed("repeat fortnightly");
+        let task = app.store.core.editor_snapshot(id).expect("the task");
+        assert_eq!(task.metadata.recurrence_rule, None);
+        app.selected_task = None;
+        app.apply_typed("tag errand");
+        assert_eq!(app.message.as_deref(), Some("Select a task first."));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -61,7 +61,7 @@ only while nothing is typed in the filter; after that it is a space in it):
 | Appearance | The theme gallery, light/dark/system, the interface, heading and numeral fonts, the text size, and the completion celebration (its switch, its style and its sound) |
 | Keyboard | The two global hotkeys (show the window, and the focus panel `⌃⌥⇧⌘F`, which also adds tasks — see *The focus panel*), the list Quick Add captures into; the shortcut rows show only while global hotkeys are on |
 | AI | **AI features** (on by default; off hides the agent panel, quick ask and MCP, and sends nothing to an AI), and MCP: adding Takt's server to the assistants on this Mac |
-| Plugins | A heading in the sidebar with a page under it for each built-in plugin — Google Calendar, Google Tasks, Google Drive, Checkvist, Obsidian, the Markdown editor — each with its switch beside its name. The Google plugins fold under a **Google** entry (its chevron folds them away) with a switch of its own: off, every Google plugin stops, and each keeps its own switch for when Google is on again. Its page holds that switch and the Google sign-in (**Connect Google Calendar, Tasks & Drive**, which is not your Takt account); each plugin's own switch is what turns its mirroring or linking on, with nothing further to switch inside it. Google signs in through Takt's own client; **Use your own Google client** (off by default) asks for a client ID from a Cloud project of yours and only then shows its ID and secret rows, and turning it off forgets them and signs Google out. A plugin's page holds its switch and, while it is on, its settings. Off, a plugin's settings, link-picker rows and background work go |
+| Plugins | A heading in the sidebar with a page under it for each built-in plugin — Google Calendar, Google Tasks, Google Drive, Checkvist, Obsidian, the Markdown editor, progress metrics, Places ([tasks on a map](docs/places.md), off until you turn it on) — each with its switch beside its name. The Google plugins fold under a **Google** entry (its chevron folds them away) with a switch of its own: off, every Google plugin stops, and each keeps its own switch for when Google is on again. Its page holds that switch and the Google sign-in (**Connect Google Calendar, Tasks & Drive**, which is not your Takt account); each plugin's own switch is what turns its mirroring or linking on, with nothing further to switch inside it. Google signs in through Takt's own client; **Use your own Google client** (off by default) asks for a client ID from a Cloud project of yours and only then shows its ID and secret rows, and turning it off forgets them and signs Google out. A plugin's page holds its switch and, while it is on, its settings. Off, a plugin's settings, link-picker rows and background work go |
 | Sync | The account that keeps the Mac and phones on one workspace, drawn as an account screen: choose **Takt Sync** or **Your own server** ([self-hosting](docs/self-hosting.md); it asks for the address), then sign in with Apple, Google or email, or create an account. Signed in, the card shows who you are, when it last synced, your devices and Takt Sync, with Sync now, the password, Sign out and Delete account. Changing server signs you out |
 | Advanced | Export the workspace as Markdown or JSON, diagnostics, the app's data folder, `keymap.json` (open, reload), and the themes folder (open, reload, export the theme as JSON) |
 
@@ -802,13 +802,14 @@ because "what can I press here" is a fair question about them.
 
 ### Typed commands
 
-Separately from the palette above, `CommandEngine` parses a text command
-language inherited from the Checkvist-era menu bar panel. **It has no
-surface**: the executor that ran these commands had no caller once the panel
-went, and was deleted. The families below parse and are tested but cannot be
-reached from the app. They are documented because the parser is still there and
-still correct, not because you can type them today. Most accept several spellings: `unrepeat`, `no
-repeat`, `remove repeat` and `clear repeat` all do the same thing.
+The palette also takes a command typed in full. `Cmd+K` (or `/`), then type it,
+`due tomorrow 9am` for instance, and press `Return`: it runs on the selected
+task. Start with `:` to see only typed commands: `:` alone lists examples, `Return`
+on one fills it in to be finished, and a date or repeat rule that can't be read
+says so instead of running. Without the `:`, a command typed in full is the
+first row, ahead of the palette's own matches. Most accept several spellings:
+`unrepeat`, `no repeat`, `remove repeat` and `clear repeat` all do the same
+thing.
 
 | Family | Commands |
 | --- | --- |
@@ -817,23 +818,18 @@ repeat`, `remove repeat` and `clear repeat` all do the same thing.
 | **Start date** | `start <value>`, `clear start` (`edit start` is unrelated: it opens the title for editing with the cursor at its start) |
 | **Repeat** | `repeat <rule>`, `repeat daily`, `repeat every <n> <unit>`, `clear repeat` |
 | **Tags** | `tag <name>`, `untag <name>` |
-| **Priority** | `priority <1-9>`, `priority back`, `clear priority` |
+| **Priority** | `priority <1-4>`, `priority back`, `clear priority` |
 | **Times** | `times <n>` (or `×<n>`, `x<n>`), `once` / `clear times` — a task done *n* times before it is done: each tick short of *n* counts (the row shows `2/3`) and the *n*th completes it; on a daily the count is per day |
-| **Outline** | `expand`, `collapse`, `expand all`, `collapse all`, `enter children`, `exit parent`, `move up`, `move down`, `add sibling`, `add child`, `open link`, `edit` |
-| **View** | `list <name>`, `toggle children` / `toggle subtree`, `toggle context`, `toggle hide future`, `command palette` |
-| **Timer** | `toggle timer`, `pause timer` |
-| **Calendar** | `sync google calendar`, `open google calendar` |
-| **MCP** | `mcp guide`, `mcp config`, `copy mcp config`, `refresh mcp path` |
-| **App** | `preferences`, `search`, `quick add`, `refresh lists`, `upload offline tasks`, `window`, `diagnostics` |
+| **Outline** | `expand`, `collapse`, `expand all`, `collapse all`, `enter children`, `exit parent`, `move up`, `move down`, `add sibling`, `add child`, `edit` |
+| **View** | `list <name>`, `command palette` |
+| **Timer** | `toggle timer` |
+| **App** | `search` |
 
 Due values understand natural language and times: `due today 14:30`, `due tomorrow 9am`, `due next week`, `due 4pm fri`, `due next monday morning`. The time words `morning`, `noon`, `afternoon`, `evening`, `midnight`, `eod` and `cob` all resolve to configurable named times.
 
 There is no typed-command family for the matrix or the board: the parser never
 grew one, and the keys (`Alt+1`–`Alt+4`, `Cmd+←` / `Cmd+→`) are the only way to
-place a task on the matrix or move a card. The **View** and **Timer** families
-act on the Checkvist-side state the removed menu bar panel rendered. What they
-change no longer has a surface either, so they are doubly stranded — a workspace
-that has not finished migrating, reachable by nothing.
+place a task on the matrix or move a card.
 
 ## Views
 
@@ -1541,6 +1537,8 @@ cd takt
 ./scripts/install_local.sh
 
 # Its tests, and the shared core's
+# (the map library it links is built once first; needs cmake and ninja)
+scripts/build_maplibre_core.sh
 cargo test --manifest-path desktop/Cargo.toml
 cargo test --manifest-path core/Cargo.toml
 

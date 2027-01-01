@@ -101,4 +101,27 @@ final class ThemeTypographyOverrideTests: XCTestCase {
     XCTAssertEqual(BundledFontFamily.named("Arvo")?.design, .serif)
     XCTAssertNil(BundledFontFamily.named("Comic Sans MS"))
   }
+
+  func testARoleIsSetReadAndHandedBack() {
+    for role in ThemeFontRole.allCases {
+      let set = ThemeTypographyOverride().setting("Inter", for: role)
+      XCTAssertEqual(set.family(for: role), "Inter")
+      XCTAssertEqual(ThemeFontRole.allCases.filter { set.family(for: $0) != nil }, [role])
+      XCTAssertTrue(set.setting(nil, for: role).isEmpty)
+    }
+  }
+
+  func testEveryPickerOffersEveryFamilyWithTheSuitedOnesFirst() {
+    for role in ThemeFontRole.allCases {
+      let ordered = BundledFontFamily.ordered(for: role)
+      XCTAssertEqual(ordered.count, BundledFontFamily.all.count)
+      XCTAssertEqual(ordered.first?.design == .monospaced, role == .mono)
+    }
+  }
+
+  func testTheNearestTextStepIsOneOnOffer() {
+    XCTAssertEqual(ThemeTypographyOverride.nearestTextScale(1.19), 1.2)
+    XCTAssertEqual(ThemeTypographyOverride.nearestTextScale(0.1), 0.85)
+    XCTAssertEqual(ThemeTypographyOverride.nearestTextScale(5), 1.3)
+  }
 }

@@ -43,6 +43,7 @@ pub mod navigation;
 pub mod notes_editor;
 pub mod outline;
 pub mod pickers;
+pub mod places;
 pub mod plugins;
 pub mod prefs;
 pub mod reminders;
@@ -92,6 +93,8 @@ pub enum ViewMode {
     Board,
     Outline,
     Matrix,
+    /// The Places plugin's; only while it is on.
+    Map,
 }
 
 impl ViewMode {
@@ -100,6 +103,7 @@ impl ViewMode {
             ViewMode::Board => "Board",
             ViewMode::Outline => "Outline",
             ViewMode::Matrix => "Matrix",
+            ViewMode::Map => "Map",
         }
     }
 }
@@ -260,6 +264,8 @@ pub struct App {
     pub metrics: metrics::Metrics,
     /// The Markdown editor, while it is open (`notes_editor.rs`).
     pub notes_editor: Option<notes_editor::NotesEditor>,
+    /// The Places plugin's places, and one being put on the map.
+    pub map_places: places::MapPlaces,
     /// When reminders were last read.
     pub reminders_looked_ms: i64,
     /// Text the agent's message box opens with.
@@ -449,6 +455,7 @@ impl App {
             links: Default::default(),
             metrics: Default::default(),
             notes_editor: None,
+            map_places: Default::default(),
             reminders_looked_ms: 0,
             agent_draft: None,
             done_cursor: None,
@@ -519,6 +526,8 @@ impl App {
                 ViewMode::Board => CommandSurface::Board,
                 ViewMode::Outline => CommandSurface::Outline,
                 ViewMode::Matrix => CommandSurface::Matrix,
+                // The map has keys of its own (`MapView::key`).
+                ViewMode::Map => CommandSurface::Anywhere,
             },
         }
     }

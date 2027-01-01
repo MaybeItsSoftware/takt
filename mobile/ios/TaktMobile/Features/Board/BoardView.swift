@@ -16,10 +16,12 @@ struct BoardView: View {
 
   enum ColumnPrompt: Identifiable, Equatable {
     case add
+    case saveTemplate
     case rename(WorkspaceKanbanColumn)
     var id: String {
       switch self {
       case .add: "add"
+      case .saveTemplate: "save-template"
       case .rename(let column): "rename-\(column.id)"
       }
     }
@@ -45,8 +47,13 @@ struct BoardView: View {
               onRename: { promptText = column.title; columnPrompt = .rename(column) },
               onRemove: { pendingRemoval = column })
           }
-          addColumnButton
-            .frame(width: min(width, 200))
+          VStack(spacing: theme.mac(8)) {
+            addColumnButton
+            if board.takesTemplates {
+              templatesButton
+            }
+          }
+          .frame(width: min(width, 200))
         }
         .scrollTargetLayout()
         .padding(.horizontal, theme.mac(8))
@@ -67,12 +74,13 @@ struct BoardView: View {
       await board.load(model)
     }
     .alert(columnPromptTitle, isPresented: promptBinding, presenting: columnPrompt) { prompt in
-      TextField("Column name", text: $promptText)
+      TextField(prompt == .saveTemplate ? "Template name" : "Column name", text: $promptText)
         .accessibilityIdentifier("board.columnName")
       Button("Cancel", role: .cancel) {}
       Button("Save") {
         switch prompt {
         case .add: board.addColumn(named: promptText, model: model)
+        case .saveTemplate: board.saveTemplate(named: promptText, model: model)
         case .rename(let column): board.renameColumn(column.id, to: promptText, model: model)
         }
       }
@@ -114,8 +122,40 @@ struct BoardView: View {
     .accessibilityIdentifier("board.addColumn")
   }
 
+  private var templatesButton: some View {
+    Menu {
+      ForEach(board.templates) { template in
+        Button("Use \(template.name)") { board.applyTemplate(template.id, model: model) }
+      }
+      Divider()
+      Button("Save columns as template…") {
+        promptText = ""
+        columnPrompt = .saveTemplate
+      }
+      let saved = board.templates.filter { !$0.isBuiltIn }
+      if !saved.isEmpty {
+        Menu("Delete template") {
+          ForEach(saved) { template in
+            Button(template.name, role: .destructive) { board.deleteTemplate(template.id, model: model) }
+          }
+        }
+      }
+    } label: {
+      Text("Templates")
+        .font(theme.type.body)
+        .foregroundStyle(theme.muted)
+        .frame(maxWidth: .infinity, minHeight: theme.mac(30))
+        .background(RoundedRectangle(cornerRadius: theme.mac.radiusMenu).fill(theme.altRow))
+        .overlay(RoundedRectangle(cornerRadius: theme.mac.radiusMenu).strokeBorder(theme.borderMuted, lineWidth: 1))
+        .hitTarget()
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("board.templates")
+  }
+
   private var columnPromptTitle: String {
     if case .rename = columnPrompt { return "Rename column" }
+    if columnPrompt == .saveTemplate { return "Save columns as template" }
     return "New column"
   }
 

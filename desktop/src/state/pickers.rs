@@ -38,6 +38,11 @@ pub enum Picker {
     },
     /// Where you are: a place, or anywhere.
     Place,
+    /// The Places plugin's: where a task can be done, staying open while
+    /// you tick, or with no task a place to go to or add.
+    Places {
+        task_id: Option<String>,
+    },
     /// The conditions a task needs; stays open while you tick.
     TaskConditions {
         task_id: String,
@@ -86,6 +91,7 @@ impl Picker {
         matches!(
             self,
             Picker::TaskConditions { .. }
+                | Picker::Places { task_id: Some(_) }
                 | Picker::ListConditions { .. }
                 | Picker::Provides { .. }
                 | Picker::DayStart
@@ -94,7 +100,7 @@ impl Picker {
 }
 
 /// One row's meaning.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Choice {
     TaskToList(String),
     TaskUnder {
@@ -124,6 +130,19 @@ pub enum Choice {
     StopWaiting,
     Icon(String),
     Place(Option<String>),
+    /// The task tied to a place on the map, or untied.
+    TogglePlace {
+        id: String,
+        on: bool,
+    },
+    /// A place added: at a spot, or any of the name.
+    NewPlace {
+        name: String,
+        spot: Option<takt_core::places::Spot>,
+    },
+    /// A place whose spot is to be clicked on the map.
+    PutPlace(String),
+    ShowPlace(String),
     /// A condition the task needs (or, negated, needs not to hold).
     Requirement {
         condition_id: String,
@@ -258,6 +277,7 @@ impl App {
             Picker::Waiting { .. } => "Who, when to follow up, every n days…",
             Picker::Icon { .. } => "An icon: search Google's by name, or type an emoji…",
             Picker::Place => "Where are you?",
+            Picker::Places { .. } => "Name a place, or paste a map link beside its name…",
             Picker::TaskConditions { .. } => "Conditions it needs: ↩ ticks, !name for not…",
             Picker::ListConditions { .. } => {
                 "Conditions every task in it needs: ↩ ticks, !name for not…"
@@ -299,6 +319,12 @@ impl App {
                 }))
                 .collect();
                 ranked(rows, query)
+            }
+            Picker::Places { task_id } => {
+                let (existing, new) = self.places_picker_rows(task_id.as_deref(), query);
+                let mut rows = ranked(existing, query);
+                rows.extend(new);
+                rows
             }
             Picker::TaskConditions { task_id } => self.task_condition_rows(task_id, query),
             Picker::ListConditions { list_id } => {
@@ -897,6 +923,7 @@ impl App {
         let now = now_ms();
         match (picker, choice) {
             (Picker::Place, Choice::Place(place)) => self.set_place(place),
+            (Picker::Places { task_id }, choice) => self.apply_place_choice(task_id, choice),
             (
                 Picker::TaskConditions { task_id },
                 Choice::Requirement {

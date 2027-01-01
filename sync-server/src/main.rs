@@ -1,7 +1,8 @@
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use std::time::Duration;
-use takt_sync_server::auth::Verifier;
+use takt_sync_server::apple::{AppleRevoker, AppleSignIn};
+use takt_sync_server::auth::MultiVerifier;
 use takt_sync_server::config::Config;
 use takt_sync_server::devices::{AccountAdmin, SupabaseAdmin};
 use takt_sync_server::{AppState, MIGRATOR, notify, realtime, router};
@@ -19,16 +20,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let config = Config::from_env()?;
-    let verifier = Arc::new(Verifier::for_project(
-        &config.supabase_url,
-        config.supabase_jwt_secret.as_deref(),
+    let verifier = Arc::new(MultiVerifier::for_projects(
+        &config.auth_urls,
+        config.auth_jwt_secret.as_deref(),
     ));
-    let admin = match config.supabase_secret_key {
-        Some(key) => {
-            Some(Arc::new(SupabaseAdmin::new(&config.supabase_url, key)) as Arc<dyn AccountAdmin>)
+    tracing::info!(issuers = ?verifier.issuers(), "auth issuers configured");
+    let admin = match &config.admin {
+        Some(admin_config) => {
+            Some(Arc::new(SupabaseAdmin::from_config(admin_config)) as Arc<dyn AccountAdmin>)
         }
         None => {
-            tracing::warn!("deleting accounts is off: set SUPABASE_SECRET_KEY");
+            tracing::warn!(
+                "deleting accounts is off: set AUTH_ADMIN_JWT_SECRET or SUPABASE_SECRET_KEY"
+            );
+            None
+        }
+    };
+    let apple = match &config.apple {
+        Some(apple_config) => match AppleSignIn::new(apple_config) {
+            Ok(revoker) => Some(Arc::new(revoker) as Arc<dyn AppleRevoker>),
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "Sign in with Apple revocation is off: bad private key"
+                );
+                None
+            }
+        },
+        None => {
+            tracing::warn!(
+                "Sign in with Apple revocation is off: set APPLE_TEAM_ID, APPLE_SIGNIN_KEY_ID and APPLE_SIGNIN_PRIVATE_KEY (or APPLE_SIGNIN_PRIVATE_KEY_FILE)"
+            );
             None
         }
     };
@@ -78,10 +100,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         verifier,
         admin,
+        apple,
         changes,
         shutdown,
         realtime,
         billing: Arc::new(billing),
+        agent_budget: Arc::default(),
     };
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;

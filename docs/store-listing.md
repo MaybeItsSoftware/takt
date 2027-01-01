@@ -17,15 +17,56 @@ if sync or analytics change, change these.
 
 ## Shared text
 
-**Name** [30]: `Takt: tasks and focus`
+**Name** [30]: `Takt: to-do list & focus timer`
 
 **Subtitle** (App Store) [30]: `Plan the day, then do it`
 
 **Short description** (Play) [80]:
-`Tasks, lists and a focus timer that pick what's next. Syncs with your Mac.`
+`Tasks, a day plan and a focus timer that help you decide what to do next.`
 
 **Promotional text** (App Store) [170]:
 `Outline, board and matrix views of the same tasks, a day plan that knows how long you have, and a focus timer that keeps score.`
+
+**Play description** [4000], the text on Google Play (Android only; write the
+App Store one below separately):
+
+```
+Takt is a to-do list, day planner and focus timer. It helps you decide what to do next, then keeps time while you do it.
+
+PLAN YOUR TASKS
+• Lists and folders, with tasks nested as deep as you like
+• An outline that folds, a board, or an urgent and important matrix
+• Today: your day in order, with a forecast of when you will finish
+• Due and start dates, repeating tasks, estimates, tags, priorities and conditions such as "at home" or "low energy"
+• Quick add that reads dates, tags, priorities and time estimates as you type
+• Reminders
+
+FOCUS ON ONE THING
+• A ranked list of what to work on now, with the reasons
+• A focus timer that stays in your notifications while you work
+• A score for each session and points over time
+
+REVIEW
+• A timeline of your day, a list of what you finished and progress charts
+• Dailies: small habits you tick each day
+
+ON YOUR ANDROID PHONE
+• Works offline
+• A home screen widget, a Quick Settings tile and an app shortcut for adding tasks
+• Undo, with a history of your changes
+• Change the theme, or import your own
+
+SYNC
+• Takt works on one device with no account and no ads
+• Sign in to sync with Takt on your other devices, including the Mac app
+• Syncing through Takt's server may need Takt Sync, a paid yearly subscription. Google Play shows the price before you pay
+• A Takt Sync subscription renews each year until you cancel it in your Google Play account
+• The sync server is open source, and you can host it yourself without a subscription
+
+OPEN SOURCE AND PRIVACY
+Takt is open source under the GNU AGPL-3.0: github.com/MaybeItsSoftware/takt
+No ads and no analytics. Privacy policy: https://maybeitssoftware.co.uk/takt/privacy
+```
 
 **Description** [4000]:
 
@@ -95,6 +136,7 @@ user, not used for tracking, purpose **App Functionality** only:
 | Contact Info → Email Address | the sync account |
 | User Content → Other User Content | the synced tasks, notes and lists |
 | Identifiers → User ID | the account id that keys the synced rows |
+| Purchases → Purchase History | Takt Sync, which RevenueCat records against the account id |
 | Identifiers → Device ID | each signed-in device's generated id and name, for the devices list |
 
 Everything else: not collected. Collection only happens if the user signs in
@@ -105,12 +147,32 @@ to sync; that's still "collected" for Apple's purposes.
 **Export compliance:** already answered in the build
 (`ITSAppUsesNonExemptEncryption = NO`; it uses only HTTPS).
 
-**Sign-in for review:** App Review needs a working account.
-`scripts/review_account.sh` creates `appreview@maybeitssoftware.co.uk` with a
-password (confirmed, so it never needs mail) and prints the password; put it
-under App Review Information.
+**Sign-in for review:** App Review needs a working account on Takt's own auth
+server (`auth.takt`). `TAKT_HOST=user@server scripts/review_account.sh` creates
+`appreview@maybeitssoftware.co.uk`, or gives it a new password, grants it Takt
+Sync as a `comp` entitlement (`docs/sync.md`) so the reviewer can sync without
+buying it, and signs in once to check. It prints the password; put it under App
+Review Information → Sign-In Information. `--check` changes nothing.
 
-**Account deletion:** Settings → Sync → Delete account (guideline 5.1.1(v)).
+**Review notes:** App Review held 1.0 on 17 November 2026 under guideline 2.1
+(Information Needed) and asked for six things. Paste
+[`app-review-notes.txt`](app-review-notes.txt) whole into App Review
+Information → Notes. It answers them in Apple's order. For item 1, record the
+screen on a physical iPhone running the latest iOS, from launch: add and
+complete a task, a Focus session, then Settings → Sync → sign in with a
+throwaway account made for the recording, the Takt Sync purchase sheet
+(TestFlight purchases are Sandbox ones), and Delete account. **Never delete the
+review account in the recording**: App Review signs in with it afterwards.
+Don't use Sign in with Apple or Google with your own Apple ID or address for the
+throwaway, or it may open, and then delete, your real account. Attach the
+recording under App Review Information → Attachment. CI runs
+`scripts/check_app_review_notes.py`, which fails if the notes drop one of the
+six, pass 4000 characters, hold a password, or quote a label the iPhone app no
+longer shows. Change the notes when you rename one.
+
+**Account deletion:** Settings → Sync → Delete account (guideline 5.1.1(v)). An
+account that signs in with Apple is asked to confirm with Apple, and the server
+revokes it; that needs the `APPLE_*` settings in `sync-server/README.md`.
 
 **Screenshots:** 6.9" iPhone (1320×2868) and 13" iPad (2064×2752) — the
 build runs on iPad (`TARGETED_DEVICE_FAMILY` 1,2), so both are required. Three to five: Today, the outline, Focus with the timer, the

@@ -41,6 +41,10 @@ pub enum Ask {
     },
     /// An invite link or code for a shared list.
     JoinList,
+    /// The name to save the board `key`'s columns under.
+    TemplateName {
+        key: String,
+    },
 }
 
 impl Ask {
@@ -64,6 +68,7 @@ impl Ask {
             Ask::ReminderTime { dailies: false } => "Morning reminder at",
             Ask::ReminderTime { dailies: true } => "Evening reminder at",
             Ask::JoinList => "Join a shared list",
+            Ask::TemplateName { .. } => "Save columns as template",
         }
     }
 
@@ -81,6 +86,7 @@ impl Ask {
             Ask::ObsidianVault => "~/Documents/Notes",
             Ask::ReminderTime { .. } => "09:00",
             Ask::JoinList => "The invite link or code",
+            Ask::TemplateName { .. } => "Template name",
         }
     }
 
@@ -95,7 +101,7 @@ impl Ask {
                 "Deletes from Google Tasks every list Takt mirrors there, with their tasks, and turns Google Tasks off. Your lists and tasks in Takt stay, and lists you made in Google yourself are left alone. Type remove to go ahead.".into()
             }
             Ask::SyncServer => {
-                "Run sync-server/ from Takt's repository; it must trust the same Supabase project. Leave it empty for Takt Sync.".into()
+                "Run sync-server/ from Takt's repository; it must trust Takt's auth server. Leave it empty for Takt Sync.".into()
             }
             Ask::CheckvistKey { email } => format!("For {email}. Kept in the keychain."),
             Ask::GoogleClientSecret => {
@@ -157,6 +163,15 @@ impl App {
         self.editing = None;
         let text = text.trim();
         match ask {
+            Ask::TemplateName { key } => {
+                if !text.is_empty() {
+                    let name = text.to_string();
+                    self.write(|s| {
+                        s.core
+                            .save_board_template(key, name, super::store::now_ms())
+                    });
+                }
+            }
             Ask::SyncEmail { create } => {
                 if text.is_empty() {
                     self.ask(Ask::SyncEmail { create });

@@ -26,11 +26,15 @@ public enum SyncServer {
     legacyDefaultURLs.contains(url) ? defaultURL : url
   }
 
-  /// The Supabase project accounts live in. The publishable key is meant to
-  /// ship in apps: it names the project and grants nothing a signed-out
-  /// visitor couldn't already do.
-  public static let supabaseURL = URL(string: "https://rsckzmldfpfjdrvulwke.supabase.co")!
-  public static let supabasePublishableKey = "sb_publishable_htC171zOquUGx7bBi8MrIQ_ZuIdqL5U"
+  /// The auth server accounts live on (self-hosted GoTrue). Standalone GoTrue
+  /// ignores the `apikey` header, so a non-empty public placeholder is sent.
+  public static let supabaseURL = URL(string: "https://auth.takt.maybeitssoftware.co.uk")!
+  public static let supabasePublishableKey = "takt-public"
+
+  /// Where Takt's hosted accounts lived before moving off Supabase Cloud.
+  public static let legacySupabaseURLs = [
+    URL(string: "https://rsckzmldfpfjdrvulwke.supabase.co")!,
+  ]
 
   /// Where Supabase sends the browser back to after Google or Apple on the
   /// web, and where the links in its emails (confirming an address, resetting
@@ -78,8 +82,11 @@ public struct SyncSubscription: Equatable, Sendable, Decodable {
   public var expiresAt: String?
   /// Granted rather than bought.
   public var comp: Bool
+  /// Whether the account has Takt Sync, whether or not the server charges.
+  public var entitled: Bool
 
-  public init(required: Bool, active: Bool, expiresAt: String?, comp: Bool) {
+  public init(required: Bool, active: Bool, expiresAt: String?, comp: Bool, entitled: Bool? = nil) {
+    self.entitled = entitled ?? active
     self.required = required
     self.active = active
     self.expiresAt = expiresAt
@@ -92,9 +99,10 @@ public struct SyncSubscription: Equatable, Sendable, Decodable {
     active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? true
     expiresAt = try container.decodeIfPresent(String.self, forKey: .expiresAt)
     comp = try container.decodeIfPresent(Bool.self, forKey: .comp) ?? false
+    entitled = try container.decodeIfPresent(Bool.self, forKey: .entitled) ?? active
   }
 
-  private enum CodingKeys: String, CodingKey { case required, active, expiresAt, comp }
+  private enum CodingKeys: String, CodingKey { case required, active, entitled, expiresAt, comp }
 
   public var expiresDate: Date? { expiresAt.flatMap(SyncDate.parse) }
 
@@ -328,8 +336,23 @@ public struct HTTPSyncTransport: SyncTransport {
 
   /// Deletes the account: its rows, its devices and the Supabase user. The
   /// apps ask the person to confirm first.
-  public func deleteAccount() async throws {
-    _ = try await send(post("v1/account/delete", body: Self.emptyObject))
+  ///
+  /// `appleAuthorizationCode`, fresh from Apple's sheet, lets the server
+  /// revoke Sign in with Apple. The answer is whether it did; nil when the
+  /// server didn't say.
+  @discardableResult
+  public func deleteAccount(appleAuthorizationCode: String? = nil) async throws -> Bool? {
+    var body = Self.emptyObject
+    if let code = appleAuthorizationCode {
+      body = try JSONEncoder().encode(["apple": ["code": code, "client": "app"]])
+    }
+    let answer = try await send(post("v1/account/delete", body: body))
+    // The account is gone by now, so an answer that can't be read is no failure.
+    return (try? JSONDecoder().decode(DeleteAnswer.self, from: answer))?.appleRevoked
+  }
+
+  private struct DeleteAnswer: Decodable {
+    var appleRevoked: Bool?
   }
 
   /// Any other request to the server: the shared-list routes, whose paths

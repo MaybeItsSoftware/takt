@@ -22,6 +22,7 @@ impl Takt {
             ViewMode::Outline => self.outline(t, cx),
             ViewMode::Board => self.board(t, cx),
             ViewMode::Matrix => self.matrix(t, cx),
+            ViewMode::Map => self.map_body(),
         };
         div()
             .flex_1()

@@ -142,6 +142,40 @@ final class SyncTransportTests: XCTestCase {
     XCTAssertEqual(StubURLProtocol.requests.first?.json, [:])
   }
 
+  func testDeletingWithAnAppleCodeSendsItAndReadsWhetherAppleRevoked() async throws {
+    for (answer, expected) in [
+      (#"{"ok":true,"appleRevoked":true}"#, true), (#"{"ok":true,"appleRevoked":false}"#, false),
+      (#"{"ok":true}"#, nil), ("", nil),
+    ] as [(String, Bool?)] {
+      StubURLProtocol.respond(to: "/v1/account/delete", status: 200, body: answer)
+      let revoked = try await transport(FakeAuth()).deleteAccount(appleAuthorizationCode: "c0de")
+      XCTAssertEqual(revoked, expected, answer)
+    }
+    XCTAssertEqual(StubURLProtocol.requests.last?.apple, ["code": "c0de", "client": "app"])
+  }
+
+  func testAnAppleAccountIsKnownByItsIdentityOrItsProviders() throws {
+    func user(_ extra: String) throws -> SyncAuthUser {
+      let json = """
+        {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","aud":"authenticated","user_metadata":{},
+         "created_at":"2026-12-28T00:00:00Z","updated_at":"2026-12-28T00:00:00Z",\(extra)}
+        """
+      return SupabaseSyncAuth.user(try AuthClient.Configuration.jsonDecoder.decode(User.self, from: Data(json.utf8)))
+    }
+    let identity = """
+      "app_metadata":{},"identities":[{"id":"001.abc","identity_id":"6F9619FF-8B86-D011-B42D-00C04FC964FF",
+      "user_id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","identity_data":{"sub":"001.abc"},"provider":"apple",
+      "created_at":"2026-12-28T00:00:00Z","last_sign_in_at":"2026-12-28T00:00:00Z","updated_at":"2026-12-28T00:00:00Z"}]
+      """
+    let native = try user(identity)
+    XCTAssertTrue(native.usesApple)
+    XCTAssertEqual(native.appleUserID, "001.abc")
+    let listed = try user(#""app_metadata":{"provider":"email","providers":["email","apple"]}"#)
+    XCTAssertTrue(listed.usesApple)
+    XCTAssertNil(listed.appleUserID)
+    XCTAssertFalse(try user(#""app_metadata":{"provider":"google","providers":["google"]}"#).usesApple)
+  }
+
   func testSupabaseRefusingARefreshIsSignedOutButBeingOfflineIsNot() {
     XCTAssertEqual(SupabaseSyncAuth.refreshError(AuthError.sessionMissing) as? SyncError, .unauthorized)
     let refused = HTTPURLResponse(url: server, statusCode: 400, httpVersion: nil, headerFields: nil)!
@@ -373,6 +407,24 @@ final class SyncTransportTests: XCTestCase {
   }
 
   @MainActor
+  func testDeletingAnAppleAccountPassesTheCodeOn() async throws {
+    let store = try store()
+    try store.beginSync(deviceId: deviceID, serverURL: server.absoluteString)
+    let keychain = InMemorySyncCredentialStore(credentials(), deviceId: deviceID)
+    let auth = FakeAuth(user: SyncAuthUser(id: "acc-1", email: nil, usesApple: true, appleUserID: "001.abc"))
+    let session = session(store, keychain, auth)
+    XCTAssertTrue(session.usesApple)
+    XCTAssertEqual(session.appleUserID, "001.abc")
+
+    StubURLProtocol.respond(to: "/v1/account/delete", status: 200, body: #"{"ok":true,"appleRevoked":true}"#)
+    let revoked = try await session.deleteAccount(appleAuthorizationCode: "c0de")
+    XCTAssertEqual(revoked, true)
+    let deletion = StubURLProtocol.requests.first { $0.path == "/v1/account/delete" }
+    XCTAssertEqual(deletion?.apple, ["code": "c0de", "client": "app"])
+    XCTAssertEqual(session.phase, .unpaired)
+  }
+
+  @MainActor
   func testDeletingTheAccountKeepsTheWorkspaceAndLeavesSync() async throws {
     let store = try store()
     let workspaces = try store.workspaces()
@@ -455,7 +507,13 @@ extension SyncTransportTests {
     let account = try await transport(FakeAuth()).account()
     XCTAssertEqual(account.subscription?.required, true)
     XCTAssertEqual(account.subscription?.active, true)
+    XCTAssertEqual(account.subscription?.entitled, true, "a server without the field: active stands in")
     XCTAssertNotNil(account.subscription?.expiresDate)
+    StubURLProtocol.respond(
+      to: "/v1/account", status: 200,
+      body: #"{"accountId":"a","email":null,"devices":[],"subscription":{"required":false,"active":true,"entitled":false,"comp":false}}"#)
+    let free = try await transport(FakeAuth()).account()
+    XCTAssertEqual(free.subscription?.entitled, false, "free sync still offers the purchase")
     StubURLProtocol.respond(to: "/v1/account", status: 200, body: #"{"accountId":"a","email":null,"devices":[]}"#)
     let older = try await transport(FakeAuth()).account()
     XCTAssertNil(older.subscription, "a server from before Takt Sync says nothing")
@@ -633,6 +691,10 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     var body: Data?
     var json: [String: String]? {
       body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+    }
+    /// The Apple grant a deletion carries.
+    var apple: [String: String]? {
+      body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: String]] }?["apple"]
     }
   }
 

@@ -854,6 +854,9 @@ const EVERY_SUBCOMMAND: &[&[&str]] = &[
     &["ws", "columns"],
     &["ws", "column-set", "L", "-t", "New"],
     &["ws", "column-rm", "L", "backlog"],
+    &["ws", "templates"],
+    &["ws", "template-apply", "L", "build-queue"],
+    &["ws", "template-save", "L", "Mine"],
     &["ws", "instructions"],
     &["ws", "day-start", "Home", "--hour", "4"],
     &[
@@ -976,6 +979,31 @@ fn the_clap_definition_is_internally_consistent() {
     Cli::command().debug_assert();
 }
 
+#[test]
+fn completion_scripts_cover_every_shell_and_the_nested_commands() {
+    use clap::ValueEnum;
+    for shell in clap_complete::Shell::value_variants() {
+        let mut out = Vec::new();
+        crate::cli::write_completions(*shell, &mut out);
+        let script = String::from_utf8(out).expect("completion scripts are UTF-8");
+        // Top-level, nested and aliased commands all reach the script.
+        for word in ["dailies", "daily", "ws", "completions"] {
+            assert!(script.contains(word), "{shell:?} script lacks `{word}`");
+        }
+    }
+}
+
+#[test]
+fn completions_parses_a_shell_and_refuses_an_unknown_one() {
+    assert!(matches!(
+        Cli::parse_from(["takt", "completions", "zsh"]).command,
+        Some(crate::cli::Command::Completions {
+            shell: clap_complete::Shell::Zsh
+        })
+    ));
+    assert!(Cli::try_parse_from(["takt", "completions", "tcsh"]).is_err());
+}
+
 // -- the tool surface --------------------------------------------------------
 
 #[test]
@@ -1000,7 +1028,7 @@ fn every_advertised_tool_is_actually_implemented() {
 }
 
 #[test]
-fn the_tool_surface_is_sixty_three_uniquely_named_tools() {
+fn the_tool_surface_is_sixty_six_uniquely_named_tools() {
     let definitions = tool_definitions();
     let mut names: Vec<&str> = definitions
         .iter()
@@ -1010,7 +1038,7 @@ fn the_tool_surface_is_sixty_three_uniquely_named_tools() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), total, "duplicate tool name");
-    assert_eq!(total, 63);
+    assert_eq!(total, 66);
 
     for definition in &definitions {
         assert!(

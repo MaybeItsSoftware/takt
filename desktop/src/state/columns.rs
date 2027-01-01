@@ -6,9 +6,10 @@
 //! every edit saves the whole layout as one step, and the board is laid out
 //! again from it.
 
+use super::ask::Ask;
 use super::rules;
 use super::store::now_ms;
-use super::{App, Editing, ViewMode};
+use super::{App, Editing, Scope, ViewMode};
 use takt_core::board_columns::BoardColumn;
 use takt_core::board_rules::board_column_id;
 
@@ -93,6 +94,40 @@ impl App {
             self.layout_board();
         }
         saved
+    }
+
+    /// A list's board, or one entered on a task in it: not Everything's.
+    pub fn takes_templates(&mut self) -> bool {
+        self.on_board() && matches!(self.scope, Scope::List { .. })
+    }
+
+    /// `apply:<id>`, `delete:<id>` or `save`, from the templates menu.
+    pub fn run_template_action(&mut self, action: &str) {
+        let key = self.board.key.clone();
+        if action == "save" {
+            self.ask(Ask::TemplateName { key });
+        } else if let Some(id) = action.strip_prefix("apply:") {
+            let id = id.to_string();
+            let moved = self.write(|s| s.core.apply_board_template(key, id, now_ms()));
+            if let Some(moved) = moved {
+                self.after_structure_change();
+                self.layout_board();
+                let first = self
+                    .board
+                    .layout
+                    .iter()
+                    .find(|c| c.rules.is_none())
+                    .or_else(|| self.board.layout.first())
+                    .map(|c| c.title.clone());
+                if let (1.., Some(first)) = (moved, first) {
+                    let cards = if moved == 1 { "card" } else { "cards" };
+                    self.message = Some(format!("Moved {moved} {cards} to {first}."));
+                }
+            }
+        } else if let Some(id) = action.strip_prefix("delete:") {
+            let id = id.to_string();
+            self.write(|s| s.core.delete_board_template(id, now_ms()));
+        }
     }
 
     pub fn begin_rename_column(&mut self) {

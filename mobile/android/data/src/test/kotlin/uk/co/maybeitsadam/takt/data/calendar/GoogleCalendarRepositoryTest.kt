@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import uk.co.maybeitsadam.takt.data.TestWorkspace
-import uk.co.maybeitsadam.takt.data.workspace.setPreference
 import uniffi.takt_core.GoogleCalendarAgendaKind
 import uniffi.takt_core.GoogleCalendarHttpRequest
 import uniffi.takt_core.GoogleCalendarSettings
@@ -37,11 +36,10 @@ class GoogleCalendarRepositoryTest {
         return repository.createTask(listId = inbox.id, title = title, startAt = clock.instant().plusSeconds(3_600)).id
     }
 
-    /** Two-way on, with timed tasks put on it as events (off by default). */
+    /** Two-way on; timed tasks appear as events by default. */
     private suspend fun TestWorkspace.enable(agenda: List<String> = emptyList()) {
-        GoogleCalendarRepository(repository, FakeGoogle { error("no requests") }) { clock.instant() }
-            .setSettings(GoogleCalendarSettings(calendar, false, agenda))
-        repository.setPreference("googleCalendar.taskEvents", "true")
+        val google = calendar(FakeGoogle { error("no requests") })
+        google.setSettings(GoogleCalendarSettings(calendar, false, agenda))
     }
 
     @Test
@@ -51,6 +49,40 @@ class GoogleCalendarRepositoryTest {
             val google = FakeGoogle { error("nothing should be sent") }
             assertEquals(GoogleCalendarPassOutcome.Idle, w.calendar(google).pass("token"))
             assertTrue(google.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun timedTasksAppearAsEventsByDefaultAndStopWhenSwitchedToGoogleTasks(): Unit = runBlocking {
+        TestWorkspace().use { w ->
+            val task = w.timedTask("Write report")
+            val event = googleCalendarEventId(task)
+            val google = FakeGoogle { request ->
+                when (request.method) {
+                    "GET" -> GoogleCalendarAnswer(200, """{"items":[],"nextSyncToken":"s"}""")
+                    "DELETE" -> GoogleCalendarAnswer(204, "")
+                    else -> GoogleCalendarAnswer(200, """{"id":"$event","updated":"2026-10-02T09:00:01Z"}""")
+                }
+            }
+            val calendars = w.calendar(google)
+            calendars.setSettings(GoogleCalendarSettings(calendar, false, emptyList()))
+            assertEquals(true, calendars.observeTaskEvents().first())
+            calendars.pass("token")
+            assertEquals(listOf("GET", "POST"), google.sent.map { it.method })
+
+            calendars.setTaskEvents(false)
+            // Another choice saved from a page opened earlier leaves this choice alone.
+            calendars.setSettings(GoogleCalendarSettings(calendar, false, listOf(calendar)))
+            assertEquals(false, calendars.observeTaskEvents().first())
+            google.sent.clear()
+            calendars.pass("token")
+            assertEquals(listOf("GET", "DELETE"), google.sent.map { it.method })
+            assertTrue(google.sent.last().url.endsWith(event))
+
+            // Still in Google Task mode: no new events created.
+            google.sent.clear()
+            calendars.pass("token")
+            assertEquals(listOf("GET"), google.sent.map { it.method })
         }
     }
 
@@ -85,7 +117,7 @@ class GoogleCalendarRepositoryTest {
         TestWorkspace().use { w ->
             w.repository.bootstrapIfNeeded()
             w.enable()
-            w.repository.database.core.setGoogleCalendarSyncToken(calendar, "old", 0)
+            w.repository.database.core.setGoogleCalendarSyncToken(calendar, "old", w.clock.instant().toEpochMilli())
             val google = FakeGoogle { request ->
                 if (request.url.contains("syncToken=old")) {
                     GoogleCalendarAnswer(410, """{"error":{"message":"Sync token is no longer valid"}}""")

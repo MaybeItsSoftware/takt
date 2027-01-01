@@ -381,7 +381,7 @@ whole tool table (47 tools):
 `task_lists`, `task_fetch`, `task_search`, `task_metadata`, `daily_log_fetch`,
 `dailies_list`, `focus_status`, `focus_history`, `workspace_tree`,
 `workspace_tasks`, `workspace_task_dependencies`, `workspace_filter_lists`,
-`workspace_filter_list_tasks`, `workspace_board_columns`, `agent_instructions_get`
+`workspace_filter_list_tasks`, `workspace_board_columns`, `workspace_board_templates`, `agent_instructions_get`
 
 **Writes** — the other 32. Pre-allowed, each shown as a change card with an
 Undo; with "Ask before changing tasks" on, each waits for Approve:
@@ -395,6 +395,7 @@ Undo; with "Ask before changing tasks" on, each waits for Approve:
 `workspace_filter_list_create`, `workspace_filter_list_update`,
 `workspace_filter_list_delete`, `workspace_folder_create`, `workspace_list_create`, `workspace_list_move`,
 `workspace_list_delete`, `workspace_board_column_set`, `workspace_board_column_delete`,
+`workspace_board_template_apply`, `workspace_board_template_save`,
 `agent_instructions_set`
 
 The CLI's `every_declared_tool_is_classified_as_a_read_or_a_write` test holds

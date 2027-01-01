@@ -38,6 +38,9 @@ private struct SyncSettingsForm: View {
   @State private var usesOtherServer = false
   @State private var isConfirmingSignOut = false
   @State private var isConfirmingDelete = false
+  /// Apple's sheet didn't answer with a code, and why: offers deleting without it.
+  @State private var isOfferingDeleteWithoutApple = false
+  @State private var appleProblem = ""
   /// The nonce whose hash went into the Apple request, kept for Supabase.
   @State private var appleNonce = ""
   /// What "Forgot password?" or "Create account" sent.
@@ -79,6 +82,22 @@ private struct SyncSettingsForm: View {
           .background(theme.raised, in: RoundedRectangle(cornerRadius: theme.radius.panel))
           .overlay(RoundedRectangle(cornerRadius: theme.radius.panel).strokeBorder(theme.border, lineWidth: theme.stroke))
       }
+    }
+    // On the list, not the delete row, which goes when the account does.
+    .alert("Delete without Apple?", isPresented: $isOfferingDeleteWithoutApple) {
+      Button("Delete anyway", role: .destructive) { Task { await controller.deleteAccount() } }
+        .accessibilityIdentifier("sync.deleteWithoutApple")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("\(appleProblem) Your account can still be deleted, but you would remove Takt from your Apple Account yourself.")
+    }
+    .alert("Account deleted", isPresented: $controller.needsAppleRemoval) {
+      Button("OK") {}
+    } message: {
+      Text(
+        "Takt is still listed in your Apple Account. To remove it, open the Settings app, tap your name, "
+          + "then Sign in with Apple, and choose Takt."
+      )
     }
   }
 
@@ -191,12 +210,13 @@ private struct SyncSettingsForm: View {
       Button("Delete account…", role: .destructive) { isConfirmingDelete = true }
         .accessibilityIdentifier("sync.deleteAccount")
         .confirmationDialog("Delete your sync account?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-          Button("Delete account", role: .destructive) { Task { await controller.deleteAccount() } }
+          Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             .accessibilityIdentifier("sync.confirmDelete")
         } message: {
           Text(
             "This deletes \(session.email ?? "your account") and everything synced to it, and signs out every device. "
               + "Each device keeps its own copy of the workspace, and this iPhone keeps its tasks. It can't be undone."
+              + (session.usesApple ? " Apple will ask you to confirm it's you." : "")
           )
         }
     } footer: {
@@ -341,6 +361,24 @@ private struct SyncSettingsForm: View {
     }
   }
 
+  /// Deletes the account. One that signs in with Apple asks Apple first, for
+  /// the code the server needs to revoke it; someone who can't give one can
+  /// still delete.
+  private func deleteAccount() async {
+    guard session.usesApple else {
+      await controller.deleteAccount()
+      return
+    }
+    do {
+      let code = try await AppleReauthorization.code(for: session.appleUserID)
+      await controller.deleteAccount(appleAuthorizationCode: code)
+    } catch {
+      appleProblem =
+        error as? SyncError == .cancelled ? "Apple didn't confirm it's you." : error.localizedDescription
+      isOfferingDeleteWithoutApple = true
+    }
+  }
+
   /// Emails a reset link for the typed address.
   private func requestPasswordReset() {
     notice = nil
@@ -388,14 +426,16 @@ private struct TaktSyncSection: View {
 
   private var session: SyncSession { controller.session }
   private var subscription: SyncSubscription? { session.account?.subscription }
-  private var isActive: Bool { subscription?.active == true || purchase.isActive }
+  /// Has Takt Sync, bought or given. Not `active`, which a server that isn't
+  /// charging yet reports for every account: the purchase would never show.
+  private var isEntitled: Bool { subscription?.entitled == true || purchase.isActive }
 
   var body: some View {
     Section {
       LabeledContent("Takt Sync") {
-        Text(statusText).foregroundStyle(isActive ? theme.ink : theme.muted)
+        Text(statusText).foregroundStyle(isEntitled ? theme.ink : theme.muted)
       }
-      if !isActive {
+      if !isEntitled {
         if purchase.isAvailable {
           Button {
             Task { await purchase.subscribe(then: refreshed) }
@@ -445,7 +485,7 @@ private struct TaktSyncSection: View {
 
   private var statusText: String {
     if subscription?.comp == true { return "Included" }
-    guard isActive else { return "Not subscribed" }
+    guard isEntitled else { return "Not subscribed" }
     if let until = subscription?.expiresDate {
       return "Until \(until.formatted(date: .abbreviated, time: .omitted))"
     }
