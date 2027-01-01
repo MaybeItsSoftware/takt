@@ -288,7 +288,7 @@ jobs:
   # that compiles can still die at launch on a new SDK, and keeps a screenshot.
   ios:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -338,6 +338,8 @@ jobs:
 
       # Release, as TestFlight gets it, signed ad hoc so the app group works.
       - name: Build the app
+        # A step limit, unlike the job limit, keeps the log of a stalled build.
+        timeout-minutes: 50
         working-directory: mobile/ios
         run: |
           xcodegen --quiet

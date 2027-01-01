@@ -18,7 +18,7 @@ concurrency:
 jobs:
   upload:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
