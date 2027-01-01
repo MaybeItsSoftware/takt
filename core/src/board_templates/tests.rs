@@ -139,3 +139,21 @@ fn a_template_goes_on_a_list_board_only() {
     assert!(apply(&mut connection, "everything", BUILD_QUEUE_TEMPLATE_ID).is_err());
     assert!(apply(&mut connection, "default", BUILD_QUEUE_TEMPLATE_ID).is_err());
 }
+
+#[test]
+fn today_and_waiting_cards_stay_planned_and_waiting() {
+    let mut connection = workspace();
+    connection
+        .execute_batch(
+            "UPDATE task_metadata SET kanbanColumn = 'today' WHERE taskId = 'a';
+             UPDATE task_metadata SET kanbanColumn = 'waiting-on' WHERE taskId = 'b';",
+        )
+        .unwrap();
+
+    // Build queue has no Today.
+    let moved = apply(&mut connection, "app/root", BUILD_QUEUE_TEMPLATE_ID).unwrap();
+
+    assert_eq!(moved, 0);
+    assert_eq!(filed(&connection, "a").as_deref(), Some("today"));
+    assert_eq!(filed(&connection, "b").as_deref(), Some("waiting-on"));
+}

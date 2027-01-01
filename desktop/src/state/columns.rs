@@ -9,7 +9,7 @@
 use super::ask::Ask;
 use super::rules;
 use super::store::now_ms;
-use super::{App, Editing, ViewMode};
+use super::{App, Editing, Scope, ViewMode};
 use takt_core::board_columns::BoardColumn;
 use takt_core::board_rules::board_column_id;
 
@@ -98,7 +98,7 @@ impl App {
 
     /// A list's board, or one entered on a task in it: not Everything's.
     pub fn takes_templates(&mut self) -> bool {
-        self.on_board() && self.board.key.contains('/')
+        self.on_board() && matches!(self.scope, Scope::List { .. })
     }
 
     /// `apply:<id>`, `delete:<id>` or `save`, from the templates menu.
@@ -110,8 +110,15 @@ impl App {
             let id = id.to_string();
             let moved = self.write(|s| s.core.apply_board_template(key, id, now_ms()));
             if let Some(moved) = moved {
+                self.after_structure_change();
                 self.layout_board();
-                let first = self.board.layout.first().map(|c| c.title.clone());
+                let first = self
+                    .board
+                    .layout
+                    .iter()
+                    .find(|c| c.rules.is_none())
+                    .or_else(|| self.board.layout.first())
+                    .map(|c| c.title.clone());
                 if let (1.., Some(first)) = (moved, first) {
                     let cards = if moved == 1 { "card" } else { "cards" };
                     self.message = Some(format!("Moved {moved} {cards} to {first}."));

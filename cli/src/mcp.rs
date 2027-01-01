@@ -1375,7 +1375,7 @@ fn workspace_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "workspace_board_template_apply",
-            "description": "Give a list's board a template's columns. Cards filed in a column the template lacks move to its first column; nothing is deleted. One undo step.",
+            "description": "Give a list's board a template's columns. Cards filed in a column the template lacks move to its first column, except Today and Waiting on cards, which stay planned and waiting; nothing is deleted. One undo step.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

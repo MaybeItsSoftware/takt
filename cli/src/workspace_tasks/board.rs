@@ -133,7 +133,7 @@ impl Workspace {
     }
 
     /// Puts a template on a list's board as one step. Cards in columns it
-    /// lacks move to its first column.
+    /// lacks move to its first column; Today and Waiting on cards stay put.
     pub fn apply_board_template(&self, list_id: &str, template_id: &str) -> Result<Value> {
         self.journalled("Apply Template", |tx, _now| {
             let (key, list_ids) = board(tx, Some(list_id))?;

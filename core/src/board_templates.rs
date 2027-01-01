@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use crate::CoreError;
 use crate::board_columns::{
-    self, BoardColumn, columns_json, descendants, layout, parse_columns, save_layout, scoped,
-    stored_layout,
+    self, BoardColumn, TODAY_COLUMN_ID, WAITING_COLUMN_ID, columns_json, descendants, layout,
+    parse_columns, save_layout, scoped, stored_layout,
 };
 use crate::journal;
 use crate::setup::set_preference;
@@ -155,7 +155,9 @@ pub fn delete_board_template(
 
 /// Gives list board `key` the columns of template `id`. Cards filed in a
 /// column the template lacks move to its first column that takes filed cards.
-/// Nothing is deleted. Returns how many cards moved.
+/// Nothing moves out of Today or Waiting on, whose tasks stay planned or
+/// waiting; a board without that column draws them in its first. Nothing is
+/// deleted. Returns how many cards moved.
 pub fn apply_board_template(
     transaction: &Transaction,
     key: &str,
@@ -189,7 +191,10 @@ pub fn apply_board_template(
     let mut moving: Vec<String> = filed
         .into_iter()
         .filter(|(task, column)| {
-            !keeps(column) && within.as_ref().is_none_or(|within| within.contains(task))
+            !keeps(column)
+                && column != TODAY_COLUMN_ID
+                && column != WAITING_COLUMN_ID
+                && within.as_ref().is_none_or(|within| within.contains(task))
         })
         .map(|(task, _)| task)
         .collect();
