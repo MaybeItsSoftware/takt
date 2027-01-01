@@ -669,11 +669,7 @@ fn scope(open: &Open, scope: Scope) -> Answer {
 /// The rows that start their siblings' blocked ones, and the ones that start
 /// later, which the core orders after the rest. Finished rows aren't counted:
 /// hidden or not, they don't change which is which.
-fn headings(
-    rows: &Rows,
-    facts: &Facts,
-    buried: &HashSet<String>,
-) -> HashMap<usize, &'static str> {
+fn headings(rows: &Rows, facts: &Facts, buried: &HashSet<String>) -> HashMap<usize, &'static str> {
     let open: Vec<usize> = (0..rows.tasks.len())
         .filter(|&at| rows.tasks[at].0.status == "open")
         .collect();
@@ -692,11 +688,8 @@ fn headings(
             .map(|&at| set.contains(&rows.tasks[at].0.id))
             .collect()
     };
-    let labels = takt_core::shaping::sibling_section_labels(
-        group,
-        flagged(&facts.blocked),
-        flagged(buried),
-    );
+    let labels =
+        takt_core::shaping::sibling_section_labels(group, flagged(&facts.blocked), flagged(buried));
     let named = |index: u32, name| (open[index as usize], name);
     labels
         .blocked

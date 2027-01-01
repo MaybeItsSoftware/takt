@@ -19,14 +19,18 @@ let draw: (() => void) | null = null;
 export function question(next: Question): Promise<string | null> {
   asked?.answer(null);
   return new Promise((resolve) => {
-    asked = {
+    const mine: Asked = {
       ...next,
       answer: (value) => {
-        asked = null;
-        draw?.();
+        // One answered late mustn't take down the question after it.
+        if (asked === mine) {
+          asked = null;
+          draw?.();
+        }
         resolve(value);
       },
     };
+    asked = mine;
     draw?.();
   });
 }

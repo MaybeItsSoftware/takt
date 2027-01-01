@@ -119,7 +119,11 @@ fn save_settings(open: &Open, save: Save) -> Answer {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "read", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "read",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum Read {
     Calendars {
         page_token: Option<String>,
@@ -185,7 +189,9 @@ fn calendar_request(read: Read) -> Answer {
             token,
         ),
     };
-    Ok(request_json(&calendar::google_calendar_request(call, token)))
+    Ok(request_json(&calendar::google_calendar_request(
+        call, token,
+    )))
 }
 
 fn calendars(reply: Body) -> Answer {
@@ -203,12 +209,10 @@ fn calendars(reply: Body) -> Answer {
 }
 
 fn begin(open: &Open) -> Answer {
-    Ok(open
-        .core
-        .google_calendar_begin_pass(now_ms())?
-        .map_or(Value::Null, |pass| {
-            json!({ "calendarId": pass.calendar_id, "syncToken": pass.sync_token })
-        }))
+    Ok(open.core.google_calendar_begin_pass(now_ms())?.map_or(
+        Value::Null,
+        |pass| json!({ "calendarId": pass.calendar_id, "syncToken": pass.sync_token }),
+    ))
 }
 
 fn events(pages: Vec<Page>) -> Result<Vec<GoogleCalendarEvent>, Fail> {
@@ -349,7 +353,11 @@ fn agenda(open: &Open, day: Day) -> Answer {
 // MARK: - Checkvist
 
 #[derive(Deserialize)]
-#[serde(tag = "read", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "read",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum Ask {
     Login { username: String, key: String },
     Lists { token: String },
@@ -420,7 +428,9 @@ fn import(open: &Open, list: Imported) -> Answer {
     let seeds = checkvist::checkvist_import_seeds(format!("checkvist:{}:", list.id), tasks);
     let workspace = open.workspace()?;
     if seeds.is_empty() {
-        let made = open.core.create_list(workspace, list.name, None, now_ms())?;
+        let made = open
+            .core
+            .create_list(workspace, list.name, None, now_ms())?;
         return Ok(json!({ "listId": made.id, "added": 0, "updated": 0 }));
     }
     let outcome = open

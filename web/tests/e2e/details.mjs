@@ -199,6 +199,8 @@ await run(async ({ signUp, signIn }) => {
   await there.getByLabel('Title').press('Enter');
   await phone.getByRole('button', { name: 'Only this one' }).click();
   await visible(phone.locator('.content').getByText('Sand the door again'));
+  // The list and the pane are each read again; the pane may be second.
+  await settle(phone);
   await there.getByRole('button', { name: 'Delete task' }).click();
   await visible(phone.getByRole('dialog').getByText('Delete “Sand the door again”?'));
   await shot(phone, 'phone-skip');

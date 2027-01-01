@@ -233,7 +233,10 @@ fn a_boards_columns_are_edited_and_its_cards_kept() {
         "column.rename",
         json!({ "scope": at, "id": ideas, "name": "Thoughts" }),
     );
-    one.call("column.shift", json!({ "scope": at, "id": ideas, "by": -1 }));
+    one.call(
+        "column.shift",
+        json!({ "scope": at, "id": ideas, "by": -1 }),
+    );
     assert!(
         one.try_call(
             "column.rename",
@@ -249,7 +252,10 @@ fn a_boards_columns_are_edited_and_its_cards_kept() {
     add(&mut one, &list, "Under it", card.as_str());
     let board = one.call("view.board", at.clone());
     assert_eq!(columns(&board)[..2], ["Thoughts", "Backlog"]);
-    assert_eq!(board["columns"][0]["cards"][0]["beneath"][0]["title"], "Under it");
+    assert_eq!(
+        board["columns"][0]["cards"][0]["beneath"][0]["title"],
+        "Under it"
+    );
     let all = one.call("view.board", json!({ "kind": "everything" }));
     assert!(
         all["columns"]
@@ -279,7 +285,10 @@ fn a_boards_columns_are_edited_and_its_cards_kept() {
         .unwrap();
     assert_eq!(filled["rule"], true);
     assert_eq!(filled["cards"][0]["title"], "Tagged");
-    let editor = one.call("view.rules", json!({ "scope": at, "columnId": "in-progress" }));
+    let editor = one.call(
+        "view.rules",
+        json!({ "scope": at, "columnId": "in-progress" }),
+    );
     assert_eq!(editor["definition"]["rules"][0]["value"], "work");
     assert_eq!(editor["tags"], json!(["work"]));
 
@@ -294,7 +303,10 @@ fn a_boards_columns_are_edited_and_its_cards_kept() {
     one.cycle(&mut server);
     two.cycle(&mut server);
     assert_eq!(columns(&two.call("view.board", at.clone())), changed);
-    one.call("column.rename", json!({ "scope": at, "id": "today", "name": "Now" }));
+    one.call(
+        "column.rename",
+        json!({ "scope": at, "id": "today", "name": "Now" }),
+    );
     one.call("columns.reset", json!({ "scope": at }));
     assert_eq!(columns(&one.call("view.board", at)), changed);
 }
@@ -307,8 +319,14 @@ fn the_matrix_places_orders_and_takes_off() {
     let b = add(&mut one, &list, "b", None);
     add(&mut one, &list, "c", None);
     let at = scope(&list);
-    one.call("matrix.place", json!({ "id": a, "quarter": 0, "order": [a] }));
-    one.call("matrix.place", json!({ "id": b, "quarter": 0, "order": [b, a] }));
+    one.call(
+        "matrix.place",
+        json!({ "id": a, "quarter": 0, "order": [a] }),
+    );
+    one.call(
+        "matrix.place",
+        json!({ "id": b, "quarter": 0, "order": [b, a] }),
+    );
     let titles = |rows: &Value| -> Vec<String> {
         rows.as_array()
             .unwrap()
@@ -321,7 +339,10 @@ fn the_matrix_places_orders_and_takes_off() {
     let matrix = two.call("view.matrix", at.clone());
     assert_eq!(titles(&matrix["quarters"][0]), ["b", "a"]);
     assert_eq!(titles(&matrix["unplaced"]), ["c"]);
-    one.call("matrix.place", json!({ "id": a, "quarter": 2, "order": [a] }));
+    one.call(
+        "matrix.place",
+        json!({ "id": a, "quarter": 2, "order": [a] }),
+    );
     one.call("matrix.place", json!({ "id": b, "quarter": null }));
     let matrix = one.call("view.matrix", at);
     assert_eq!(titles(&matrix["quarters"][2]), ["a"]);

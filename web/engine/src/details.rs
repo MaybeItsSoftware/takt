@@ -333,7 +333,10 @@ fn write(open: &Open, method: &str, value: Value) -> Answer {
             let url = takt_core::links::link_from_text(link.url)
                 .filter(|url| !url.to_ascii_lowercase().starts_with("file:"))
                 .ok_or_else(|| {
-                    Fail::new("refused", "Paste a whole address, such as https://example.com.")
+                    Fail::new(
+                        "refused",
+                        "Paste a whole address, such as https://example.com.",
+                    )
                 })?;
             let title = link.title.filter(|title| !title.trim().is_empty());
             core.add_task_link(link.id, url, title, None, now)?;
@@ -557,9 +560,7 @@ fn edit_turn(open: &Open, turn: EditTurn) -> Result<(), Fail> {
 /// Whether an edit's dates land a repeating task on its own next turn.
 fn clash(open: &Open, edit: EditTask) -> Answer {
     let (_, next) = open.edited(edit)?;
-    let clash = open
-        .core
-        .editor_recurrence_clash(next, open.zone.clone())?;
+    let clash = open.core.editor_recurrence_clash(next, open.zone.clone())?;
     Ok(json!(clash.map(|clash| json!({
         "nextTurnMs": clash.next_turn_ms,
         "movedToMs": clash.moved_to_ms,
@@ -600,9 +601,7 @@ fn set_habit(open: &Open, habit: Habit) -> Result<(), Fail> {
 }
 
 fn weekdays(mask: i64) -> Vec<u32> {
-    (1..=7)
-        .filter(|day| mask & (1 << (day - 1)) != 0)
-        .collect()
+    (1..=7).filter(|day| mask & (1 << (day - 1)) != 0).collect()
 }
 
 /// A rule as the Mac's repeat selector writes it, so that two spellings of
@@ -683,9 +682,9 @@ fn detail(open: &Open, id: &str) -> Answer {
     let titled = |tasks: Vec<takt_core::records::TaskRow>| -> Vec<Value> {
         tasks
             .into_iter()
-            .map(|task| {
-                json!({ "id": task.id, "title": task.title, "done": task.status != "open" })
-            })
+            .map(
+                |task| json!({ "id": task.id, "title": task.title, "done": task.status != "open" }),
+            )
             .collect()
     };
     let daily = core

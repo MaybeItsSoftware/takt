@@ -92,10 +92,7 @@ pub(super) fn call(open: &Open, method: &str, value: Value) -> Option<Answer> {
                 ));
             }
             let you = shared.your_account_id().ok_or_else(|| {
-                Fail::new(
-                    "refused",
-                    "Sync hasn’t said who you are in this list yet.",
-                )
+                Fail::new("refused", "Sync hasn’t said who you are in this list yet.")
             })?;
             Ok(json!({
                 "spaceId": shared.space_id,

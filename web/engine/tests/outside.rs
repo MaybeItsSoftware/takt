@@ -34,16 +34,25 @@ fn a_timed_task_becomes_an_event_and_follows_it() {
     assert_eq!(settings["agendaCalendarIds"], json!(["me", "work"]));
 
     let at = (now() / 1000) * 1000 + 3 * HOUR;
-    let id = one.call("task.create", json!({ "text": "Ring Sam", "startAtMs": at }));
+    let id = one.call(
+        "task.create",
+        json!({ "text": "Ring Sam", "startAtMs": at }),
+    );
     let pass = one.call("calendar.begin", Value::Null);
     assert_eq!(pass["syncToken"], Value::Null);
     let ask = one.call(
         "calendar.request",
         json!({ "read": "changes", "calendarId": "me", "token": "t" }),
     );
-    assert!(ask["url"].as_str().unwrap().contains("/calendars/me/events"));
+    assert!(
+        ask["url"]
+            .as_str()
+            .unwrap()
+            .contains("/calendars/me/events")
+    );
     assert_eq!(ask["headers"]["Authorization"], "Bearer t");
-    let reconcile = |pages: Value| json!({ "calendarId": "me", "pages": pages, "full": true, "token": "t" });
+    let reconcile =
+        |pages: Value| json!({ "calendarId": "me", "pages": pages, "full": true, "token": "t" });
     let merged = one.call("calendar.reconcile", reconcile(json!([r#"{"items":[]}"#])));
     let push = merged["pushes"][0].clone();
     assert_eq!(push["kind"], "create");
@@ -63,7 +72,10 @@ fn a_timed_task_becomes_an_event_and_follows_it() {
         }], "nextSyncToken": "next" })
         .to_string()
     };
-    let same = one.call("calendar.reconcile", reconcile(json!([event("Ring Sam", at)])));
+    let same = one.call(
+        "calendar.reconcile",
+        reconcile(json!([event("Ring Sam", at)])),
+    );
     assert_eq!(same["pushes"], json!([]));
     // Moved and renamed in Google.
     let moved = one.call(
@@ -78,7 +90,10 @@ fn a_timed_task_becomes_an_event_and_follows_it() {
     let mut refused = push.clone();
     refused["status"] = json!(401);
     refused["body"] = json!("{}");
-    assert_eq!(one.call("calendar.pushed", refused)["outcome"], "unauthorized");
+    assert_eq!(
+        one.call("calendar.pushed", refused)["outcome"],
+        "unauthorized"
+    );
 
     // The day has the events that aren't tasks.
     let others = json!({ "items": [
@@ -95,15 +110,26 @@ fn a_timed_task_becomes_an_event_and_follows_it() {
             { "calendarId": "me", "body": event("Ring Sam back", at + HOUR) },
         ] }),
     );
-    let titles: Vec<&str> = day.as_array().unwrap().iter().map(|one| one["title"].as_str().unwrap()).collect();
+    let titles: Vec<&str> = day
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| one["title"].as_str().unwrap())
+        .collect();
     assert_eq!(titles, ["Bank holiday", "Standup"]);
 }
 
 #[test]
 fn checkvist_lists_come_in_once() {
     let (_, mut one, _) = pair();
-    let ask = one.call("checkvist.request", json!({ "read": "lists", "token": "a b" }));
-    assert!(ask["url"].as_str().unwrap().ends_with("token=a%20b"), "{ask}");
+    let ask = one.call(
+        "checkvist.request",
+        json!({ "read": "lists", "token": "a b" }),
+    );
+    assert!(
+        ask["url"].as_str().unwrap().ends_with("token=a%20b"),
+        "{ask}"
+    );
     assert!(ask["headers"].get("X-Client-Token").is_none());
     let lists = one.call(
         "checkvist.lists",
@@ -118,6 +144,12 @@ fn checkvist_lists_come_in_once() {
     let again = one.call("checkvist.import", list);
     assert_eq!(again["added"], 0);
     assert_eq!(again["listId"], first["listId"]);
-    assert_eq!(one.titles(first["listId"].as_str().unwrap()), ["Paint", "Buy brushes"]);
-    assert!(one.try_call("checkvist.token", json!({ "body": "{}" })).is_err());
+    assert_eq!(
+        one.titles(first["listId"].as_str().unwrap()),
+        ["Paint", "Buy brushes"]
+    );
+    assert!(
+        one.try_call("checkvist.token", json!({ "body": "{}" }))
+            .is_err()
+    );
 }

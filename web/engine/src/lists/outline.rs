@@ -44,7 +44,9 @@ pub(super) fn call(open: &Open, method: &str, value: Value) -> Option<Answer> {
             };
             let core = &open.core;
             let now = now_ms();
-            let from = core.task(drop.id.clone())?.and_then(|task| task.parent_task_id);
+            let from = core
+                .task(drop.id.clone())?
+                .and_then(|task| task.parent_task_id);
             let moves = from != to.parent;
             if moves {
                 let top = to.parent.is_none();

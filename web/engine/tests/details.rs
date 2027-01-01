@@ -171,7 +171,9 @@ fn waiting_on_someone_makes_its_follow_up() {
     one.call("sync.passes", json!({}));
     let titles = one.titles(&inbox);
     assert!(
-        titles.iter().any(|title| title.contains("Sam") && title.contains("Contract")),
+        titles
+            .iter()
+            .any(|title| title.contains("Sam") && title.contains("Contract")),
         "{titles:?}"
     );
     one.call(
@@ -211,14 +213,23 @@ fn links_take_a_whole_address_and_nothing_that_runs() {
     let (_, mut one, _) = pair();
     let inbox = one.inbox();
     let id = add(&mut one, &inbox, "Read it");
-    for bad in ["example", "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x"] {
+    for bad in [
+        "example",
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "data:text/html,x",
+    ] {
         assert!(
-            one.try_call("link.add", json!({ "id": id, "url": bad })).is_err(),
+            one.try_call("link.add", json!({ "id": id, "url": bad }))
+                .is_err(),
             "{bad}"
         );
     }
     let url = "https://example.com/a";
-    one.call("link.add", json!({ "id": id, "url": url, "title": "Notes" }));
+    one.call(
+        "link.add",
+        json!({ "id": id, "url": url, "title": "Notes" }),
+    );
     assert_eq!(task(&mut one, &id)["links"][0]["title"], "Notes");
     one.call("link.remove", json!({ "id": id, "url": url }));
     assert_eq!(task(&mut one, &id)["links"], json!([]));
@@ -297,15 +308,24 @@ fn the_rarer_fields_are_kept_and_copied_to_subtasks() {
     let (_, mut one, _) = pair();
     let inbox = one.inbox();
     let id = add(&mut one, &inbox, "Move house 3h");
-    one.call("task.add", json!({ "text": "Pack 1h", "listId": inbox, "parentId": id }));
+    one.call(
+        "task.add",
+        json!({ "text": "Pack 1h", "listId": inbox, "parentId": id }),
+    );
     one.call(
         "task.edit",
         json!({ "id": id, "patch": { "minimumBlockSeconds": 1800, "singleSitting": true } }),
     );
     one.call("times.set", json!({ "id": id, "times": 3 }));
     one.call("matrix.set", json!({ "id": id, "quadrant": 1 }));
-    one.call("context.task", json!({ "id": id, "text": "The van is booked" }));
-    one.call("context.list", json!({ "id": inbox, "text": "Everything loose" }));
+    one.call(
+        "context.task",
+        json!({ "id": id, "text": "The van is booked" }),
+    );
+    one.call(
+        "context.list",
+        json!({ "id": inbox, "text": "Everything loose" }),
+    );
     one.call("needs.copyDown", json!({ "id": id }));
     let there = task(&mut one, &id);
     assert_eq!(there["minimumBlockSeconds"], 1800);
@@ -352,7 +372,10 @@ fn conditions_are_filed_ordered_merged_and_start_the_day() {
     let (mut server, mut one, mut two) = pair();
     let inbox = one.inbox();
     let add_condition = |browser: &mut Browser, name: &str, category: Value| -> String {
-        let id = browser.call("condition.add", json!({ "name": name, "category": category }));
+        let id = browser.call(
+            "condition.add",
+            json!({ "name": name, "category": category }),
+        );
         id.as_str().unwrap().to_string()
     };
     let home = add_condition(&mut one, "Home base", json!("Location"));
@@ -360,7 +383,10 @@ fn conditions_are_filed_ordered_merged_and_start_the_day() {
     let table = add_condition(&mut one, "Table", json!("Tools"));
     let id = add(&mut one, &inbox, "Solder it");
     one.call("needs.set", json!({ "id": id, "groups": [[table]] }));
-    one.call("condition.provides", json!({ "id": home, "provides": [desk] }));
+    one.call(
+        "condition.provides",
+        json!({ "id": home, "provides": [desk] }),
+    );
     one.call("condition.shift", json!({ "id": table, "by": -1 }));
     one.call("condition.merge", json!({ "from": table, "into": desk }));
     one.call("condition.edit", json!({ "id": desk, "name": "A desk" }));
@@ -382,7 +408,11 @@ fn conditions_are_filed_ordered_merged_and_start_the_day() {
             .unwrap_or_default()
     };
     assert_eq!(find(&desk)["name"], "A desk");
-    assert_eq!(find(&desk)["openTasks"], 1, "the merged one’s task came along");
+    assert_eq!(
+        find(&desk)["openTasks"],
+        1,
+        "the merged one’s task came along"
+    );
     assert_eq!(find(&home)["provides"], json!([desk]));
     assert_eq!(find(&table), Value::Null);
     assert_eq!(there["archived"][0]["id"], table.as_str());
@@ -395,7 +425,10 @@ fn places_hold_a_spot_and_the_tasks_tied_to_them() {
     let (_, mut one, _) = pair();
     let inbox = one.inbox();
     let id = add(&mut one, &inbox, "Collect the parcel");
-    one.call("place.add", json!({ "text": "Depot 53.8008, -1.5491", "taskId": id }));
+    one.call(
+        "place.add",
+        json!({ "text": "Depot 53.8008, -1.5491", "taskId": id }),
+    );
     one.call("place.add", json!({ "text": "Boots" }));
     let places = one.call("view.places", Value::Null);
     let depot = places
@@ -408,8 +441,17 @@ fn places_hold_a_spot_and_the_tasks_tied_to_them() {
     assert_eq!(depot["latitude"], 53.8008);
     assert_eq!(depot["tasks"][0]["title"], "Collect the parcel");
     assert_eq!(task(&mut one, &id)["places"][0]["name"], "Depot");
-    one.call("place.tie", json!({ "id": id, "placeId": depot["id"], "on": false }));
+    one.call(
+        "place.tie",
+        json!({ "id": id, "placeId": depot["id"], "on": false }),
+    );
     assert_eq!(task(&mut one, &id)["places"], json!([]));
     one.call("place.delete", json!({ "id": depot["id"] }));
-    assert_eq!(one.call("view.places", Value::Null).as_array().unwrap().len(), 1);
+    assert_eq!(
+        one.call("view.places", Value::Null)
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }

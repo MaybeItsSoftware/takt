@@ -781,7 +781,12 @@ fn colours(theme: &CoreThemeSpecification, appearance: CoreThemeAppearance) -> V
     let text = |role: &str| standing_out(solid(role), ink, &behind, LEGIBLE);
     // What is drawn in the accent on a selected row is drawn in ink instead
     // (style.css), or a theme's mid-grey selection would darken it everywhere.
-    let primary = standing_out(solid("primary"), ink, &[paper, raised, panel, hover], LEGIBLE);
+    let primary = standing_out(
+        solid("primary"),
+        ink,
+        &[paper, raised, panel, hover],
+        LEGIBLE,
+    );
     let on_primary = [paper, rgba(1., 1., 1., 1.), rgba(0., 0., 0., 1.)]
         .into_iter()
         .find(|on| contrast_ratio(on, &primary) >= LEGIBLE)

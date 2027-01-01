@@ -143,16 +143,20 @@ fn write(open: &Open, method: &str, value: Value) -> Option<Answer> {
             Ok(Value::Null)
         }),
         // A list becomes a task in the Inbox, its tasks beneath it.
-        "list.toTask" => args(value)
-            .and_then(|list: Id| Ok(json!(core.convert_list_to_task(list.id, now)?))),
+        "list.toTask" => {
+            args(value).and_then(|list: Id| Ok(json!(core.convert_list_to_task(list.id, now)?)))
+        }
         "folder.rename" => args(value)
             .and_then(|folder: Named| done(core.rename_folder(folder.id, folder.name, now))),
         "folder.delete" => args(value).and_then(|folder: Id| done(core.delete_folder(folder.id))),
         "folder.place" => args(value)
             .and_then(|to: Place| done(core.place_folder(to.id, to.before_id, to.folder_id, now))),
-        "folder.shift" => args(value)
-            .and_then(|to: By| done(core.move_folder_within_siblings(to.id, to.by, now))),
-        "task.kind" => args(value).and_then(|to: Kind| done(core.set_item_kind(to.id, to.kind, now))),
+        "folder.shift" => {
+            args(value).and_then(|to: By| done(core.move_folder_within_siblings(to.id, to.by, now)))
+        }
+        "task.kind" => {
+            args(value).and_then(|to: Kind| done(core.set_item_kind(to.id, to.kind, now)))
+        }
         // The branch leaves its list and becomes one in the sidebar.
         "task.extract" => args(value)
             .and_then(|task: Id| Ok(json!(core.move_task_to_folder(task.id, None, now)?))),

@@ -234,7 +234,11 @@ fn every_theme_keeps_its_words_legible() {
                     let ratio = contrast(&colours[word], &colours[under]);
                     // On a selected row the accent's words are in ink; what is
                     // left of it there is marks, which need 3:1 at least.
-                    let needed = if word == "primary" && under == "selected" { 2.95 } else { 4.45 };
+                    let needed = if word == "primary" && under == "selected" {
+                        2.95
+                    } else {
+                        4.45
+                    };
                     assert!(
                         ratio >= needed,
                         "{} {appearance}: {word} on {under} is {ratio:.2}",
@@ -313,7 +317,10 @@ fn the_add_form_is_one_step_and_its_choices_win() {
     let length = one.call("task.create", json!({ "text": "45m" }));
     assert_eq!(task(&mut one, &length)["title"], "45m");
     one.call("undo", Value::Null);
-    assert!(one.try_call("task.create", json!({ "text": "  " })).is_err());
+    assert!(
+        one.try_call("task.create", json!({ "text": "  " }))
+            .is_err()
+    );
 }
 
 #[test]

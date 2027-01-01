@@ -249,7 +249,10 @@ fn dailies_are_put_in_order_and_the_week_is_counted() {
         .iter()
         .map(|title| {
             let id = add(&mut one, title, false);
-            one.call("daily.save", json!({ "taskId": id, "weekdays": [1, 2, 3, 4, 5, 6, 7] }));
+            one.call(
+                "daily.save",
+                json!({ "taskId": id, "weekdays": [1, 2, 3, 4, 5, 6, 7] }),
+            );
             id
         })
         .collect();
@@ -287,5 +290,8 @@ fn dailies_are_put_in_order_and_the_week_is_counted() {
     assert_eq!(progress["today"]["done"], 1);
     assert_eq!(progress["week"]["done"], 1);
     assert_eq!(progress["sessions"], 1);
-    assert_eq!(one.call("view.task", json!({ "id": done }))["progress"], Value::Null);
+    assert_eq!(
+        one.call("view.task", json!({ "id": done }))["progress"],
+        Value::Null
+    );
 }
