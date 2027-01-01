@@ -500,7 +500,7 @@ pub(crate) fn unknown(method: &str) -> Fail {
 }
 
 impl Open {
-    fn write(&self, method: &str, value: Value) -> Answer {
+    pub(crate) fn write(&self, method: &str, value: Value) -> Answer {
         let core = &self.core;
         let now = now_ms();
         let zone = || self.zone.clone();
