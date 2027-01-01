@@ -12,6 +12,7 @@ import {
   FolderInput,
   IndentDecrease,
   IndentIncrease,
+  ListTree,
   Play,
   Repeat,
   RotateCcw,
@@ -27,6 +28,7 @@ import type { Row, Sidebar } from '../types';
 import { change, edit, moveToList, remove, say, setStatus, toggle, useLingering } from './actions';
 import { Dot, IconButton, Menu, Options, Tick, type MenuItem, type Option } from './parts';
 import { LogTimePanel, PutOffPanel, StartPanel } from './panels';
+import { reveal } from './commands';
 import { openTask } from './router';
 
 /** Whether a row is drawn ticked: a daily is, for the day. */
@@ -183,6 +185,9 @@ export function TaskMenu(props: {
             : []),
         ]
       : []),
+    ...(props.order
+      ? []
+      : [{ label: 'Show in its list', icon: ListTree, onPick: () => void reveal(row.id) }]),
     {
       label: 'Move to a list',
       icon: FolderInput,

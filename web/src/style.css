@@ -29,9 +29,88 @@
   font-display: swap;
 }
 
+/* The rest are fetched only once a theme or a setting asks for them. */
+@font-face {
+  font-family: 'Inter';
+  src: url('../../shared/fonts/Inter-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../../shared/fonts/Inter-Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('../../shared/fonts/Inter-SemiBold.ttf');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../../shared/fonts/Geist-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../../shared/fonts/Geist-Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist';
+  src: url('../../shared/fonts/Geist-SemiBold.ttf');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Arvo';
+  src: url('../../shared/fonts/Arvo-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Arvo';
+  src: url('../../shared/fonts/Arvo-Bold.ttf');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../../shared/fonts/JetBrainsMono-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../../shared/fonts/JetBrainsMono-Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../../shared/fonts/GeistMono-Regular.ttf');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../../shared/fonts/GeistMono-Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+
 :root {
+  --body-font: 'IBM Plex Sans', system-ui, sans-serif;
+  --display-font: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono-font: 'Lilex', ui-monospace, monospace;
+  --title: 15px;
   --paper: #fafafa;
   --raised: #ebebec;
+  --panel: #ebebec;
   --well: #dcdcdd;
   --hover: #dfdfe0;
   --selected: #d5daee;
@@ -59,6 +138,7 @@
   :root {
     --paper: #282c33;
     --raised: #2f343e;
+    --panel: #2f343e;
     --well: #3b414d;
     --hover: #363c46;
     --selected: #3a4a61;
@@ -98,7 +178,7 @@ body,
 body {
   background: var(--paper);
   color: var(--ink);
-  font: 400 var(--text) / 1.45 'IBM Plex Sans', system-ui, sans-serif;
+  font: 400 var(--text) / 1.45 var(--body-font);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
@@ -113,7 +193,8 @@ ul {
 }
 
 h1 {
-  font-size: 15px;
+  font-family: var(--display-font);
+  font-size: var(--title);
   font-weight: 500;
 }
 h2 {
@@ -158,7 +239,7 @@ svg {
 }
 
 .mono {
-  font-family: Lilex, ui-monospace, monospace;
+  font-family: var(--mono-font);
 }
 .quiet {
   color: var(--muted);
@@ -217,7 +298,7 @@ svg {
   min-height: var(--bar);
   padding: 0 8px;
   padding-top: env(safe-area-inset-top);
-  background: var(--raised);
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 .bar h1 {
@@ -422,7 +503,7 @@ svg {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  background: var(--raised);
+  background: var(--panel);
   border-right: 1px solid var(--border);
 }
 .side-scroll {
@@ -634,7 +715,7 @@ svg {
 }
 .finish-by {
   color: var(--primary);
-  font-family: Lilex, ui-monospace, monospace;
+  font-family: var(--mono-font);
   font-size: 1.15em;
 }
 .finish-by.none {
@@ -685,7 +766,7 @@ svg {
 }
 .clock {
   color: var(--primary);
-  font-family: Lilex, ui-monospace, monospace;
+  font-family: var(--mono-font);
   font-size: 22px;
 }
 .clock.over {

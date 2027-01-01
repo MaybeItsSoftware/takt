@@ -3,6 +3,7 @@
 import {
   ChartNoAxesColumn,
   CircleUser,
+  History,
   Layers,
   LogOut,
   RefreshCw,
@@ -18,6 +19,7 @@ import type { Sidebar as Lists } from '../types';
 import { say } from './actions';
 import { Item, ListTree } from './listtree';
 import { Ask, Menu } from './parts';
+import { show } from './overlays';
 import { go, type Place } from './router';
 
 export function Sidebar(props: { place: Place; status: Status; onGo: () => void }) {
@@ -134,6 +136,7 @@ function Account(props: { status: Status; place: Place; onVisit: (to: Place) => 
           label="Account"
           onClose={() => setAnchor(null)}
           items={[
+            { label: 'History', icon: History, onPick: () => show({ kind: 'history' }) },
             { label: 'Sync now', icon: RefreshCw, onPick: () => void call('sync') },
             { label: 'Sign out', icon: LogOut, onPick: () => void signOut(false) },
           ]}

@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { call } from '../client';
+import { asked } from './asking';
+import { celebrate } from './celebrate';
+import { preference } from './preferences';
 import type { Refusal } from '../shared';
 import type { Row } from '../types';
 import { deleting, editing } from './turns';
@@ -84,6 +87,7 @@ export async function toggle(task: Pick<Row, 'id' | 'title'>): Promise<void> {
     changed();
     return;
   }
+  celebrate(task.id);
   setTimeout(() => {
     lingering.delete(task.id);
     changed();
@@ -135,6 +139,15 @@ export async function remove(
       say({ text: `${what} “${task.title}”`, undo: () => void undo() });
       return choice === 'skip' && !task.daily;
     }
+  } else if (
+    preference('askToDelete', false) &&
+    !(await asked({
+      title: `Delete “${task.title}”?`,
+      text: 'Everything beneath it goes too. Undo brings it back.',
+      confirm: 'Delete',
+    }))
+  ) {
+    return false;
   }
   if ((await edit('task.delete', { id: task.id })) === undefined) return false;
   say({ text: `Deleted “${task.title}”`, undo: () => void undo() });

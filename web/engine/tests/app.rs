@@ -306,10 +306,11 @@ fn the_add_form_is_one_step_and_its_choices_win() {
     assert_eq!(made["plannedToday"], true);
     one.call("undo", Value::Null);
     assert!(one.try_call("view.task", json!({ "id": id })).is_err());
-    assert!(
-        one.try_call("task.create", json!({ "text": "45m" }))
-            .is_err()
-    );
+    // The first word is always the title's, as on every add line.
+    let length = one.call("task.create", json!({ "text": "45m" }));
+    assert_eq!(task(&mut one, &length)["title"], "45m");
+    one.call("undo", Value::Null);
+    assert!(one.try_call("task.create", json!({ "text": "  " })).is_err());
 }
 
 #[test]

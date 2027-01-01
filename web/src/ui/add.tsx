@@ -1,11 +1,13 @@
 // The line new tasks are typed on. The core reads the words after the title
 // ("45m #work @fri !1"), and what it read is shown while typing.
 
-import { Plus } from 'lucide-preact';
+import { Plus, SlidersHorizontal } from 'lucide-preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, useView } from '../client';
 import type { ListItem, Sidebar } from '../types';
 import { edit } from './actions';
+import { show } from './overlays';
+import { IconButton } from './parts';
 import { usePreference } from './preferences';
 
 interface Read {
@@ -92,6 +94,21 @@ export function AddTask(props: {
         <button type="submit" class="button small primary">
           Add
         </button>
+      ) : null}
+      {props.main ? (
+        <IconButton
+          icon={SlidersHorizontal}
+          label="Add with more details"
+          onClick={() => {
+            show({
+              kind: 'add',
+              text,
+              listId: (props.into.listId as string | undefined) ?? usualListId ?? undefined,
+              today: props.into.today === true,
+            });
+            setText('');
+          }}
+        />
       ) : null}
     </form>
   );

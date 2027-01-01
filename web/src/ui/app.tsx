@@ -5,24 +5,29 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, useStatus, useView } from '../client';
 import { longDay } from '../format';
-import type { Row, Scope, Sidebar as Lists } from '../types';
-import { toggle, undo, useNotice, say } from './actions';
+import type { Scope, Sidebar as Lists } from '../types';
+import { undo, useNotice, say } from './actions';
+import { Asking } from './asking';
 import { BoardView } from './board';
 import { Details } from './details';
 import { ScopeMenu } from './listmenus';
 import { FocusView, FocusWatch } from './focus';
+import { useKeyboard } from './keyboard';
 import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
+import { Overlays } from './overlays';
+import { SearchView } from './palette';
 import { Panes } from './panes';
 import { IconButton, Segments, usePhone } from './parts';
 import { usePreference } from './preferences';
 import { Questions } from './questions';
+import { Reminders } from './reminders';
 import { ReviewView } from './review';
-import { closeTask, go, openTask, useRoute, type Place } from './router';
-import { TaskRow } from './row';
+import { go, useRoute, type Place } from './router';
 import { SettingsView } from './settings';
 import { Sidebar } from './sidebar';
 import { finishSignIn, NewPassword, SignIn } from './signin';
+import { useTheme } from './theme';
 import { TodayView } from './today';
 
 export function App() {
@@ -146,7 +151,8 @@ function Workspace() {
   const [showFinished, setShowFinished] = usePreference('showFinished', false);
   const { data: lists } = useView<Lists>('view.sidebar');
   const title = useTitle(place);
-  useKeys(task);
+  useKeyboard();
+  useTheme();
   const scope: Scope | null = place.at === 'scope' ? place.scope : null;
   const side = (
     <Sidebar place={place} status={status} onGo={() => setDrawer(false)} />
@@ -203,7 +209,7 @@ function Workspace() {
           {place.at === 'focus' ? <FocusView selected={task} /> : null}
           {place.at === 'review' ? <ReviewView selected={task} /> : null}
           {place.at === 'settings' ? <SettingsView page={place.page} /> : null}
-          {place.at === 'search' ? <SearchView selected={task} /> : null}
+          {place.at === 'search' ? <SearchView /> : null}
           {scope && place.at === 'scope' ? (
             <>
               {place.view === 'board' ? (
@@ -231,6 +237,9 @@ function Workspace() {
       {task ? <Details id={task} /> : null}
       <Questions />
       <Panes />
+      <Overlays />
+      <Asking />
+      <Reminders />
       <FocusWatch title={title} />
     </div>
   );
@@ -282,70 +291,4 @@ function Said() {
   );
 }
 
-function SearchView(props: { selected: string | null }) {
-  const [query, setQuery] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const { data } = useView<Row[]>('view.search', { query });
-  useEffect(() => input.current?.focus(), []);
-  return (
-    <div class="page">
-      <input
-        ref={input}
-        type="text"
-        class="field search-box"
-        aria-label="Search tasks and notes"
-        placeholder="Search tasks and notes"
-        value={query}
-        onInput={(event) => setQuery(event.currentTarget.value)}
-      />
-      {query.trim() && data?.length === 0 ? <p class="empty">Nothing matches.</p> : null}
-      <div class="rows">
-        {(data ?? []).map((row) => (
-          <TaskRow key={row.id} row={row} list selected={row.id === props.selected} />
-        ))}
-      </div>
-    </div>
-  );
-}
 
-/** The Mac's plainest keys, where nothing is being typed. */
-function useKeys(task: string | null): void {
-  useEffect(() => {
-    const pressed = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (target.closest('input, textarea, dialog, [role="dialog"]')) return;
-      const command = event.metaKey || event.ctrlKey;
-      if (command && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        void undo(event.shiftKey);
-        return;
-      }
-      if (command || event.altKey) return;
-      const rows = [...document.querySelectorAll<HTMLElement>('.content [data-task]')];
-      const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[event.key];
-      if (step) {
-        event.preventDefault();
-        const at = rows.findIndex((row) => row.dataset.task === task);
-        const next =
-          at < 0 ? rows[step > 0 ? 0 : rows.length - 1] : rows[at + step];
-        if (next?.dataset.task) {
-          openTask(next.dataset.task);
-          next.scrollIntoView({ block: 'nearest' });
-        }
-      } else if (event.key === 'x' && task) {
-        const row = rows.find((one) => one.dataset.task === task);
-        void toggle({ id: task, title: row?.querySelector('.row-title, .running-title')?.textContent ?? '' });
-      } else if (event.key === 'n') {
-        event.preventDefault();
-        document.querySelector<HTMLElement>('[data-add]')?.focus();
-      } else if (event.key === '/') {
-        event.preventDefault();
-        go({ at: 'search' });
-      } else if (event.key === 'Escape') {
-        closeTask();
-      }
-    };
-    addEventListener('keydown', pressed);
-    return () => removeEventListener('keydown', pressed);
-  }, [task]);
-}
