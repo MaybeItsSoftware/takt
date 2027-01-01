@@ -2,9 +2,10 @@
 // component of its own, in its area's file; adding one is adding a line to
 // PAGES.
 
-import { Bell, ChevronLeft, ChevronRight, Info, type LucideIcon } from 'lucide-preact';
+import { Bell, ChevronLeft, ChevronRight, Info, Timer, type LucideIcon } from 'lucide-preact';
 import type { ComponentType } from 'preact';
 import { AboutPage } from './about';
+import { FocusSettings } from './focus';
 import { NotificationsPage } from './notifications';
 import { usePhone } from './parts';
 import { go } from './router';
@@ -20,11 +21,11 @@ export interface SettingsPage {
 /** In the order they are listed. Kept for pages that live elsewhere, each
  * to be added with its file:
  * `account` (AccountPage, ui/account.tsx) first,
- * `focus` (FocusSettings, ui/focus.tsx) after `notifications`,
  * `conditions` (ConditionsPage, ui/conditions.tsx) after `focus`,
  * `connections` (ConnectionsPage, ui/connections.tsx) before `about`. */
 export const PAGES: SettingsPage[] = [
   { id: 'notifications', title: 'Notifications', icon: Bell, page: NotificationsPage },
+  { id: 'focus', title: 'Focus', icon: Timer, page: FocusSettings },
   { id: 'about', title: 'About', icon: Info, page: AboutPage },
 ];
 

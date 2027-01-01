@@ -231,6 +231,13 @@ pub(crate) struct Timer {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Start {
+    id: String,
+    break_seconds: Option<i64>,
+}
+
+#[derive(Deserialize)]
 struct Switch {
     id: String,
     on: bool,
@@ -558,8 +565,8 @@ impl Open {
                 Ok(Value::Null)
             }
             "focus.start" => {
-                let task: Id = args(value)?;
-                self.start_focus(&task.id)
+                let start: Start = args(value)?;
+                self.start_focus(&start.id, start.break_seconds.unwrap_or(BREAK_SECONDS))
             }
             "focus.pause" => {
                 let timer: Timer = args(value)?;
@@ -855,7 +862,7 @@ impl Open {
 
     /// Play on a task, as Android's Today does it: with a session already
     /// going, the task joins its queue.
-    fn start_focus(&self, id: &str) -> Answer {
+    fn start_focus(&self, id: &str, rest: i64) -> Answer {
         let now = now_ms();
         if let Some(session) = self
             .core
@@ -887,7 +894,7 @@ impl Open {
             id.to_string(),
             Some(planned),
             WORK_SECONDS,
-            BREAK_SECONDS,
+            rest.max(60),
             None,
             true,
             now,

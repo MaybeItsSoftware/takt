@@ -100,9 +100,98 @@ export interface Timer {
   paused: boolean;
   elapsedSeconds: number;
   workSeconds: number;
+  breakSeconds: number;
+  breakEndsAtMs: number | null;
   openEnded: boolean;
   queued: number;
+  queue: { id: string; title: string; plannedSeconds: number | null; openEnded: boolean }[];
   asOfMs: number;
+}
+
+/** Why a task can't be worked on now. */
+export type Objection =
+  | { kind: 'startsLater'; atMs: number }
+  | { kind: 'conditions'; needs: Needs[] }
+  | { kind: 'time'; seconds: number }
+  | { kind: 'needsEstimate' | 'expired' | 'dailyNotScheduled' | 'dailyMet' | 'unavailable' };
+
+export interface FocusRow extends Row {
+  suggestedSeconds: number;
+  loggedSeconds: number;
+  pinned: boolean;
+}
+
+export interface FocusDay {
+  timer: Timer | null;
+  ladder: (FocusRow & { reason: string; explanation: string | null; met: Needs[] })[];
+  blocked: (FocusRow & { objections: Objection[] })[];
+  pinned: boolean;
+  points: { today: number };
+  context: {
+    mode: 'progress' | 'finish';
+    untilMs: number | null;
+    /** Said on an earlier day. */
+    stale: boolean;
+    suggested: string[];
+    sections: {
+      title: string;
+      /** Only one holds at a time. */
+      one: boolean;
+      items: {
+        id: string;
+        name: string;
+        on: boolean;
+        off: boolean;
+        device: boolean;
+        from: string[];
+      }[];
+    }[];
+  };
+}
+
+export interface FinishedRow extends Row {
+  completedAtMs: number | null;
+}
+
+export interface ReviewDay {
+  startMs: number;
+  endMs: number;
+  lanes: number;
+  totalSeconds: number;
+  points: number;
+  blocks: {
+    id: string;
+    taskId: string | null;
+    title: string;
+    seconds: number;
+    endedAtMs: number;
+    live: boolean;
+    offsetMinutes: number;
+    minutes: number;
+    lane: number;
+    hue: number | null;
+  }[];
+  tasks: { taskId: string | null; title: string; seconds: number; blocks: number }[];
+  finished: FinishedRow[];
+}
+
+export interface ReviewProgress {
+  days: { startMs: number; finished: number; added: number; focusMinutes: number }[];
+  finished: number;
+  added: number;
+  focusMinutes: number;
+  bestDay: number | null;
+  pointsToday: number;
+  pointsWeek: number;
+  pointsEver: number;
+  weekFinished: number;
+  weekSeconds: number;
+}
+
+export interface FinishedDay {
+  startMs: number;
+  kind: 'today' | 'yesterday' | 'earlier';
+  rows: FinishedRow[];
 }
 
 export interface Today {

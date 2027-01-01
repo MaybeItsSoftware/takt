@@ -3,7 +3,9 @@
 import {
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   CalendarDays,
+  ClipboardPen,
   EllipsisVertical,
   FileText,
   FolderInput,
@@ -12,6 +14,7 @@ import {
   Play,
   Repeat,
   Sun,
+  Timer,
   Trash2,
 } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
@@ -21,6 +24,7 @@ import { due, dayName, length, time, toDay } from '../format';
 import type { Row, Sidebar } from '../types';
 import { edit, moveToList, remove, say, toggle, useLingering } from './actions';
 import { Dot, IconButton, Menu, Options, Tick, type MenuItem, type Option } from './parts';
+import { LogTimePanel, PutOffPanel, StartPanel } from './panels';
 import { openTask } from './router';
 
 /** Whether a row is drawn ticked: a daily is, for the day. */
@@ -118,6 +122,12 @@ export function TaskMenu(props: {
   const { row } = props;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [moving, setMoving] = useState<HTMLElement | null>(null);
+  const [panel, setPanel] = useState<{
+    kind: 'start' | 'log' | 'putOff';
+    anchor: HTMLElement;
+  } | null>(null);
+  const opens = (kind: 'start' | 'log' | 'putOff') => (from: HTMLElement) =>
+    setPanel({ kind, anchor: from });
   const lists = useListOptions();
   const plan = async (on: boolean) => {
     if ((await edit('task.plan', { id: row.id, on })) === undefined) return;
@@ -133,7 +143,14 @@ export function TaskMenu(props: {
     props.planned
       ? { label: 'Take off today', icon: Sun, onPick: () => void plan(false) }
       : { label: 'Plan for today', icon: Sun, onPick: () => void plan(true) },
-    { label: 'Due today', icon: CalendarDays, onPick: () => dueIn(0) },
+    ...(row.status === 'open' && !row.isList
+      ? [
+          { label: 'Put off', icon: CalendarClock, onPick: opens('putOff') },
+          { label: 'Focus for', icon: Timer, apart: true, onPick: opens('start') },
+          { label: 'Log time worked', icon: ClipboardPen, onPick: opens('log') },
+        ]
+      : []),
+    { label: 'Due today', icon: CalendarDays, apart: true, onPick: () => dueIn(0) },
     { label: 'Due tomorrow', icon: CalendarDays, onPick: () => dueIn(1) },
     ...(props.order
       ? [
@@ -168,7 +185,7 @@ export function TaskMenu(props: {
       label: 'Move to a list',
       icon: FolderInput,
       apart: true,
-      onPick: () => setMoving(anchor),
+      onPick: setMoving,
     },
     { label: 'Delete', icon: Trash2, danger: true, onPick: () => void remove(row) },
   ];
@@ -202,6 +219,20 @@ export function TaskMenu(props: {
           onClose={() => setMoving(null)}
         />
       ) : null}
+      {panel?.kind === 'start' ? (
+        <StartPanel
+          anchor={panel.anchor}
+          row={row}
+          suggested={row.estimateSeconds}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {panel?.kind === 'log' ? (
+        <LogTimePanel anchor={panel.anchor} row={row} onClose={() => setPanel(null)} />
+      ) : null}
+      {panel?.kind === 'putOff' ? (
+        <PutOffPanel anchor={panel.anchor} row={row} onClose={() => setPanel(null)} />
+      ) : null}
     </>
   );
 }
@@ -219,7 +250,9 @@ export function TaskRow(props: {
   after?: ComponentChildren;
   logged?: number;
   /** Draws a start button, for a focus timer on the task. */
-  onStart?: () => void;
+  onStart?: (anchor: HTMLElement) => void;
+  /** More for the row's menu, before the rest. */
+  more?: MenuItem[];
   depth?: number;
 }) {
   const { row } = props;
@@ -252,7 +285,7 @@ export function TaskRow(props: {
         <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
       </button>
       {props.after}
-      <TaskMenu row={row} planned={props.planned} order={props.order} />
+      <TaskMenu row={row} planned={props.planned} order={props.order} more={props.more} />
       {props.onStart && !done ? (
         <IconButton
           icon={Play}
@@ -260,7 +293,7 @@ export function TaskRow(props: {
           class="start"
           onClick={(event) => {
             event.stopPropagation();
-            props.onStart?.();
+            props.onStart?.(event.currentTarget as HTMLElement);
           }}
         />
       ) : null}

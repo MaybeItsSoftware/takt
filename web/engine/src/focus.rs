@@ -28,6 +28,7 @@ const DONE_LIMIT: i64 = 500;
 pub(crate) fn call(open: &Open, method: &str, value: Value) -> Option<Answer> {
     Some(match method {
         "view.focus" => open.focus_view(),
+        "view.timer" => open.timer_view(),
         "view.review.day" => args(value).and_then(|day| open.review_day(day)),
         "view.review.progress" => args(value).and_then(|span| open.review_progress(span)),
         "view.review.done" => open.review_done(),
@@ -334,6 +335,14 @@ impl Open {
             .core
             .active_focus_session()?
             .filter(|session| session.phase != "finished"))
+    }
+
+    /// The timer alone, for the clock that runs on every screen.
+    fn timer_view(&self) -> Answer {
+        match self.session()? {
+            Some(session) => timer(self, &session, now_ms()),
+            None => Ok(Value::Null),
+        }
     }
 
     fn points(&self, now: i64) -> Result<takt_core::rows::PointsSummary, Fail> {

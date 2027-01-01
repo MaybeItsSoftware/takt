@@ -1,29 +1,20 @@
 // The day: the finish time, the running timer, the plan under its reasons, the
 // dailies, and what to do next, as the core ranks them.
 
-import { Check, Pause, Play, SkipForward, Square } from 'lucide-preact';
+import { ArrowDown, ArrowUp, Hash, SkipForward } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { useView } from '../client';
-import { clock, length, needsText, reasonText, time } from '../format';
-import type { DailyProgress, Forecast, Timer, Today as Day, TodayRow } from '../types';
+import { length, needsText, reasonText, time } from '../format';
+import type { DailyProgress, Forecast, Today as Day, TodayRow } from '../types';
 import { edit, say, useLingering } from './actions';
 import { AddTask } from './add';
+import { useDrag } from './drag';
+import { Running, useNow } from './focus';
+import { breakSeconds, MetricPanel } from './panels';
 import { IconButton } from './parts';
 import { TaskRow } from './row';
-import { openTask } from './router';
 import { Problem } from './app';
-
-/** The time now, moved on every `every` ms while there is something to move. */
-function useNow(every: number): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
 
 interface Group {
   key: string;
@@ -66,7 +57,10 @@ function withLingering(now: Group[], before: Group[], lingering: ReadonlySet<str
 }
 
 async function start(row: TodayRow): Promise<void> {
-  const started = await edit<{ queued: boolean }>('focus.start', { id: row.id });
+  const started = await edit<{ queued: boolean }>('focus.start', {
+    id: row.id,
+    breakSeconds: breakSeconds(),
+  });
   if (started) {
     say({ text: started.queued ? 'Queued after the running task' : `Timer started on “${row.title}”` });
   }
@@ -79,6 +73,12 @@ export function TodayView(props: { selected: string | null }) {
   const lingering = useLingering();
   const drawn = useRef<Group[]>([]);
   const [showRuledOut, setShowRuledOut] = useState(false);
+  // Only planned tasks are in an order of their own; the rest are here for
+  // their dates, and would go back to where those put them.
+  const drag = useDrag(
+    (id, { before }) => void edit('day.move', { id, beforeId: before }),
+    (_, { zone }) => zone === 'planned',
+  );
   if (error) return <Problem text={error.message} />;
   if (!data) return null;
   const shown = withLingering(groups(data), drawn.current, lingering);
@@ -93,6 +93,15 @@ export function TodayView(props: { selected: string | null }) {
     return reasonText(row.reason === 'ranked' ? '' : row.reason, row.explanation);
   };
   const timed = data.timer?.onBreak ? null : data.timer?.taskId;
+  const order = (id: string, of: TodayRow[]) => {
+    const ids = of.filter((row) => row.reason === 'planned' && row.id !== timed).map((row) => row.id);
+    const at = ids.indexOf(id);
+    const shift = (by: number) => () => void edit('day.shift', { id, by });
+    return [
+      ...(at > 0 ? [{ label: 'Move up', icon: ArrowUp, onPick: shift(-1) }] : []),
+      ...(at < ids.length - 1 ? [{ label: 'Move down', icon: ArrowDown, onPick: shift(1) }] : []),
+    ];
+  };
   const rows = (of: TodayRow[], startable = true) =>
     of
       .filter((row) => row.id !== timed)
@@ -101,6 +110,7 @@ export function TodayView(props: { selected: string | null }) {
           key={row.id}
           row={row}
           list
+          more={row.reason === 'planned' ? order(row.id, of) : undefined}
           lead={lead(row)}
           logged={row.progress ? undefined : row.loggedSeconds}
           planned={row.reason === 'planned'}
@@ -118,9 +128,33 @@ export function TodayView(props: { selected: string | null }) {
       {nothing ? <p class="empty">Nothing planned for today.</p> : null}
       {shown.map((group) => {
         const list = rows(group.rows, group.key !== 'dailies');
+        const planned = group.key === 'planned';
         return (
-          <Section key={group.key} title={group.title} count={list.length}>
-            {list}
+          <Section
+            key={group.key}
+            title={group.title}
+            count={list.length}
+            zone={planned ? drag.zone('planned') : undefined}
+          >
+            {planned
+              ? list.map((row) => {
+                  const id = String(row.key);
+                  const title = group.rows.find((one) => one.id === id)?.title;
+                  return (
+                    <div
+                      key={id}
+                      class={[
+                        drag.dragged === id ? 'dragged' : '',
+                        drag.drop?.before === id ? 'drop-above' : '',
+                        drag.drop && !drag.drop.before && drag.drop.after === id ? 'drop-below' : '',
+                      ].join(' ')}
+                      {...drag.item(id, title)}
+                    >
+                      {row}
+                    </div>
+                  );
+                })
+              : list}
           </Section>
         );
       })}
@@ -146,6 +180,7 @@ export function TodayView(props: { selected: string | null }) {
           false,
         )}
       </Section>
+      {drag.ghost}
     </div>
   );
 }
@@ -186,77 +221,13 @@ function Finish(props: { forecast: Forecast }) {
   );
 }
 
-/** The block in hand: its clock and what can be done with it. */
-function Running(props: { timer: Timer }) {
-  const { timer } = props;
-  const ticking = !timer.paused && !timer.onBreak && timer.taskId !== null;
-  const now = useNow(ticking ? 1000 : 30_000);
-  const [busy, setBusy] = useState(false);
-  const elapsed = timer.elapsedSeconds + (ticking ? Math.max(0, Math.floor((now - timer.asOfMs) / 1000)) : 0);
-  const press = async (method: string) => {
-    setBusy(true);
-    await edit(method, { sessionId: timer.sessionId, blockId: timer.blockId });
-    setBusy(false);
-  };
-  const stopped = timer.paused || timer.onBreak;
-  const state = timer.onBreak
-    ? 'on a break'
-    : timer.paused
-      ? 'paused'
-      : timer.openEnded
-        ? 'so far'
-        : `of ${length(timer.workSeconds)}`;
-  return (
-    <section class="running" data-task={timer.taskId ?? undefined} aria-label="Timer">
-      {timer.taskId ? (
-        <button type="button" class="running-title" onClick={() => openTask(timer.taskId!)}>
-          {timer.title ?? 'Focus block'}
-        </button>
-      ) : (
-        <span class="running-title">Waiting for the next task</span>
-      )}
-      {timer.taskId ? (
-        <span class="running-clock">
-          <span class={!timer.openEnded && elapsed > timer.workSeconds ? 'clock over' : 'clock'}>
-            {clock(elapsed)}
-          </span>{' '}
-          {state}
-          {timer.queued > 0 ? ` · ${timer.queued} queued` : null}
-        </span>
-      ) : null}
-      <span class="running-controls">
-        {timer.taskId ? (
-          <button
-            type="button"
-            class="button"
-            disabled={busy}
-            onClick={() => void press(stopped ? 'focus.resume' : 'focus.pause')}
-          >
-            {stopped ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-            {stopped ? 'Resume' : 'Pause'}
-          </button>
-        ) : null}
-        <button type="button" class="button" disabled={busy} onClick={() => void press('focus.stop')}>
-          <Square size={14} aria-hidden="true" />
-          End session
-        </button>
-        {timer.taskId && !timer.onBreak ? (
-          <button
-            type="button"
-            class="button primary"
-            disabled={busy}
-            onClick={() => void press('focus.done')}
-          >
-            <Check size={14} aria-hidden="true" />
-            Done
-          </button>
-        ) : null}
-      </span>
-    </section>
-  );
-}
-
-function Section(props: { title: string; count: number; children: ComponentChildren }) {
+function Section(props: {
+  title: string;
+  count: number;
+  /** Where its rows can be dropped (`drag.zone`). */
+  zone?: object;
+  children: ComponentChildren;
+}) {
   if (props.count === 0) return null;
   return (
     <section>
@@ -264,7 +235,9 @@ function Section(props: { title: string; count: number; children: ComponentChild
         <h2>{props.title}</h2>
         <span class="count">{props.count}</span>
       </div>
-      <div class="rows">{props.children}</div>
+      <div class="rows" {...props.zone}>
+        {props.children}
+      </div>
     </section>
   );
 }
@@ -286,6 +259,7 @@ export function Week(props: { recent: number[] }) {
 function Progress(props: { row: TodayRow; progress: DailyProgress }) {
   const { row, progress } = props;
   const times = row.timesTarget !== null && row.timesTarget > 1;
+  const [recording, setRecording] = useState<HTMLElement | null>(null);
   return (
     <span class="progress">
       {times ? (
@@ -305,6 +279,25 @@ function Progress(props: { row: TodayRow; progress: DailyProgress }) {
         </span>
       ) : null}
       {progress.recent ? <Week recent={progress.recent} /> : null}
+      {progress.metricUnit ? (
+        <IconButton
+          icon={Hash}
+          label={`Record ${progress.metricUnit} for ${row.title}`}
+          expanded={recording !== null}
+          onClick={(event) => {
+            event.stopPropagation();
+            setRecording(event.currentTarget as HTMLElement);
+          }}
+        />
+      ) : null}
+      {recording ? (
+        <MetricPanel
+          anchor={recording}
+          row={row}
+          progress={progress}
+          onClose={() => setRecording(null)}
+        />
+      ) : null}
       {row.dailyDone ? null : (
         <IconButton
           icon={SkipForward}

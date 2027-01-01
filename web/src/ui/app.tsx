@@ -9,7 +9,7 @@ import type { Row, Scope, Sidebar as Lists } from '../types';
 import { toggle, undo, useNotice, say } from './actions';
 import { BoardView } from './board';
 import { Details } from './details';
-import { FocusView } from './focus';
+import { FocusView, FocusWatch } from './focus';
 import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
 import { IconButton, Segments, usePhone } from './parts';
@@ -144,10 +144,6 @@ function Workspace() {
   const { data: lists } = useView<Lists>('view.sidebar');
   const title = useTitle(place);
   useKeys(task);
-  useEffect(() => {
-    document.title = title ? `${title} - Takt` : 'Takt';
-  }, [title]);
-
   const scope: Scope | null = place.at === 'scope' ? place.scope : null;
   const side = (
     <Sidebar place={place} status={status} onGo={() => setDrawer(false)} />
@@ -226,6 +222,7 @@ function Workspace() {
         <Said />
       </main>
       {task ? <Details id={task} /> : null}
+      <FocusWatch title={title} />
     </div>
   );
 }
