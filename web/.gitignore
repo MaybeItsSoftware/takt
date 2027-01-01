@@ -1,0 +1,5 @@
+node_modules/
+dist/
+engine/target/
+src/worker/engine.wasm
+.env.local

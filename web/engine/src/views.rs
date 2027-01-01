@@ -1,0 +1,770 @@
+//! What each screen draws, as JSON: the core's reads, joined up the way the
+//! Mac app joins them (`desktop/src/state/{today,board,outline}.rs`, which
+//! can't be linked here: they are part of the GPUI app).
+
+use crate::engine::{Answer, Fail, Open, now_ms, tally};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use std::collections::{HashMap, HashSet};
+use takt_core::board_columns::BoardColumn;
+use takt_core::focus::{FocusContext, Unavailable};
+use takt_core::ranking::Blocked;
+use takt_core::records::{ListRow, TaskRow};
+use takt_core::rows::MetadataRow;
+
+/// How many of what to do next Today shows below the day, as the Mac does.
+const LADDER: u32 = 8;
+
+fn args<T: DeserializeOwned>(value: Value) -> Result<T, Fail> {
+    serde_json::from_value(value).map_err(|error| Fail::new("badCall", error.to_string()))
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+
+/// What a list, board or outline is of.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Scope {
+    Everything,
+    #[serde(rename_all = "camelCase")]
+    List {
+        list_id: String,
+        /// A nested list, or any task, opened as a list of its own.
+        entered: Option<String>,
+    },
+    Filter {
+        id: String,
+    },
+}
+
+#[derive(Deserialize)]
+struct Search {
+    query: String,
+}
+
+pub(crate) fn view(open: &Open, name: &str, value: Value) -> Answer {
+    open.workspace()?;
+    match name {
+        "sidebar" => sidebar(open),
+        "today" => today(open),
+        "scope" => scope(open, args(value)?),
+        "board" => board(open, args(value)?),
+        "task" => task(open, &args::<Id>(value)?.id),
+        "search" => search(open, args(value)?),
+        "capture" => {
+            #[derive(Deserialize)]
+            struct Typed {
+                text: String,
+            }
+            let typed: Typed = args(value)?;
+            let now = now_ms();
+            let parts = takt_core::capture::capture_parse(typed.text, now, open.zone.clone());
+            Ok(json!({
+                "title": parts.title,
+                "problem": parts.problem,
+                "labels": takt_core::capture::capture_detail_labels(parts, now, open.zone.clone()),
+            }))
+        }
+        _ => Err(Fail::new("badCall", format!("no such view: {name}"))),
+    }
+}
+
+/// What a row says about a task beyond the task itself, read once for all
+/// the rows of a view.
+struct Facts {
+    meta: HashMap<String, MetadataRow>,
+    blocked: HashSet<String>,
+    /// Tasks with a live daily, and whether today is ticked (absent when it
+    /// isn't due today).
+    dailies: HashMap<String, Option<bool>>,
+    lists: HashMap<String, ListRow>,
+    workspace: String,
+}
+
+impl Facts {
+    fn read(open: &Open, ids: Vec<String>) -> Result<Facts, Fail> {
+        let core = &open.core;
+        let workspace = open.workspace()?;
+        let mut dailies: HashMap<String, Option<bool>> = core
+            .all_dailies()?
+            .into_iter()
+            .map(|daily| (daily.task_id, None))
+            .collect();
+        for due in core.dailies_on(now_ms(), open.zone.clone())? {
+            let done = due
+                .contribution
+                .is_some_and(|day| day.completed_at_ms.is_some());
+            dailies.insert(due.task.id, Some(done));
+        }
+        Ok(Facts {
+            meta: core
+                .metadata_for_tasks(ids)?
+                .into_iter()
+                .map(|meta| (meta.task_id.clone(), meta))
+                .collect(),
+            blocked: core.blocked_task_ids()?.into_iter().collect(),
+            dailies,
+            lists: core
+                .lists(workspace.clone(), true)?
+                .into_iter()
+                .map(|list| (list.id.clone(), list))
+                .collect(),
+            workspace,
+        })
+    }
+
+    fn row(&self, task: &TaskRow) -> Map<String, Value> {
+        let meta = self.meta.get(&task.id);
+        let due_day = meta
+            .and_then(|meta| meta.planning_json.as_deref())
+            .and_then(|text| takt_core::planning::Planning::from_json(text).ok())
+            .and_then(|planning| planning.due_date);
+        let tags: Vec<String> = meta
+            .and_then(|meta| serde_json::from_str(&meta.tags_json).ok())
+            .unwrap_or_default();
+        let list = self.lists.get(&task.list_id);
+        let daily = self.dailies.get(&task.id);
+        let row = json!({
+            "id": task.id,
+            "title": task.title,
+            "status": task.status,
+            "parentId": task.parent_task_id,
+            "listId": task.list_id,
+            "listName": list.map(|list| &list.name),
+            "listColor": list.and_then(|list| list.color_hex.as_ref()),
+            "isList": task.item_kind.as_deref() == Some("list"),
+            "hasNotes": !task.notes.trim().is_empty(),
+            "dueAtMs": task.due_at_ms,
+            "dueDay": due_day,
+            "startAtMs": meta.and_then(|meta| meta.start_at_ms),
+            "estimateSeconds": task.estimate_seconds,
+            "priority": meta.and_then(|meta| meta.priority),
+            "tags": tags,
+            "repeats": meta.is_some_and(|meta| meta.recurrence_rule.is_some()),
+            "waitingOn": meta.and_then(|meta| meta.waiting_on.as_ref()),
+            "blocked": self.blocked.contains(&task.id),
+            "daily": daily.is_some(),
+            "dailyDone": daily.copied().flatten(),
+            "timesTarget": meta.and_then(|meta| meta.times_target),
+            "timesDone": meta.map(|meta| meta.times_done),
+        });
+        match row {
+            Value::Object(map) => map,
+            _ => Map::new(),
+        }
+    }
+}
+
+fn live(list: &ListRow) -> bool {
+    !list.is_archived && list.completed_at_ms.is_none()
+}
+
+fn sidebar(open: &Open) -> Answer {
+    let core = &open.core;
+    let workspace = open.workspace()?;
+    let lists: Vec<ListRow> = core
+        .lists(workspace.clone(), false)?
+        .into_iter()
+        .filter(live)
+        .collect();
+    let index =
+        core.sidebar_index_with_open_counts(lists.iter().map(|list| list.id.clone()).collect())?;
+    let nested = index.nested_lists;
+    let counts = tally(index.open_counts);
+    let shared: HashSet<String> = core
+        .shared_lists()?
+        .into_iter()
+        .map(|shared| shared.list_id)
+        .collect();
+    Ok(json!({
+        "folders": core.folders(workspace.clone())?.iter().map(|folder| json!({
+            "id": folder.id, "name": folder.name, "parentId": folder.parent_folder_id,
+        })).collect::<Vec<_>>(),
+        "lists": lists.iter().map(|list| json!({
+            "id": list.id,
+            "name": list.name,
+            "color": list.color_hex,
+            "folderId": list.folder_id,
+            "inbox": list.system_role.as_deref() == Some("inbox"),
+            "open": counts.get(&list.id).copied().unwrap_or(0),
+            "shared": shared.contains(&list.id),
+        })).collect::<Vec<_>>(),
+        "nested": nested.iter().map(|item| json!({
+            "id": item.task.id,
+            "name": item.task.title,
+            "listId": item.task.list_id,
+            "depth": item.depth,
+            "open": counts.get(&item.task.id).copied().unwrap_or(0),
+        })).collect::<Vec<_>>(),
+        "filters": core.filter_lists(workspace)?.iter().map(|filter| json!({
+            "id": filter.id, "name": filter.name, "color": filter.color_hex,
+        })).collect::<Vec<_>>(),
+        "undo": core.undoable_label()?,
+        "redo": core.redoable_label()?,
+    }))
+}
+
+/// "needs" a task that a condition rules out where you are: what it needs
+/// and what it must be away from, for the browser to word.
+fn needs(groups: &[Vec<String>], names: &HashMap<String, String>) -> Value {
+    Value::Array(
+        groups
+            .iter()
+            .map(|group| {
+                let away = group.iter().all(|member| member.starts_with('!'));
+                let members: Vec<&str> = group
+                    .iter()
+                    .map(|member| {
+                        let id = member.trim_start_matches('!');
+                        names.get(id).map_or("a deleted condition", String::as_str)
+                    })
+                    .collect();
+                json!({ "away": away, "names": members })
+            })
+            .collect(),
+    )
+}
+
+fn missing_conditions(blocked: &Blocked) -> Option<&Vec<Vec<String>>> {
+    blocked.reasons.iter().find_map(|reason| match reason {
+        Unavailable::MissingConditions { groups } => Some(groups),
+        _ => None,
+    })
+}
+
+/// The day, the dailies still owed, what starts later, what to do next and
+/// what a condition rules out. `today.rs`'s `compute`, section for section.
+fn today(open: &Open) -> Answer {
+    let core = &open.core;
+    let workspace = open.workspace()?;
+    let now = now_ms();
+    let held = core
+        .focus_context(workspace.clone())?
+        .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now))
+        .unwrap_or_default();
+    let next = core.next_up(
+        now,
+        open.zone.clone(),
+        FocusContext {
+            condition_ids: held.condition_ids.clone(),
+            ends_at_ms: held.available_until_ms,
+            mode: held.mode,
+        },
+        None,
+        Some(LADDER),
+    )?;
+    let owed = core.dailies_on(now, open.zone.clone())?;
+    let names: HashMap<String, String> = core
+        .conditions(workspace)?
+        .into_iter()
+        .map(|condition| (condition.id, condition.name))
+        .collect();
+
+    let mut ids: Vec<String> = next.day_plan.iter().map(|entry| entry.id.clone()).collect();
+    ids.extend(next.ranked.iter().map(|one| one.candidate.id.clone()));
+    ids.extend(next.blocked.iter().map(|one| one.candidate.id.clone()));
+    let mut tasks: HashMap<String, TaskRow> = core
+        .tasks_by_id(ids)?
+        .into_iter()
+        .map(|task| (task.id.clone(), task))
+        .collect();
+    for daily in &owed {
+        tasks.insert(daily.task.id.clone(), daily.task.clone());
+    }
+    let facts = Facts::read(open, tasks.keys().cloned().collect())?;
+    let progress: HashMap<String, _> = core
+        .daily_progress_snapshots(
+            owed.iter().map(|daily| daily.daily.id.clone()).collect(),
+            now,
+            open.zone.clone(),
+        )?
+        .into_iter()
+        .map(|progress| (progress.daily_id.clone(), progress))
+        .collect();
+
+    let is_daily: HashSet<&str> = owed.iter().map(|daily| daily.task.id.as_str()).collect();
+    let needed: HashMap<&str, Value> = next
+        .blocked
+        .iter()
+        .filter_map(|one| {
+            Some((
+                one.candidate.id.as_str(),
+                needs(missing_conditions(one)?, &names),
+            ))
+        })
+        .collect();
+    let draw = |id: &str, reason: &str, explanation: Option<&str>| -> Option<Value> {
+        let mut row = facts.row(tasks.get(id)?);
+        row.insert("reason".into(), json!(reason));
+        row.insert("explanation".into(), json!(explanation));
+        row.insert("needs".into(), needed.get(id).cloned().unwrap_or_default());
+        Some(Value::Object(row))
+    };
+    let starts_later = |id: &str| {
+        facts
+            .meta
+            .get(id)
+            .and_then(|meta| meta.start_at_ms)
+            .filter(|at| *at > now)
+    };
+
+    let mut shown: HashSet<&str> = HashSet::new();
+    let mut day = Vec::new();
+    let mut dailies = Vec::new();
+    let mut later: Vec<(i64, String, Value)> = Vec::new();
+    let mut needing = Vec::new();
+    let mut done = Vec::new();
+
+    for entry in &next.day_plan {
+        // Every daily sits with the dailies, except the one being timed.
+        if entry.reason != "running" && is_daily.contains(entry.id.as_str()) {
+            continue;
+        }
+        let Some(row) = draw(&entry.id, &entry.reason, None) else {
+            continue;
+        };
+        shown.insert(&entry.id);
+        match starts_later(&entry.id).filter(|_| entry.reason != "running") {
+            Some(at) => later.push((at, tasks[&entry.id].title.clone(), row)),
+            None => day.push(row),
+        }
+    }
+    for one in &owed {
+        let id = one.task.id.as_str();
+        let Some(Value::Object(mut row)) = draw(id, "daily", None) else {
+            continue;
+        };
+        let ticked = one
+            .contribution
+            .as_ref()
+            .is_some_and(|day| day.completed_at_ms.is_some());
+        row.insert(
+            "progress".into(),
+            json!({
+                "dailyId": one.daily.id,
+                "secondsLogged": one.contribution.as_ref().map_or(0, |day| day.seconds_logged),
+                "targetSeconds": one.daily.target_seconds,
+                "timesDone": one.contribution.as_ref().map_or(0, |day| day.times_done),
+                "recent": progress.get(&one.daily.id).map(|p| p.recent_bricks.clone()),
+                "metricUnit": one.daily.metric_unit,
+                "metricDone": progress.get(&one.daily.id).and_then(|p| p.today.metric_done),
+                "metricTarget": progress.get(&one.daily.id).and_then(|p| p.today.metric_target),
+                "latestMetric": progress.get(&one.daily.id).and_then(|p| p.latest_metric_value),
+            }),
+        );
+        let row = Value::Object(row);
+        if ticked {
+            done.push(row);
+        } else if shown.contains(id) {
+            // Being timed: it is in the day.
+        } else if let Some(at) = starts_later(id) {
+            later.push((at, one.task.title.clone(), row));
+        } else if needed.contains_key(id) {
+            needing.push(row);
+        } else {
+            dailies.push(row);
+        }
+        shown.insert(id);
+    }
+    later.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let ladder: Vec<Value> = next
+        .ranked
+        .iter()
+        .filter(|one| !shown.contains(one.candidate.id.as_str()))
+        .take(LADDER as usize)
+        .filter_map(|one| draw(&one.candidate.id, &one.reason, one.explanation.as_deref()))
+        .collect();
+    let ruled_out: Vec<Value> = next
+        .blocked
+        .iter()
+        .filter(|one| {
+            missing_conditions(one).is_some() && !shown.contains(one.candidate.id.as_str())
+        })
+        .filter_map(|one| draw(&one.candidate.id, "conditions", None))
+        .collect();
+    Ok(json!({
+        "day": day,
+        "dailies": dailies,
+        "later": later.into_iter().map(|(_, _, row)| row).chain(needing).collect::<Vec<_>>(),
+        "ladder": ladder,
+        "ruledOut": ruled_out,
+        "done": done,
+        "holding": held.condition_ids.iter().filter_map(|id| names.get(id)).collect::<Vec<_>>(),
+    }))
+}
+
+/// A scope's tasks before they are laid out: each with its depth, and where
+/// it is filed on the board.
+struct Rows {
+    title: String,
+    key: String,
+    list_ids: Vec<String>,
+    /// What new top-level tasks go under.
+    root: Option<String>,
+    tasks: Vec<(TaskRow, i64)>,
+    /// The ids drawn as cards.
+    cards: Vec<String>,
+}
+
+fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
+    let core = &open.core;
+    let workspace = open.workspace()?;
+    let every_list = || -> Result<Vec<String>, Fail> {
+        Ok(core
+            .lists(workspace.clone(), false)?
+            .into_iter()
+            .filter(live)
+            .map(|list| list.id)
+            .collect())
+    };
+    match scope {
+        Scope::List { list_id, entered } => {
+            let list = core
+                .list(list_id.clone())?
+                .ok_or_else(|| Fail::new("gone", "That list has gone."))?;
+            let title = match entered {
+                Some(id) => {
+                    core.task(id.clone())?
+                        .ok_or_else(|| Fail::new("gone", "That list has gone."))?
+                        .title
+                }
+                None => list.name.clone(),
+            };
+            let root = match entered {
+                Some(id) => Some(id.clone()),
+                None => core.visible_root_parent(list_id.clone())?,
+            };
+            let tasks: Vec<(TaskRow, i64)> = core
+                .outline(list_id.clone(), root.clone())?
+                .into_iter()
+                .map(|item| (item.task, item.depth))
+                .collect();
+            let top = tasks.iter().map(|(_, depth)| *depth).min().unwrap_or(0);
+            Ok(Rows {
+                title,
+                key: format!("{list_id}/{}", entered.as_deref().unwrap_or("root")),
+                list_ids: vec![list_id.clone()],
+                root,
+                cards: tasks
+                    .iter()
+                    .filter(|(_, depth)| *depth == top)
+                    .map(|(task, _)| task.id.clone())
+                    .collect(),
+                tasks: tasks
+                    .into_iter()
+                    .map(|(task, depth)| (task, depth - top))
+                    .collect(),
+            })
+        }
+        Scope::Everything => {
+            let list_ids = every_list()?;
+            let read = core.combined_board(list_ids.clone(), None)?;
+            let rows = takt_core::packed_rows::unpack_task_rows(&read.rows)
+                .ok_or_else(|| Fail::new("refused", "The board couldn’t be read."))?;
+            let pick = |packed: &[u8]| -> Vec<TaskRow> {
+                packed
+                    .chunks_exact(4)
+                    .filter_map(|four| {
+                        let at = u32::from_le_bytes([four[0], four[1], four[2], four[3]]);
+                        rows.get(at as usize).cloned()
+                    })
+                    .collect()
+            };
+            Ok(Rows {
+                title: "Everything".into(),
+                key: "everything/root".into(),
+                list_ids,
+                root: None,
+                cards: pick(&read.board_cards)
+                    .into_iter()
+                    .map(|task| task.id)
+                    .collect(),
+                tasks: pick(&read.cards)
+                    .into_iter()
+                    .map(|task| (task, 0))
+                    .collect(),
+            })
+        }
+        Scope::Filter { id } => {
+            let filter = core
+                .filter_list(id.clone())?
+                .ok_or_else(|| Fail::new("gone", "That filter has gone."))?;
+            let tasks = core.filter_list_tasks(
+                workspace.clone(),
+                filter.definition,
+                now_ms(),
+                open.zone.clone(),
+            )?;
+            Ok(Rows {
+                title: filter.name,
+                key: "everything/root".into(),
+                list_ids: every_list()?,
+                root: None,
+                cards: tasks.iter().map(|task| task.id.clone()).collect(),
+                tasks: tasks.into_iter().map(|task| (task, 0)).collect(),
+            })
+        }
+    }
+}
+
+/// How many of each task's direct subtasks are done, and how many it has.
+fn subtasks(tasks: &[(TaskRow, i64)]) -> HashMap<&str, (usize, usize)> {
+    let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (task, _) in tasks {
+        if let Some(parent) = task.parent_task_id.as_deref() {
+            let entry = counts.entry(parent).or_default();
+            entry.1 += 1;
+            entry.0 += usize::from(task.status != "open");
+        }
+    }
+    counts
+}
+
+fn scope(open: &Open, scope: Scope) -> Answer {
+    let rows = rows_of(open, &scope)?;
+    let ids: Vec<String> = rows.tasks.iter().map(|(task, _)| task.id.clone()).collect();
+    let buried: HashSet<String> = open.core.buried_task_ids(now_ms())?.into_iter().collect();
+    let facts = Facts::read(open, ids)?;
+    let counts = subtasks(&rows.tasks);
+    Ok(json!({
+        "title": rows.title,
+        "root": rows.root,
+        "rows": rows.tasks.iter().enumerate().map(|(at, (task, depth))| {
+            let mut row = facts.row(task);
+            let below = rows.tasks.get(at + 1).is_some_and(|(_, next)| next > depth);
+            let (done, total) = counts.get(task.id.as_str()).copied().unwrap_or_default();
+            row.insert("depth".into(), json!(depth));
+            row.insert("hasChildren".into(), json!(below));
+            row.insert("childrenDone".into(), json!(done));
+            row.insert("children".into(), json!(total));
+            row.insert("startsLater".into(), json!(buried.contains(&task.id)));
+            Value::Object(row)
+        }).collect::<Vec<_>>(),
+    }))
+}
+
+/// The board: the columns the core resolves, each card in its own.
+/// `board.rs`'s `layout_board`.
+fn board(open: &Open, scope: Scope) -> Answer {
+    let core = &open.core;
+    let rows = rows_of(open, &scope)?;
+    let columns = core.board_columns(
+        rows.key.clone(),
+        rows.list_ids.clone(),
+        now_ms(),
+        open.zone.clone(),
+    )?;
+    let drawn: Vec<BoardColumn> = columns.columns;
+    let facts = Facts::read(
+        open,
+        rows.tasks.iter().map(|(task, _)| task.id.clone()).collect(),
+    )?;
+    let placed: HashMap<&str, &str> = columns
+        .placements
+        .iter()
+        .map(|place| (place.task_id.as_str(), place.column_id.as_str()))
+        .collect();
+    let column_of = |id: &str| -> Option<usize> {
+        let column = placed.get(id).copied().or_else(|| {
+            facts
+                .meta
+                .get(id)
+                .and_then(|meta| meta.kanban_column.as_deref())
+        })?;
+        drawn.iter().position(|one| one.id == column)
+    };
+
+    let by_id: HashMap<&str, &TaskRow> = rows
+        .tasks
+        .iter()
+        .map(|(task, _)| (task.id.as_str(), task))
+        .collect();
+    let mut cards: Vec<&TaskRow> = rows
+        .cards
+        .iter()
+        .filter_map(|id| by_id.get(id.as_str()).copied())
+        .collect();
+    cards.extend(cross_column(&rows, &cards, &column_of));
+
+    let counts = subtasks(&rows.tasks);
+    let mut by_column: Vec<Vec<Value>> = vec![Vec::new(); drawn.len()];
+    for task in cards {
+        let mut row = facts.row(task);
+        let (done, total) = counts.get(task.id.as_str()).copied().unwrap_or_default();
+        row.insert("childrenDone".into(), json!(done));
+        row.insert("children".into(), json!(total));
+        if let Some(column) = by_column.get_mut(column_of(&task.id).unwrap_or(0)) {
+            column.push(Value::Object(row));
+        }
+    }
+    Ok(json!({
+        "title": rows.title,
+        "key": rows.key,
+        "root": rows.root,
+        "columns": drawn.iter().zip(by_column).map(|(column, cards)| json!({
+            "id": column.id,
+            "title": column.title,
+            "rule": column.rules.is_some(),
+            "cards": cards,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Subtasks filed in another column than their card's, which stand as cards
+/// of their own there, by the core's rule (`board_cross_column`).
+fn cross_column<'a>(
+    rows: &'a Rows,
+    cards: &[&TaskRow],
+    column_of: &impl Fn(&str) -> Option<usize>,
+) -> Vec<&'a TaskRow> {
+    let index: HashMap<&str, i32> = rows
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(at, (task, _))| (task.id.as_str(), at as i32))
+        .collect();
+    let is_card: HashSet<&str> = cards.iter().map(|task| task.id.as_str()).collect();
+    let parents = rows
+        .tasks
+        .iter()
+        .map(|(task, _)| {
+            task.parent_task_id
+                .as_deref()
+                .and_then(|parent| index.get(parent))
+                .copied()
+                .unwrap_or(-1)
+        })
+        .collect();
+    let filed = rows
+        .tasks
+        .iter()
+        .map(|(task, _)| column_of(&task.id).map_or(-1, |at| at as i32))
+        .collect();
+    let eligible = rows
+        .tasks
+        .iter()
+        .map(|(task, _)| {
+            !is_card.contains(task.id.as_str()) && task.item_kind.as_deref() != Some("list")
+        })
+        .collect();
+    takt_core::board_rules::board_cross_column(parents, filed, eligible, 0)
+        .into_iter()
+        .filter_map(|at| rows.tasks.get(at as usize).map(|(task, _)| task))
+        .collect()
+}
+
+/// Everything the details pane shows of one task.
+fn task(open: &Open, id: &str) -> Answer {
+    let core = &open.core;
+    let now = now_ms();
+    let task = core
+        .task(id.to_string())?
+        .ok_or_else(|| Fail::new("gone", "That task has gone."))?;
+    let facts = Facts::read(open, vec![task.id.clone()])?;
+    let editor = core.editor_snapshot(task.id.clone())?;
+    let names: HashMap<String, String> = core
+        .conditions(facts.workspace.clone())?
+        .into_iter()
+        .map(|condition| (condition.id, condition.name))
+        .collect();
+    let groups = editor
+        .planning
+        .as_ref()
+        .and_then(|planning| planning.requirement_groups.clone())
+        .unwrap_or_default();
+    let daily = core.daily_for_task(task.id.clone())?;
+    let recent = match &daily {
+        Some(daily) => core
+            .daily_progress_snapshots(vec![daily.id.clone()], now, open.zone.clone())?
+            .pop()
+            .map(|progress| progress.recent_bricks),
+        None => None,
+    };
+    let planned = core
+        .next_up(
+            now,
+            open.zone.clone(),
+            FocusContext::default(),
+            None,
+            Some(0),
+        )?
+        .day_plan
+        .iter()
+        .any(|entry| entry.id == task.id && entry.reason == "planned");
+    let children = core.child_tasks(task.list_id.clone(), Some(task.id.clone()))?;
+    let child_facts = Facts::read(open, children.iter().map(|task| task.id.clone()).collect())?;
+    let parent = match &task.parent_task_id {
+        Some(parent) => core.task(parent.clone())?,
+        None => None,
+    };
+    let titled = |tasks: Vec<TaskRow>| -> Vec<Value> {
+        tasks
+            .into_iter()
+            .map(|task| json!({ "id": task.id, "title": task.title }))
+            .collect()
+    };
+    let mut row = facts.row(&task);
+    row.insert("notes".into(), json!(editor.notes));
+    row.insert("repeat".into(), json!(editor.metadata.recurrence_rule));
+    row.insert("plannedToday".into(), json!(planned));
+    row.insert("needs".into(), needs(&groups, &names));
+    row.insert(
+        "parent".into(),
+        json!(parent.map(|parent| json!({ "id": parent.id, "title": parent.title }))),
+    );
+    row.insert(
+        "subtasks".into(),
+        Value::Array(
+            children
+                .iter()
+                .map(|task| Value::Object(child_facts.row(task)))
+                .collect(),
+        ),
+    );
+    row.insert(
+        "links".into(),
+        core.task_links(task.id.clone())?
+            .into_iter()
+            .map(|link| json!({ "url": link.url, "title": link.title }))
+            .collect(),
+    );
+    row.insert(
+        "waitsFor".into(),
+        json!(titled(core.task_blockers(task.id.clone())?)),
+    );
+    row.insert(
+        "dailyPlan".into(),
+        json!(daily.map(|daily| json!({
+            "id": daily.id,
+            "weekdays": (1..=7).filter(|day| daily.active_weekdays_mask & (1 << (day - 1)) != 0)
+                .collect::<Vec<i64>>(),
+            "intervalDays": daily.interval_days,
+            "targetSeconds": daily.target_seconds,
+            "metricUnit": daily.metric_unit,
+            "recent": recent,
+        }))),
+    );
+    Ok(Value::Object(row))
+}
+
+fn search(open: &Open, search: Search) -> Answer {
+    if search.query.trim().is_empty() {
+        return Ok(json!([]));
+    }
+    let hits = open
+        .core
+        .search_tasks(open.workspace()?, search.query, true, false, 50)?;
+    let facts = Facts::read(open, hits.iter().map(|hit| hit.task.id.clone()).collect())?;
+    Ok(hits
+        .iter()
+        .map(|hit| {
+            let mut row = facts.row(&hit.task);
+            row.insert("snippet".into(), json!(hit.notes_snippet));
+            Value::Object(row)
+        })
+        .collect())
+}

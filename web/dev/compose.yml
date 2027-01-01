@@ -1,0 +1,74 @@
+# Everything the web app talks to, on this machine: accounts (GoTrue), their
+# email (Mailpit, http://localhost:58025), a stand-in for Google, and Postgres.
+# dev/up.sh starts it and the sync server. Nothing here is real: the secrets
+# are written down, and nothing is published beyond this machine.
+name: takt-web-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: takt
+    command: ["-c", "fsync=off"]
+    tmpfs: /var/lib/postgresql/data
+    volumes:
+      - ./databases.sql:/docker-entrypoint-initdb.d/databases.sql:ro
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d auth"]
+      interval: 1s
+      retries: 40
+
+  auth:
+    image: ghcr.io/supabase/auth:${GOTRUE_VERSION:-v2.199.0}
+    depends_on:
+      db: { condition: service_healthy }
+      mail: { condition: service_started }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:59999/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:takt@db:5432/auth?sslmode=disable&search_path=auth
+      GOTRUE_SITE_URL: https://takt.example
+      # What the hosted server needs added, for its own address.
+      GOTRUE_URI_ALLOW_LIST: takt://auth-callback,http://localhost:5173/
+      GOTRUE_JWT_SECRET: a-secret-for-this-machine-and-nothing-else
+      GOTRUE_JWT_ISSUER: http://localhost:59999/auth/v1
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXP:-3600}
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SMTP_HOST: mail
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_ADMIN_EMAIL: takt@example.com
+      GOTRUE_SMTP_MAX_FREQUENCY: 1s
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: "1000"
+      # GoTrue won't send Google's sign-in anywhere but Google, so GitLab's,
+      # which takes an address, stands in: the same code but for the name.
+      GOTRUE_EXTERNAL_GITLAB_ENABLED: "true"
+      GOTRUE_EXTERNAL_GITLAB_CLIENT_ID: takt
+      GOTRUE_EXTERNAL_GITLAB_SECRET: takt
+      GOTRUE_EXTERNAL_GITLAB_URL: http://provider:59997
+      GOTRUE_EXTERNAL_GITLAB_REDIRECT_URI: http://localhost:59999/auth/v1/callback
+
+  # GoTrue serves from its root; the hosted one sits under /auth/v1.
+  proxy:
+    image: caddy:2-alpine
+    depends_on: [auth]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+    volumes:
+      - ./Caddyfile.auth:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:59999:80"]
+
+  mail:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:58025:8025"]
+
+  provider:
+    image: node:22-alpine
+    command: ["node", "/provider.mjs"]
+    volumes:
+      - ./provider.mjs:/provider.mjs:ro
+    ports: ["127.0.0.1:59997:59997"]

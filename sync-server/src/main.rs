@@ -106,6 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         realtime,
         billing: Arc::new(billing),
         agent_budget: Arc::default(),
+        web_origins: config.web_origins,
     };
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;

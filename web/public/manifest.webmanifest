@@ -1,0 +1,12 @@
+{
+  "name": "Takt",
+  "short_name": "Takt",
+  "start_url": "/today",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#ebebec",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

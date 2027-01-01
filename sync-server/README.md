@@ -31,6 +31,7 @@ see [`docs/self-hosting.md`](../docs/self-hosting.md).
 | `DATABASE_URL` | Required. On Supabase, the **session** pooler (port 5432): `LISTEN` needs a session, which the transaction pooler (6543) doesn't keep. The server keeps its tables in a `sync` schema, which the Data API doesn't expose. |
 | `PORT` | Default 8080. |
 | `AUTH_URLS` | Required (unless `SUPABASE_URL` is set). Comma-separated auth server base URLs (e.g. `https://auth.example.com,https://<ref>.supabase.co`). Incoming tokens are routed by unverified `iss` (`<base>/auth/v1`); unknown issuers get `401` without fetching any keys. |
+| `WEB_APP_ORIGINS` | Optional. Comma-separated origins the web app (`web/`) is served from, e.g. `https://app.example.com`. Only these may call the sync and account routes from a browser; unset, none may. Anything that isn't a whole origin stops the server from starting. |
 | `SUPABASE_URL` | Legacy single-issuer fallback for `AUTH_URLS`. |
 | `AUTH_JWT_SECRET` | Optional. Shared HS256 secret for auth servers signing with HS256 (falls back to `SUPABASE_JWT_SECRET`). |
 | `SUPABASE_JWT_SECRET` | Legacy fallback for `AUTH_JWT_SECRET`. |
