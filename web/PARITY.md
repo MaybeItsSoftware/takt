@@ -112,22 +112,22 @@ differ, the source won.
 | --- | --- | --- | --- |
 | Title, notes, due, start, estimate, priority, tags, list, subtasks | all | Done | |
 | Plan for today, daily on set days with a target | all | Done | |
-| Repeat presets; changing one turn of a repeat or the series | all | Missing | Typed only |
-| Skip one turn, or stop the series, when deleting | Mac | Missing | |
-| Blocked by: add, make, remove; what waits on this | all | Missing | Shown only |
-| Waiting on someone, with follow-ups | all | Missing | Shown only |
-| What it needs: conditions, any of, not; inherited ones | all | Missing | Shown only |
-| Links: add, open, remove | all | Missing | Shown only |
-| Habit: how often, appears in, missed days, end | all | Missing | |
-| Commit periodically | Mac | Missing | |
-| Daily every few days; its goal in pages or words | all, Mac | Missing | |
-| Times before it is done | Mac | Missing | |
-| Minimum block, finish in one sitting | all | Missing | |
-| Board column and matrix place | phones | Missing | |
-| Apply conditions and start to subtasks | all | Missing | |
-| Assign to someone in a shared list; who added it | all | Missing | |
-| Work logged, when it was made | all | Missing | |
-| Notes full size, with a Markdown preview | all, Mac | Missing | |
+| Repeat presets; changing one turn of a repeat or the series | all | Done | |
+| Skip one turn, or stop the series, when deleting | Mac | Done | |
+| Blocked by: add, make, remove; what waits on this | all | Done | |
+| Waiting on someone, with follow-ups | all | Done | |
+| What it needs: conditions, any of, not; inherited ones | all | Done | |
+| Links: add, open, remove | all | Done | |
+| Habit: how often, appears in, missed days, end | all | Done | |
+| Commit periodically | Mac | Done | |
+| Daily every few days; its goal in pages or words | all, Mac | Done | |
+| Times before it is done | Mac | Done | |
+| Minimum block, finish in one sitting | all | Done | |
+| Board column and matrix place | phones | Done | |
+| Apply conditions and start to subtasks | all | Done | |
+| Assign to someone in a shared list; who added it | all | Done | |
+| Work logged, when it was made | all | Done | |
+| Notes full size, with a Markdown preview | all, Mac | Done | |
 | Notes kept in an Obsidian file | Mac | Not in a browser | Needs the vault folder on this computer |
 | Agent context on a task or list | Mac | Missing | Text other tools read |
 
@@ -135,11 +135,11 @@ differ, the source won.
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
-| Add, rename, file, archive, order, merge | all | Missing | |
-| What one provides; the device one means | all | Missing | |
-| What each day starts with | Mac | Missing | |
-| The tasks that need one | Mac | Missing | |
-| Places on a map | Mac | Missing | |
+| Add, rename, file, archive, order, merge | all | Done | |
+| What one provides; the device one means | all | Done | |
+| What each day starts with | Mac | Done | |
+| The tasks that need one | Mac | Done | |
+| Places on a map | Mac | Done | Each opens on OpenStreetMap in a new tab; no map is drawn in the page |
 
 ## Finding and keys
 
