@@ -33,7 +33,11 @@ await run(async ({ signUp, signIn }) => {
   await pane(desktop).getByRole('button', { name: 'Add a task' }).click();
   await desktop.getByLabel('Find a task, or name a new one').fill('Sand');
   await shot(desktop, 'desktop-blocker');
-  await desktop.getByRole('button', { name: /^Sand the door/ }).last().click();
+  // In the picker: its answer may come after the list's own row is found.
+  await desktop
+    .getByRole('dialog', { name: 'Blocked by' })
+    .getByRole('button', { name: /^Sand the door/ })
+    .click();
   await visible(pane(desktop).getByRole('button', { name: 'Remove Sand the door' }));
   await pane(desktop).getByRole('button', { name: 'Add a task' }).click();
   await desktop.getByLabel('Find a task, or name a new one').fill('Borrow a brush');
@@ -141,14 +145,15 @@ await run(async ({ signUp, signIn }) => {
 
   // Everything above, in the second browser.
   const phone = await signIn(PHONE);
-  await visible(task(phone, 'Paint the shed door'));
+  // What is blocked isn't in the day, as on the Mac; what blocks it is.
+  await visible(task(phone, 'Sand the door'));
   await phone.goto(new URL(`/today?task=${paint}`, phone.url()).href);
   const there = pane(phone);
   await visible(there.getByRole('button', { name: 'Home or Workshop' }));
   await visible(there.getByRole('button', { name: 'Remove Borrow a brush' }));
   await visible(there.getByText('Mon, Wed, Fri'));
   await visible(there.getByRole('button', { name: 'Matrix: Schedule' }));
-  if ((await there.getByLabel('Waiting on').inputValue()) !== 'Sam') throw new Error('not waiting');
+  if ((await there.getByLabel('Waiting on', { exact: true }).inputValue()) !== 'Sam') throw new Error('not waiting');
   await shot(phone, 'phone-full-top');
   await there.getByRole('button', { name: 'Home or Workshop' }).scrollIntoViewIfNeeded();
   await shot(phone, 'phone-full-middle');
@@ -193,7 +198,7 @@ await run(async ({ signUp, signIn }) => {
   await there.getByLabel('Title').fill('Sand the door again');
   await there.getByLabel('Title').press('Enter');
   await phone.getByRole('button', { name: 'Only this one' }).click();
-  await settle(phone);
+  await visible(phone.locator('.content').getByText('Sand the door again'));
   await there.getByRole('button', { name: 'Delete task' }).click();
   await visible(phone.getByRole('dialog').getByText('Delete “Sand the door again”?'));
   await shot(phone, 'phone-skip');
