@@ -328,11 +328,16 @@ jobs:
           for id in $(xcrun simctl runtime list -j | jq -r '.[] | select(.state == "Unusable") | .identifier'); do
             xcrun simctl runtime delete "$id" || echo "::warning::Could not delete runtime $id"
           done
-          runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | startswith("27")))] | last | .identifier // empty')"
-          [ -n "$runtime" ] || { echo "::error::No iOS 27 simulator runtime"; exit 1; }
-          # A plain Pro model: a two-screen one leaves `simctl io screenshot` unable to choose.
-          type="$(xcrun simctl list runtimes available -j | jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPhone" and (.name | test("^iPhone [0-9]+ Pro$")))] | last | .identifier // empty')"
-          [ -n "$type" ] || { echo "::error::No iPhone Pro simulator for iOS 27"; exit 1; }
+          # Newest iOS 27 runtime that has a plain Pro iPhone. Some (27.1) only have
+          # the two-screen model, where `simctl io screenshot` cannot choose a display.
+          xcrun simctl list runtimes available
+          read -r runtime type <<<"$(xcrun simctl list runtimes available -j | jq -r '
+            [.runtimes[] | select(.platform == "iOS" and (.version | startswith("27")))
+             | {runtime: .identifier, version: (.version | split(".") | map(tonumber)),
+                type: ([.supportedDeviceTypes[] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .identifier)}
+             | select(.type)]
+            | sort_by(.version) | last // empty | "\(.runtime) \(.type)"')"
+          [ -n "$type" ] || { echo "::error::No iOS 27 simulator runtime with an iPhone Pro"; exit 1; }
           udid="$(xcrun simctl create takt-ci "$type" "$runtime")"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
