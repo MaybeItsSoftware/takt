@@ -178,7 +178,8 @@ export function Popover(props: {
         {props.children}
       </div>
     </div>,
-    document.body,
+    // A dialog is above everything outside it.
+    props.anchor.closest('dialog') ?? document.body,
   );
 }
 

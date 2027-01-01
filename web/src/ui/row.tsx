@@ -19,7 +19,7 @@ import { useState } from 'preact/hooks';
 import { useView } from '../client';
 import { due, dayName, length, time, toDay } from '../format';
 import type { Row, Sidebar } from '../types';
-import { edit, moveToList, remove, say, toggle, useLingering } from './actions';
+import { change, edit, moveToList, remove, say, toggle, useLingering } from './actions';
 import { Dot, IconButton, Menu, Options, Tick, type MenuItem, type Option } from './parts';
 import { openTask } from './router';
 
@@ -126,7 +126,7 @@ export function TaskMenu(props: {
   const dueIn = (days: number) => {
     const day = new Date();
     day.setDate(day.getDate() + days);
-    void edit('task.edit', { id: row.id, patch: { dueDay: toDay(day) } });
+    void change(row, { dueDay: toDay(day) });
   };
   const items: MenuItem[] = [
     ...(props.more ?? []),

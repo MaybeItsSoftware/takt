@@ -9,6 +9,7 @@ use std::sync::Arc;
 use takt_core::CoreError;
 use takt_core::capture;
 use takt_core::dailies::DailyEdit;
+use takt_core::editor::EditorSnapshot;
 use takt_core::focus::FocusContext;
 use takt_core::planning::Planning;
 use takt_core::rows::SessionRow;
@@ -161,7 +162,7 @@ struct AddTask {
 /// here keeps whatever another device has given it since it was drawn.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct TaskPatch {
+pub(crate) struct TaskPatch {
     title: Option<String>,
     notes: Option<String>,
     #[serde(deserialize_with = "given")]
@@ -178,11 +179,15 @@ struct TaskPatch {
     due_at_ms: Option<Option<i64>>,
     #[serde(deserialize_with = "given")]
     start_at_ms: Option<Option<i64>>,
+    /// The least worth sitting down to it for.
+    #[serde(deserialize_with = "given")]
+    minimum_block_seconds: Option<Option<i64>>,
+    single_sitting: Option<bool>,
 }
 
 #[derive(Deserialize)]
-struct EditTask {
-    id: String,
+pub(crate) struct EditTask {
+    pub id: String,
     patch: TaskPatch,
 }
 
@@ -711,7 +716,17 @@ impl Open {
 
     /// Reads the task as it stands, changes what was edited and saves, in
     /// one call: nothing another device wrote meanwhile is put back.
-    fn edit_task(&self, edit: EditTask) -> Answer {
+    pub(crate) fn edit_task(&self, edit: EditTask) -> Answer {
+        let (baseline, next) = self.edited(edit)?;
+        if next != baseline {
+            self.core
+                .save_editor(next, baseline, now_ms(), self.zone.clone())?;
+        }
+        Ok(Value::Null)
+    }
+
+    /// The task as it stands, and as an edit would leave it.
+    pub(crate) fn edited(&self, edit: EditTask) -> Result<(EditorSnapshot, EditorSnapshot), Fail> {
         let baseline = self.core.editor_snapshot(edit.id)?;
         let mut next = baseline.clone();
         let patch = edit.patch;
@@ -761,12 +776,14 @@ impl Open {
         if let Some(start) = patch.start_at_ms {
             planning.start_at_ms = start;
         }
-        next.planning = planning.normalized();
-        if next != baseline {
-            self.core
-                .save_editor(next, baseline, now_ms(), self.zone.clone())?;
+        if let Some(least) = patch.minimum_block_seconds {
+            planning.minimum_block_seconds = least;
         }
-        Ok(Value::Null)
+        if let Some(single) = patch.single_sitting {
+            planning.requires_single_sitting = Some(single);
+        }
+        next.planning = planning.normalized();
+        Ok((baseline, next))
     }
 
     /// A tick: a daily due today is ticked (or unticked) for the day and its

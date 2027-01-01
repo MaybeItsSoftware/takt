@@ -14,6 +14,7 @@ import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
 import { IconButton, Segments, usePhone } from './parts';
 import { usePreference } from './preferences';
+import { Questions } from './questions';
 import { ReviewView } from './review';
 import { closeTask, go, openTask, useRoute, type Place } from './router';
 import { TaskRow } from './row';
@@ -226,6 +227,7 @@ function Workspace() {
         <Said />
       </main>
       {task ? <Details id={task} /> : null}
+      <Questions />
     </div>
   );
 }

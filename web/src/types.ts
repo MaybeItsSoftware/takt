@@ -143,7 +143,39 @@ export interface TaskDetail extends Row {
   parent: { id: string; title: string } | null;
   subtasks: Row[];
   links: { url: string; title: string }[];
-  waitsFor: { id: string; title: string }[];
+  waitsFor: Linked[];
+  /** What waits on this one. */
+  blocks: Linked[];
+  groups: Need[][];
+  inherited: { listName: string; groups: Need[][] }[];
+  followUpAtMs: number | null;
+  followUpEveryDays: number | null;
+  /** The repeat in its plainest spelling; nothing when it can't be read. */
+  repeatRule: string | null;
+  minimumBlockSeconds: number | null;
+  singleSitting: boolean;
+  createdAtMs: number;
+  completedAtMs: number | null;
+  loggedSeconds: number;
+  work: { id: string; seconds: number; atMs: number }[];
+  /** Subtasks at any depth. */
+  descendants: number;
+  /** 0 do now, 1 schedule, 2 delegate, 3 eliminate. */
+  quadrant: number | null;
+  board: { key: string; columns: { id: string; title: string }[]; column: string | null };
+  sharing: {
+    members: Member[];
+    assignee: Member | null;
+    createdBy: Member | null;
+    completedBy: Member | null;
+  } | null;
+  agentContext: string;
+  listContext: string;
+  places: { id: string; name: string }[];
+  /** The commitment this task is, and those made to it. */
+  commitment: Commitment | null;
+  commitments: Commitment[];
+  habit: Habit | null;
   dailyPlan: {
     id: string;
     weekdays: number[];
@@ -152,6 +184,80 @@ export interface TaskDetail extends Row {
     metricUnit: string | null;
     recent: number[] | null;
   } | null;
+}
+
+export interface Linked {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+/** One condition of a group, any of which meets it. */
+export interface Need {
+  id: string;
+  name: string;
+  /** It must not hold. */
+  not: boolean;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  you: boolean;
+}
+
+export interface Commitment {
+  taskId: string;
+  parentId: string;
+  title: string;
+  weekdays: number[];
+  intervalDays: number | null;
+  expiresAtMs: number | null;
+  stacks: boolean;
+}
+
+export interface Habit {
+  /** The column each turn lands in; a plain daily has none. */
+  placement: string | null;
+  dropsAtDayEnd: boolean;
+  expiry: string;
+  expiresAtMs: number | null;
+  /** The task it was made from. */
+  source: string | null;
+  unit: string | null;
+  daily: number | null;
+  weekly: number | null;
+  monthly: number | null;
+  total: number | null;
+}
+
+export interface Condition {
+  id: string;
+  name: string;
+  provides: string[];
+  device: string | null;
+  openTasks: number;
+}
+
+export interface Conditions {
+  categories: string[];
+  sections: {
+    category: string | null;
+    title: string;
+    exclusive: boolean;
+    device: boolean;
+    conditions: Condition[];
+  }[];
+  archived: Condition[];
+  dayStart: { resets: boolean; hour: number; conditionIds: string[] };
+}
+
+export interface PlaceRow {
+  id: string;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  tasks: { id: string; title: string }[];
 }
 
 export type Scope =

@@ -750,7 +750,7 @@ fn cross_column<'a>(
 }
 
 /// Everything the details pane shows of one task.
-fn task(open: &Open, id: &str) -> Answer {
+pub(crate) fn task(open: &Open, id: &str) -> Answer {
     let core = &open.core;
     let now = now_ms();
     let task = core
