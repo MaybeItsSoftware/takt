@@ -38,7 +38,9 @@ function useTaskOver(): string | null {
 
 /** The list a drop from elsewhere is on, if it is on one. */
 export const listUnder = (drop: Drop | null): string | null =>
-  drop?.zone === 'lists' && drop.onto?.startsWith('list:') ? drop.onto.slice(5) : null;
+  drop && ['lists', 'priorities'].includes(drop.zone)
+    ? (drop.onto?.match(/^(?:list|priority):(.+)$/)?.[1] ?? null)
+    : null;
 
 export function Item(props: {
   depth: number;

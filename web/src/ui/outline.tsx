@@ -206,11 +206,12 @@ export function OutlineView(props: {
         ]
       : []),
   ];
-  const line = (place: 'above' | 'below') =>
+  // Its box is already in by its own depth.
+  const line = (place: 'above' | 'below', beside: number) =>
     landing ? (
       <span
         class={`drop-line ${place}`}
-        style={{ left: `calc(${landing.depth} * var(--indent))` }}
+        style={{ left: `calc(${landing.depth - beside} * var(--indent))` }}
       />
     ) : null;
   const lineAt = landing && asked ? (drag.drop?.before ?? 'end') : null;
@@ -240,17 +241,18 @@ export function OutlineView(props: {
             ) : null}
             <div
               class={`outline-row ${drag.dragged === row.id ? 'dragged' : ''}`}
+              data-depth={row.depth}
+              style={{ marginLeft: `calc(${row.depth} * var(--indent))` }}
               {...drag.item(row.id, row.title)}
               onDblClick={() => setNaming(row.id)}
             >
-              {lineAt === row.id ? line('above') : null}
-              {lineAt === 'end' && index === rows.length - 1 ? line('below') : null}
+              {lineAt === row.id ? line('above', row.depth) : null}
+              {lineAt === 'end' && index === rows.length - 1 ? line('below', row.depth) : null}
               <TaskRow
                 row={row}
                 selected={row.id === props.selected}
                 list={!inList}
                 order={inList}
-                depth={row.depth}
                 more={more(row)}
                 title={
                   naming === row.id ? <Renaming row={row} onDone={() => setNaming(null)} /> : null

@@ -22,12 +22,46 @@ export const call = (page, method, args = null) =>
     [method, args],
   );
 
+export const wait = (locator, options) => locator.waitFor({ timeout: 60000, ...options });
+/** Picks from a thing's own menu. */
+export const menu = async (page, title, item) => {
+  await page.getByRole('button', { name: `Options for ${title}`, exact: true }).first().click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+};
+/** Waits until `read()` says what is wanted. */
+export const until = async (read, wanted, what) => {
+  let now;
+  for (let i = 0; i < 120; i++) {
+    now = JSON.stringify(await read());
+    if (now === JSON.stringify(wanted)) return;
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  throw new Error(`${what}: ${now}, not ${JSON.stringify(wanted)}`);
+};
+/** Drags by mouse, from one place on the page to another. */
+export const dragTo = async (page, from, to, { dx = 0, at = 0.5, half } = {}) => {
+  await from.scrollIntoViewIfNeeded();
+  const start = await from.boundingBox();
+  const end = await to.boundingBox();
+  const x = start.x + Math.min(120, start.width / 3);
+  await page.mouse.move(x, start.y + Math.min(14, start.height / 2));
+  await page.mouse.down();
+  await page.mouse.move(x + 4, start.y + 24, { steps: 3 });
+  const goal = { x: dx ? x + dx : end.x + end.width / 3, y: end.y + end.height * at };
+  await page.mouse.move(goal.x, goal.y, { steps: 10 });
+  await page.waitForTimeout(150);
+  await half?.();
+  await page.mouse.up();
+};
+
 /** Runs `test({ signUp, signIn, browser })` and fails the process if it, or
  * any page, throws. `signUp(viewport)` makes the account; `signIn(viewport)`
- * opens it in another browser. Both take extra context options. */
+ * opens it in another browser. Both take extra context options, and another
+ * address (`someone()`) for a second account. */
 export async function run(test) {
   const errors = [];
-  const email = `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+  const someone = () => `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+  const own = someone();
   const browser = await chromium.launch();
   const open = async (viewport, options) => {
     const context = await browser.newContext({ viewport, ...options });
@@ -37,7 +71,7 @@ export async function run(test) {
     await page.goto(APP);
     return page;
   };
-  const signUp = async (viewport = DESKTOP, options = {}) => {
+  const signUp = async (viewport = DESKTOP, options = {}, email = own) => {
     const page = await open(viewport, options);
     await page.getByRole('button', { name: 'Create an account' }).click();
     await page.getByLabel('Email address').fill(email);
@@ -58,7 +92,7 @@ export async function run(test) {
     await page.locator('form.add input').first().waitFor();
     return page;
   };
-  const signIn = async (viewport = PHONE, options = {}) => {
+  const signIn = async (viewport = PHONE, options = {}, email = own) => {
     const page = await open(viewport, options);
     await page.getByLabel('Email address').fill(email);
     await page.getByLabel('Password').fill(PASSWORD);
@@ -67,7 +101,7 @@ export async function run(test) {
     return page;
   };
   try {
-    await test({ signUp, signIn, browser, email, password: PASSWORD });
+    await test({ signUp, signIn, someone, browser, email: own, password: PASSWORD });
     if (errors.length) throw new Error(errors.join('\n'));
     console.log('PASS');
   } catch (error) {

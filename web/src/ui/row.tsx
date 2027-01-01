@@ -258,7 +258,6 @@ export function TaskRow(props: {
   onStart?: (anchor: HTMLElement) => void;
   /** More for the row's menu, before the rest. */
   more?: MenuItem[];
-  depth?: number;
   /** In place of the title, while it is being renamed. */
   title?: ComponentChildren;
 }) {
@@ -269,7 +268,6 @@ export function TaskRow(props: {
     <div
       class={`row ${props.selected ? 'selected' : ''} ${done ? 'done' : ''}`}
       data-task={row.id}
-      style={props.depth ? { paddingLeft: `calc(${props.depth} * var(--indent))` } : undefined}
       onClick={() => openTask(row.id)}
     >
       {props.before}

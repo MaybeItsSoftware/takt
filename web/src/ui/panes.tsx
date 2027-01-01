@@ -2,7 +2,7 @@
 // menu hands over what to draw, and this draws it.
 
 import { X } from 'lucide-preact';
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Ask, IconButton, NameDialog } from './parts';
 
@@ -55,7 +55,7 @@ export function Panes() {
     open = null;
     changed();
   };
-  return <div key={mine.id}>{mine.draw(close)}</div>;
+  return <Fragment key={mine.id}>{mine.draw(close)}</Fragment>;
 }
 
 /** A dialog with more in it than a question. */
