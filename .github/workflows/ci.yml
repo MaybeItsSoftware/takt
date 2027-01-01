@@ -322,6 +322,12 @@ jobs:
 
       - name: Boot an iOS 27 simulator
         run: |
+          # The image has shipped a second copy of the 27 runtime that cannot be
+          # mounted, which made installs fail part way through the job.
+          xcrun simctl runtime list
+          for id in $(xcrun simctl runtime list -j | jq -r '.[] | select(.state == "Unusable") | .identifier'); do
+            xcrun simctl runtime delete "$id" || echo "::warning::Could not delete runtime $id"
+          done
           runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | startswith("27")))] | last | .identifier // empty')"
           [ -n "$runtime" ] || { echo "::error::No iOS 27 simulator runtime"; exit 1; }
           type="$(xcrun simctl list runtimes available -j | jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPhone")] | last | .identifier')"
@@ -358,9 +364,22 @@ jobs:
       - name: Unit and widget tests
         working-directory: mobile/ios
         run: |
-          xcodebuild -project TaktMobile.xcodeproj -scheme TaktMobile \
-            -destination "id=$UDID" -derivedDataPath build/ci -quiet \
-            -only-testing:TaktMobileTests -only-testing:TaktWidgetsTests test
+          run_tests() {
+            xcodebuild -project TaktMobile.xcodeproj -scheme TaktMobile \
+              -destination "id=$UDID" -derivedDataPath build/ci -quiet \
+              -only-testing:TaktMobileTests -only-testing:TaktWidgetsTests test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          }
+          set -o pipefail
+          run_tests && exit 0
+          # Retry only the runner's fault, never a failing test.
+          grep -q "simulator runtime is not available" "$RUNNER_TEMP/test.log" || exit 1
+          echo "::warning::The simulator runtime went away; rebooting and retrying once"
+          xcrun simctl shutdown all
+          sleep 60
+          xcrun simctl runtime list
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          run_tests
 
       # The watch app is opt-in (watch.yml) and in no upload yet; this only
       # keeps it compiling against the watchOS 27 SDK.
