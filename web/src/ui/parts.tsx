@@ -182,7 +182,7 @@ export function Popover(props: {
   );
 }
 
-function keepInside(event: KeyboardEvent, panel: RefObject<HTMLElement | null>): void {
+export function keepInside(event: KeyboardEvent, panel: RefObject<HTMLElement | null>): void {
   const inside = [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
   if (inside.length === 0) return;
   const [first, last] = [inside[0], inside[inside.length - 1]];
