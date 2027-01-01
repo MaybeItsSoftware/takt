@@ -201,6 +201,7 @@ export interface FinishedDay {
 export interface Today {
   sections: { kind: string; title: string; rows: TodayRow[] }[];
   forecast: Forecast;
+  totals: { todayDone: number; todaySeconds: number; weekDone: number; weekSeconds: number };
   timer: Timer | null;
   dailies: TodayRow[];
   ladder: TodayRow[];
@@ -285,6 +286,8 @@ export interface TaskDetail extends Row {
   commitment: Commitment | null;
   commitments: Commitment[];
   habit: Habit | null;
+  /** How a daily is going; nothing for any other task. */
+  progress: HabitProgress | null;
   dailyPlan: {
     id: string;
     weekdays: number[];
@@ -293,6 +296,28 @@ export interface TaskDetail extends Row {
     metricUnit: string | null;
     recent: number[] | null;
   } | null;
+}
+
+export interface Span {
+  done: number;
+  scheduled: number;
+  seconds: number;
+  metricDone: number | null;
+  metricTarget: number | null;
+}
+
+export interface HabitProgress {
+  /** The last 7 and 30 days, rather than this week and month. */
+  rolling: boolean;
+  today: Span;
+  week: Span;
+  month: Span;
+  sessions: number;
+  seconds: number;
+  unit: string | null;
+  latest: number | null;
+  goal: number | null;
+  recent: number[];
 }
 
 export interface Linked {

@@ -79,6 +79,11 @@ export function TodayView(props: { selected: string | null }) {
     (id, { before }) => void edit('day.move', { id, beforeId: before }),
     (_, { zone }) => zone === 'planned',
   );
+  // The dailies are in the order the Mac's Dailies panel gives them too.
+  const dailies = useDrag(
+    (id, { before }) => void edit('daily.place', { id, beforeId: before }),
+    (_, { zone }) => zone === 'dailies',
+  );
   if (error) return <Problem text={error.message} />;
   if (!data) return null;
   const shown = withLingering(groups(data), drawn.current, lingering);
@@ -102,6 +107,17 @@ export function TodayView(props: { selected: string | null }) {
       ...(at < ids.length - 1 ? [{ label: 'Move down', icon: ArrowDown, onPick: shift(1) }] : []),
     ];
   };
+  const dailyOrder = (id: string, of: TodayRow[]) => {
+    const ids = of.map((row) => row.id);
+    const at = ids.indexOf(id);
+    const to = (beforeId: string | null) => () => void edit('daily.place', { id, beforeId });
+    return [
+      ...(at > 0 ? [{ label: 'Move up', icon: ArrowUp, onPick: to(ids[at - 1]) }] : []),
+      ...(at < ids.length - 1
+        ? [{ label: 'Move down', icon: ArrowDown, onPick: to(ids[at + 2] ?? null) }]
+        : []),
+    ];
+  };
   const rows = (of: TodayRow[], startable = true) =>
     of
       .filter((row) => row.id !== timed)
@@ -110,7 +126,13 @@ export function TodayView(props: { selected: string | null }) {
           key={row.id}
           row={row}
           list
-          more={row.reason === 'planned' ? order(row.id, of) : undefined}
+          more={
+            row.reason === 'planned'
+              ? order(row.id, of)
+              : row.reason === 'daily' && !row.dailyDone
+                ? dailyOrder(row.id, of)
+                : undefined
+          }
           lead={lead(row)}
           logged={row.progress ? undefined : row.loggedSeconds}
           planned={row.reason === 'planned'}
@@ -122,21 +144,23 @@ export function TodayView(props: { selected: string | null }) {
   const nothing = !data.timer && shown.every((group) => group.rows.length === 0);
   return (
     <div class="page">
-      {data.sections.length > 0 ? <Finish forecast={data.forecast} /> : null}
+      {data.sections.length > 0 || data.totals.weekDone + data.totals.weekSeconds > 0 ? (
+        <Finish forecast={data.forecast} totals={data.totals} />
+      ) : null}
       <AddTask into={{ today: true, atTop: true }} placeholder="Add a task for today" main />
       {data.timer ? <Running timer={data.timer} /> : null}
       {nothing ? <p class="empty">Nothing planned for today.</p> : null}
       {shown.map((group) => {
         const list = rows(group.rows, group.key !== 'dailies');
-        const planned = group.key === 'planned';
+        const sorted = { planned: drag, dailies }[group.key];
         return (
           <Section
             key={group.key}
             title={group.title}
             count={list.length}
-            zone={planned ? drag.zone('planned') : undefined}
+            zone={sorted?.zone(group.key)}
           >
-            {planned
+            {sorted
               ? list.map((row) => {
                   const id = String(row.key);
                   const title = group.rows.find((one) => one.id === id)?.title;
@@ -144,11 +168,11 @@ export function TodayView(props: { selected: string | null }) {
                     <div
                       key={id}
                       class={[
-                        drag.dragged === id ? 'dragged' : '',
-                        drag.drop?.before === id ? 'drop-above' : '',
-                        drag.drop && !drag.drop.before && drag.drop.after === id ? 'drop-below' : '',
+                        sorted.dragged === id ? 'dragged' : '',
+                        sorted.drop?.before === id ? 'drop-above' : '',
+                        sorted.drop && !sorted.drop.before && sorted.drop.after === id ? 'drop-below' : '',
                       ].join(' ')}
-                      {...drag.item(id, title)}
+                      {...sorted.item(id, title)}
                     >
                       {row}
                     </div>
@@ -181,13 +205,15 @@ export function TodayView(props: { selected: string | null }) {
         )}
       </Section>
       {drag.ghost}
+      {dailies.ghost}
     </div>
   );
 }
 
 /** When the day ends if worked straight through, and what has been done of
  * what was estimated; the counts under it when opened. */
-function Finish(props: { forecast: Forecast }) {
+function Finish(props: { forecast: Forecast; totals: Day['totals'] }) {
+  const { totals } = props;
   const { estimatedSeconds: estimated, loggedSeconds: logged, finishAtMs } = props.forecast;
   const { remainingSeconds, unestimatedCount } = props.forecast;
   const left =
@@ -216,6 +242,16 @@ function Finish(props: { forecast: Forecast }) {
       <div class="finish-more">
         <progress max={estimated || 1} value={Math.min(logged, estimated)} aria-label="Done of estimate" />
         <span>{left}</span>
+        <dl class="totals">
+          <div>
+            <dt>Today</dt>
+            <dd>{`${totals.todayDone} done, ${length(totals.todaySeconds)}`}</dd>
+          </div>
+          <div>
+            <dt>This week</dt>
+            <dd>{`${totals.weekDone} done, ${length(totals.weekSeconds)}`}</dd>
+          </div>
+        </dl>
       </div>
     </details>
   );

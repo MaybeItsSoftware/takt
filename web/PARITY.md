@@ -20,9 +20,9 @@ differ, the source won.
 | Add a task to today | all | Done | |
 | Arrange the day by dragging, and move up / down | all | Done | |
 | Put a task off: tomorrow, next week | phones | Done | |
-| Time logged and tasks done today and this week | all | Missing | |
+| Time logged and tasks done today and this week | all | Done | Under the finish time |
 | Say where you are and how long you have | all | Done | |
-| Arrange dailies | Mac | Missing | |
+| Arrange dailies | Mac | Done | |
 | The day's calendar events | all | Missing | |
 | Time worked without the timer | all | Done | |
 | Daily measured in pages, words and so on: record a number | Mac | Done | |
@@ -55,7 +55,7 @@ differ, the source won.
 | Time by task, points | all | Done | |
 | Progress over 7, 30 … days: focused, finished, added, net | all | Done | |
 | What was finished, by day; reopen, reveal | all | Done | |
-| One task's progress | Mac, iPhone | Missing | |
+| One task's progress | Mac, iPhone | Done | For a daily: today, the week, the month and its goal |
 
 ## Lists
 

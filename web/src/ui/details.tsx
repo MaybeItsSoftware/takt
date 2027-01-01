@@ -8,7 +8,7 @@ import type { TaskDetail } from '../types';
 import { change, edit, moveToList, remove, say, toggle } from './actions';
 import { AddTask } from './add';
 import { at, DayButton, readCount, TimeField } from './days';
-import { Commitments, Daily, Repeats } from './habit';
+import { Commitments, Daily, Repeats, HabitProgress } from './habit';
 import {
   AgentContext,
   AssignedTo,
@@ -383,6 +383,7 @@ function Editor(props: { task: TaskDetail }) {
           placeholder="Add a subtask"
         />
       </section>
+      {task.progress ? <HabitProgress progress={task.progress} /> : null}
       <Past task={task} />
     </div>
   );

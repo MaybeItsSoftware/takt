@@ -4,7 +4,7 @@
 import { Plus, X } from 'lucide-preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { length, readLength } from '../format';
-import type { Commitment, TaskDetail } from '../types';
+import type { Commitment, TaskDetail, HabitProgress as Progress, Span } from '../types';
 import { edit, say, undo } from './actions';
 import { DayButton, often, readCount, Weekdays } from './days';
 import { Dropdown, IconButton, Segments, Switch, TextField } from './parts';
@@ -422,5 +422,56 @@ function CommitmentDialog(props: {
         </button>
       </div>
     </dialog>
+  );
+}
+
+const count = (value: number) => String(Math.round(value * 10) / 10);
+
+/** How a daily is going, over the spans its goals are for. */
+export function HabitProgress(props: { progress: Progress }) {
+  const { progress } = props;
+  const { unit } = progress;
+  const line = (label: string, span: Span) => {
+    const counted = span.metricTarget !== null && span.metricTarget > 0;
+    const [done, of] = counted
+      ? [span.metricDone ?? 0, span.metricTarget!]
+      : [span.done, span.scheduled];
+    const said = counted
+      ? `${count(done)} of ${count(of)} ${unit ?? ''}`.trim()
+      : `${done} of ${of} ${of === 1 ? 'day' : 'days'}`;
+    return (
+      <div class="going" key={label}>
+        <span>{label}</span>
+        <span class="mono">
+          {said}
+          {span.seconds > 0 ? `, ${length(span.seconds)}` : ''}
+        </span>
+        <progress max={of || 1} value={Math.min(done, of)} aria-label={`${label}: ${said}`} />
+      </div>
+    );
+  };
+  const { goal, latest } = progress;
+  return (
+    <section>
+      <h2>Progress</h2>
+      {line('Today', progress.today)}
+      {line(progress.rolling ? 'Last 7 days' : 'This week', progress.week)}
+      {line(progress.rolling ? 'Last 30 days' : 'This month', progress.month)}
+      {goal !== null && goal > 0 ? (
+        <div class="going">
+          <span>In all</span>
+          <span class="mono">
+            {count(latest ?? 0)} of {count(goal)} {unit}
+          </span>
+          <progress max={goal} value={Math.min(latest ?? 0, goal)} aria-label="In all" />
+        </div>
+      ) : null}
+      {progress.sessions > 0 ? (
+        <p class="quiet">
+          Done {progress.sessions === 1 ? 'once' : `${progress.sessions} times`}
+          {progress.seconds > 0 ? `, ${length(progress.seconds)} in all` : ''}
+        </p>
+      ) : null}
+    </section>
   );
 }

@@ -241,3 +241,51 @@ fn the_time_you_have_rules_out_what_is_longer() {
             .is_err()
     );
 }
+
+#[test]
+fn dailies_are_put_in_order_and_the_week_is_counted() {
+    let (mut server, mut one, mut two) = pair();
+    let ids: Vec<String> = ["Stretch", "Read", "Walk"]
+        .iter()
+        .map(|title| {
+            let id = add(&mut one, title, false);
+            one.call("daily.save", json!({ "taskId": id, "weekdays": [1, 2, 3, 4, 5, 6, 7] }));
+            id
+        })
+        .collect();
+    // With nothing planned they are in the ranking, not a list of their own.
+    add(&mut one, "Planned", true);
+    let order = |browser: &mut Browser| -> Vec<String> {
+        browser.call("view.today", Value::Null)["dailies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(order(&mut one), ["Stretch", "Read", "Walk"]);
+    one.call("daily.place", json!({ "id": ids[2], "beforeId": ids[0] }));
+    assert_eq!(order(&mut one), ["Walk", "Stretch", "Read"]);
+    one.call("daily.place", json!({ "id": ids[2], "beforeId": ids[1] }));
+    assert_eq!(order(&mut one), ["Stretch", "Walk", "Read"]);
+    one.call("daily.place", json!({ "id": ids[0], "beforeId": null }));
+    assert_eq!(order(&mut one), ["Walk", "Read", "Stretch"]);
+    one.cycle(&mut server);
+    two.cycle(&mut server);
+    assert_eq!(order(&mut two), ["Walk", "Read", "Stretch"]);
+
+    let done = add(&mut one, "Post the letter", true);
+    one.call("task.toggle", json!({ "id": done }));
+    one.call("task.logTime", json!({ "id": ids[1], "seconds": 900 }));
+    let day = one.call("view.today", Value::Null);
+    assert_eq!(day["totals"]["todayDone"], 1);
+    assert_eq!(day["totals"]["weekDone"], 1);
+    assert_eq!(day["totals"]["todaySeconds"], 900);
+
+    one.call("task.toggle", json!({ "id": ids[1] }));
+    let progress = &one.call("view.task", json!({ "id": ids[1] }))["progress"];
+    assert_eq!(progress["today"]["done"], 1);
+    assert_eq!(progress["week"]["done"], 1);
+    assert_eq!(progress["sessions"], 1);
+    assert_eq!(one.call("view.task", json!({ "id": done }))["progress"], Value::Null);
+}

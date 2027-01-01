@@ -698,6 +698,13 @@ fn detail(open: &Open, id: &str) -> Answer {
         Some(source) => core.task(source)?.map(|task| task.title),
         None => None,
     };
+    let progress = match &daily {
+        Some(daily) => core
+            .daily_progress_snapshots(vec![daily.id.clone()], now_ms(), open.zone.clone())?
+            .into_iter()
+            .next(),
+        None => None,
+    };
     let sharing = core.task_sharing(own())?;
     let key = format!("{}/root", task.list_id);
     let columns = core
@@ -767,6 +774,27 @@ fn detail(open: &Open, id: &str) -> Answer {
         })).collect::<Vec<_>>(),
         "commitment": own_commitment.as_ref().map(commitment),
         "commitments": core.commitments(own())?.iter().map(commitment).collect::<Vec<_>>(),
+        "progress": progress.map(|progress| {
+            let span = |one: &takt_core::daily_progress::HorizonProgress| json!({
+                "done": one.sessions_done,
+                "scheduled": one.sessions_scheduled,
+                "seconds": one.seconds_logged,
+                "metricDone": one.metric_done,
+                "metricTarget": one.metric_target,
+            });
+            json!({
+                "rolling": progress.rolling_horizons,
+                "today": span(&progress.today),
+                "week": span(&progress.this_week),
+                "month": span(&progress.this_month),
+                "sessions": progress.total_sessions,
+                "seconds": progress.total_seconds,
+                "unit": progress.metric_unit,
+                "latest": progress.latest_metric_value,
+                "goal": progress.metric_goal,
+                "recent": progress.recent_bricks,
+            })
+        }),
         "habit": daily.map(|daily| json!({
             "placement": daily.placement_column,
             "dropsAtDayEnd": daily.drops_at_day_end,

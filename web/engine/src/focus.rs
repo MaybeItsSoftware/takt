@@ -38,6 +38,7 @@ pub(crate) fn call(open: &Open, method: &str, value: Value) -> Option<Answer> {
         "focus.settle" => open.settle_stale(),
         "day.move" => args(value).and_then(|to| open.day_move(to)),
         "day.shift" => args(value).and_then(|to| open.day_shift(to)),
+        "daily.place" => args(value).and_then(|to| open.daily_place(to)),
         "task.defer" => args(value).and_then(|to| open.defer(to)),
         "task.logTime" => args(value).and_then(|log| open.log_time(log)),
         "focus.pin" => args(value).and_then(|pin| open.pin(pin)),
@@ -724,6 +725,26 @@ impl Open {
     fn day_shift(&self, to: Shift) -> Answer {
         let now = now_ms();
         self.arrange(to.id, to.by, self.planned(now)?, now)
+    }
+
+    /// A daily goes ahead of another one, or after the last of them. Both are
+    /// named by their tasks, which is what Today draws.
+    fn daily_place(&self, to: DayMove) -> Answer {
+        let all = self.core.all_dailies()?;
+        let own = |task: &str| {
+            all.iter()
+                .find(|daily| daily.task_id == task)
+                .map(|daily| daily.id.clone())
+                .ok_or_else(|| Fail::new("gone", "That daily has gone."))
+        };
+        let id = own(&to.id)?;
+        let before = to.before_id.as_deref().map(own).transpose()?;
+        let rest = all.iter().filter(|daily| daily.id != id);
+        let at = match &before {
+            Some(before) => rest.take_while(|daily| daily.id != *before).count(),
+            None => rest.count(),
+        };
+        Ok(json!(self.core.move_daily(id, at as u32, now_ms())?))
     }
 
     fn arrange(&self, id: String, by: i64, order: Vec<String>, now: i64) -> Answer {

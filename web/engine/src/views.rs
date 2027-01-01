@@ -431,6 +431,8 @@ fn today(open: &Open) -> Answer {
         .filter_map(|one| draw(&one.candidate.id, "conditions", None))
         .collect();
 
+    // Weeks start on a Monday, as everywhere else in the web app.
+    let totals = core.work_progress(now, open.zone.clone(), 2)?;
     let timer = match &session {
         Some(session) => Some(crate::focus::timer(open, session, now)?),
         None => None,
@@ -449,6 +451,12 @@ fn today(open: &Open) -> Answer {
             "remainingSeconds": forecast.remaining_seconds,
             "unestimatedCount": forecast.unestimated_count,
             "finishAtMs": forecast.finish_at_ms,
+        },
+        "totals": {
+            "todayDone": totals.today_completed,
+            "todaySeconds": totals.today_seconds,
+            "weekDone": totals.week_completed,
+            "weekSeconds": totals.week_seconds,
         },
         "timer": timer,
         "dailies": dailies,
