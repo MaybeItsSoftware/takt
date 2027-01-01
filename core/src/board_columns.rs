@@ -178,7 +178,7 @@ pub fn parse_board_columns(json: String) -> Vec<BoardColumn> {
     parse_columns(&json).unwrap_or_default()
 }
 
-fn stored_layout(
+pub(crate) fn stored_layout(
     connection: &Connection,
     key: &str,
 ) -> Result<Option<Vec<BoardColumn>>, CoreError> {
@@ -194,7 +194,7 @@ fn stored_layout(
 
 /// A list board's key split into its list and its scope (`root`, or the
 /// task it is entered on). Not Everything's, a folder's or the default.
-fn scoped(key: &str) -> Option<(&str, &str)> {
+pub(crate) fn scoped(key: &str) -> Option<(&str, &str)> {
     if key == EVERYTHING_BOARD_KEY || key == DEFAULT_BOARD_KEY || key.starts_with("folder:") {
         return None;
     }
@@ -418,7 +418,7 @@ fn drawn(
 }
 
 /// The tasks below `id`, at any depth.
-fn descendants(connection: &Connection, id: &str) -> Result<HashSet<String>, CoreError> {
+pub(crate) fn descendants(connection: &Connection, id: &str) -> Result<HashSet<String>, CoreError> {
     let mut statement = connection.prepare_cached(
         "WITH RECURSIVE subtree(id) AS (
            SELECT id FROM tasks WHERE parentTaskId = ?1
@@ -601,7 +601,7 @@ fn tidy(columns: &[BoardColumn]) -> Result<Vec<BoardColumn>, CoreError> {
     Ok(tidied)
 }
 
-fn save_layout(
+pub(crate) fn save_layout(
     transaction: &Transaction,
     key: &str,
     columns: &[BoardColumn],

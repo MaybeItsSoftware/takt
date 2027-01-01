@@ -52,6 +52,9 @@ import uk.co.maybeitsadam.takt.data.db.SqlDates
 import uk.co.maybeitsadam.takt.data.db.WorkspaceDatabase
 import uk.co.maybeitsadam.takt.data.db.WorkspaceSchema
 
+/** A board template as a menu lists it. */
+data class BoardTemplateSummary(val id: String, val name: String, val builtIn: Boolean)
+
 /**
  * The local source of truth for the workspace: a port of the Swift
  * `WorkspaceStore` and its extensions onto the same SQLite schema.
@@ -591,6 +594,24 @@ class WorkspaceRepository(
      */
     suspend fun deleteBoardColumn(key: String, listIds: List<String>, columnId: String, toColumn: String?, now: Instant = now()) {
         coreWrite { it.deleteBoardColumn(key, listIds, columnId, toColumn, now.toEpochMilli()) }
+    }
+
+    /** The built-in board templates, then the saved ones. */
+    suspend fun boardTemplates(): List<BoardTemplateSummary> =
+        coreRead { core -> core.boardTemplates().map { BoardTemplateSummary(it.id, it.name, it.builtIn) } }
+
+    /** Gives list board [key] a template's columns as one undo step. */
+    suspend fun applyBoardTemplate(key: String, templateId: String, now: Instant = now()) {
+        coreWrite { it.applyBoardTemplate(key, templateId, now.toEpochMilli()) }
+    }
+
+    /** Saves board [key]'s columns as a template, replacing the one of that name. */
+    suspend fun saveBoardTemplate(key: String, name: String, now: Instant = now()) {
+        coreWrite { it.saveBoardTemplate(key, name, now.toEpochMilli()) }
+    }
+
+    suspend fun deleteBoardTemplate(id: String, now: Instant = now()) {
+        coreWrite { it.deleteBoardTemplate(id, now.toEpochMilli()) }
     }
 
     /** Has board [key] follow its list's or the default columns again. */

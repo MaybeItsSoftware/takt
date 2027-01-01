@@ -117,6 +117,56 @@ fn unique_id(title: &str, columns: &[BoardColumn]) -> String {
 }
 
 impl Workspace {
+    /// The board templates: the built-in ones, then the saved ones.
+    pub fn board_templates(&self) -> Result<Value> {
+        let connection = self.open()?;
+        let templates =
+            takt_core::board_templates::board_templates(&connection).map_err(map_core_error)?;
+        Ok(json!({
+            "templates": templates.iter().map(|template| json!({
+                "id": template.id,
+                "name": template.name,
+                "built_in": template.built_in,
+                "columns": template.columns.iter().map(|column| column_json(column, &[])).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// Puts a template on a list's board as one step. Cards in columns it
+    /// lacks move to its first column.
+    pub fn apply_board_template(&self, list_id: &str, template_id: &str) -> Result<Value> {
+        self.journalled("Apply Template", |tx, _now| {
+            let (key, list_ids) = board(tx, Some(list_id))?;
+            let moved = takt_core::board_templates::apply_board_template(
+                tx,
+                &key,
+                template_id,
+                Utc::now().timestamp_millis(),
+            )
+            .map_err(map_core_error)?;
+            let mut payload = layout_json(&read(tx, &key, &list_ids)?);
+            payload["applied"] = json!(template_id);
+            payload["moved_cards"] = json!(moved);
+            Ok(payload)
+        })
+    }
+
+    /// Saves a board's columns as a template, replacing the saved one of that
+    /// name.
+    pub fn save_board_template(&self, board_name: &str, name: &str) -> Result<Value> {
+        self.journalled("Save Template", |tx, _now| {
+            let (key, _) = board(tx, Some(board_name))?;
+            let id = takt_core::board_templates::save_board_template(
+                tx,
+                &key,
+                name,
+                Utc::now().timestamp_millis(),
+            )
+            .map_err(map_core_error)?;
+            Ok(json!({ "template_id": id, "name": name.trim() }))
+        })
+    }
+
     /// A board's columns as the core resolves them, rules included.
     pub fn board_columns(&self, board_name: Option<&str>) -> Result<Value> {
         let connection = self.open()?;

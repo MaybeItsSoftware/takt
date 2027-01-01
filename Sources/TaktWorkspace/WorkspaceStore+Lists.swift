@@ -1,6 +1,13 @@
 import Foundation
 import TaktRustCore
 
+/// A board template as a menu lists it.
+public struct BoardTemplateSummary: Identifiable, Equatable, Sendable {
+  public let id: String
+  public let name: String
+  public let isBuiltIn: Bool
+}
+
 extension WorkspaceStore {
   /// Dropping an item onto a folder or the top level makes it a standalone list, retaining
   /// its identity and descendants. Conversion and relocation are one undo step.
@@ -151,6 +158,29 @@ extension WorkspaceStore {
   /// Makes a board's columns the default, and has the board follow it.
   public func makeDefaultBoardColumns(key: String) throws {
     try coreWrite { try core.makeDefaultBoardColumns(key: key) }
+  }
+
+  /// The built-in board templates, then the saved ones.
+  public func boardTemplates() throws -> [BoardTemplateSummary] {
+    try Self.mappingCoreErrors { try core.boardTemplates() }
+      .map { BoardTemplateSummary(id: $0.id, name: $0.name, isBuiltIn: $0.builtIn) }
+  }
+
+  /// Gives a list's board a template's columns, as one "Apply Template"
+  /// step. Cards in columns it lacks move to its first column.
+  public func applyBoardTemplate(key: String, templateID: String) throws {
+    _ = try coreWrite {
+      try core.applyBoardTemplate(key: key, templateId: templateID, nowMs: Date.now.coreMilliseconds)
+    }
+  }
+
+  /// Saves a board's columns as a template, replacing the one of that name.
+  public func saveBoardTemplate(key: String, name: String) throws {
+    _ = try coreWrite { try core.saveBoardTemplate(key: key, name: name, nowMs: Date.now.coreMilliseconds) }
+  }
+
+  public func deleteBoardTemplate(id: String) throws {
+    try coreWrite { try core.deleteBoardTemplate(id: id, nowMs: Date.now.coreMilliseconds) }
   }
 
   /// Puts tasks in a column. Into a rule column the first task is edited to

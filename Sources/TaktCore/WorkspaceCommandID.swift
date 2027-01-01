@@ -43,7 +43,7 @@ public enum WorkspaceCommandID: String, CaseIterable, Sendable {
   case planBoardRemoveColumn, planMatrixPlace
   case planBoardRenameColumn, planBoardMoveColumnLeft, planBoardMoveColumnRight
   case planBoardAddColumnLeft, planBoardAddColumnRight, planBoardEditColumnRules
-  case planBoardMakeDefaultColumns, planBoardResetColumns
+  case planBoardMakeDefaultColumns, planBoardResetColumns, planBoardTemplates
   case planToggleFold, planGrowTask, planShrinkTask, planFoldAll, planUnfoldAll
 
   // Lists and folders

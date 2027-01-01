@@ -17,6 +17,7 @@ pub mod automations;
 pub mod board;
 pub mod board_columns;
 pub mod board_rules;
+pub mod board_templates;
 pub mod buried;
 pub mod capture;
 pub mod checkvist;

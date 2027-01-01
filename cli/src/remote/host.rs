@@ -104,6 +104,8 @@ fn portable_definition(mut tool: Value) -> Value {
         "workspace_filter_list_create"
             | "workspace_filter_list_update"
             | "workspace_board_column_set"
+            | "workspace_board_template_apply"
+            | "workspace_board_template_save"
     ) {
         if let Some(desc) = tool["description"].as_str().map(str::to_owned)
             && let Some(idx) = desc.find("Each rule is ")
