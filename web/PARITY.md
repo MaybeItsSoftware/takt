@@ -21,7 +21,7 @@ differ, the source won.
 | Arrange the day by dragging, and move up / down | all | Done | |
 | Put a task off: tomorrow, next week | phones | Done | |
 | Time logged and tasks done today and this week | all | Missing | |
-| Say where you are and how long you have | all | Missing | |
+| Say where you are and how long you have | all | Done | |
 | Arrange dailies | Mac | Missing | |
 | The day's calendar events | all | Missing | |
 | Time worked without the timer | all | Done | |
@@ -54,7 +54,7 @@ differ, the source won.
 | Timeline of a day's blocks, day by day | all | Done | |
 | Time by task, points | all | Done | |
 | Progress over 7, 30 … days: focused, finished, added, net | all | Done | |
-| What was finished, by day; reopen, reveal | all | Missing | |
+| What was finished, by day; reopen, reveal | all | Done | |
 | One task's progress | Mac, iPhone | Missing | |
 
 ## Lists
@@ -129,7 +129,7 @@ differ, the source won.
 | Work logged, when it was made | all | Done | |
 | Notes full size, with a Markdown preview | all, Mac | Done | |
 | Notes kept in an Obsidian file | Mac | Not in a browser | Needs the vault folder on this computer |
-| Agent context on a task or list | Mac | Missing | Text other tools read |
+| Agent context on a task or list | Mac | Done | Text other tools read |
 
 ## Conditions
 
@@ -146,31 +146,31 @@ differ, the source won.
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
 | Search tasks and notes | all | Done | |
-| Include finished tasks; reveal in its list | all | Missing | |
-| Find commands, lists and tasks in one box | all | Missing | |
-| Typed commands (`due friday 9am`) | Mac | Missing | |
-| The Mac's keys, and a page that lists them | Mac | Missing | A few work |
-| Changing keys | Mac | Missing | |
+| Include finished tasks; reveal in its list | all | Done | |
+| Find commands, lists and tasks in one box | all | Done | |
+| Typed commands (`due friday 9am`) | Mac | Done | |
+| The Mac's keys, and a page that lists them | Mac | Done | Less the few a browser keeps for itself, such as ⌘T and ⌘N |
+| Changing keys | Mac | Done | |
 | Undo and redo | all | Done | |
-| History: go back to a step | all | Missing | |
+| History: go back to a step | all | Done | |
 | Back and forward | Mac | Done | The browser's |
-| Full add form: when, how long, priority, needs, where | phones | Missing | |
+| Full add form: when, how long, priority, needs, where | phones | Done | |
 | Quick add from anywhere, system hotkeys | Mac, phones | Not in a browser | An installed Takt gets an Add shortcut on its icon |
 
 ## Settings
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
-| Light, dark, or the system's; themes; your own; import, export | all | Missing | |
-| Fonts and text size | all | Missing | |
-| How rows are framed | Android | Missing | |
-| What a row does as it is finished, sound | all | Missing | |
-| Reminders: due times, due today, dailies left | all | Missing | While Takt is open |
-| Ask before deleting | Mac | Missing | |
-| Export as Markdown or JSON | all | Missing | |
-| Version and licences | all | Missing | |
+| Light, dark, or the system's; themes; your own; import, export | all | Done | |
+| Fonts and text size | all | Done | |
+| How rows are framed | Android | Done | |
+| What a row does as it is finished, sound | all | Done | |
+| Reminders: due times, due today, dailies left | all | Done | While Takt is open in a tab |
+| Ask before deleting | Mac | Done | Off to start with: undo is always offered |
+| Export as Markdown or JSON | all | Done | |
+| Version and licences | all | Done | |
 | Open at login, menu bar item | Mac | Not in a browser | |
-| Diagnostics | Mac | Missing | |
+| Diagnostics | Mac | Done | |
 
 ## Account
 

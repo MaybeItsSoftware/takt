@@ -202,8 +202,9 @@ export function Find(props: {
               move(by);
             } else if (event.key === 'Enter') {
               event.preventDefault();
-              // On the screen, Enter is for what was typed to be found.
-              if (!props.page || query.trim()) pick(choices[chosen]);
+              // On the screen the tasks found come first.
+              if (props.page && at === 0 && tasks[0]) openTask(tasks[0].id);
+              else if (!props.page || query.trim()) pick(choices[chosen]);
             }
           }}
         />
@@ -211,6 +212,15 @@ export function Find(props: {
       {problem ? <p class="find-said problem">{problem}</p> : null}
       {needs ? <p class="find-said">Open a task first to change it from here.</p> : null}
       {empty ? <p class="empty">Nothing matches.</p> : null}
+      {props.page && query.trim() ? (
+        <>
+          <div class="rows">
+            {tasks.map((row) => (
+              <TaskRow key={row.id} row={row} list selected={row.id === task} lead={row.snippet} />
+            ))}
+          </div>
+        </>
+      ) : null}
       <div ref={list} id={id} role="listbox" aria-label="Results" class="find-list">
         {choices.map((choice, index) => (
           <div key={choice.id} role="presentation">
@@ -230,16 +240,6 @@ export function Find(props: {
           </div>
         ))}
       </div>
-      {props.page && query.trim() ? (
-        <>
-          {tasks.length ? <h3 class="find-tasks">Tasks</h3> : null}
-          <div class="rows">
-            {tasks.map((row) => (
-              <TaskRow key={row.id} row={row} list selected={row.id === task} lead={row.snippet} />
-            ))}
-          </div>
-        </>
-      ) : null}
       {props.page ? (
         <div class="find-options">
           <Switch label="Include finished tasks" on={finished} onChange={setFinished} />

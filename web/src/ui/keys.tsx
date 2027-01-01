@@ -2,7 +2,7 @@
 // the terms of the Mac's keymap file.
 
 import { RotateCcw } from 'lucide-preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { say } from './actions';
 import { COMMANDS } from './commands';
 import { keysOf, keyText, spellings, useKeymap, type Bound, type Rebinding } from './keyboard';
@@ -141,7 +141,7 @@ export function KeysPage() {
 /** Takes the next key pressed. Escape and Tab leave it, as they do anywhere. */
 function Learn(props: { onKey: (key: string) => void; onLeave: () => void }) {
   const box = useRef<HTMLButtonElement>(null);
-  useEffect(() => box.current?.focus(), []);
+  useLayoutEffect(() => box.current?.focus(), []);
   return (
     <button
       ref={box}

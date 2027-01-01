@@ -67,6 +67,7 @@ await run(async ({ signUp, signIn }) => {
   await desk.getByLabel('Find a key or a command').fill('everything');
   const everything = desk.locator('[data-command="goEverything"]');
   await everything.getByRole('button', { name: 'Change the key for' }).click();
+  await wait(desk.locator('.learning:focus'));
   await desk.keyboard.press('Control+Shift+y');
   await wait(everything.locator('kbd', { hasText: 'Y' }));
   await desk.goto(new URL('/today', desk.url()).href);
@@ -79,7 +80,7 @@ await run(async ({ signUp, signIn }) => {
   step('a command is given another key, and the usual ones put back');
 
   // History.
-  await call(desk, 'task.add', { text: 'One', today: true });
+  await call(desk, 'task.add', { text: 'Zebrafish', today: true });
   await call(desk, 'task.add', { text: 'Two', today: true });
   await call(desk, 'task.add', { text: 'Three', today: true });
   await desk.goto(new URL('/today', desk.url()).href);
@@ -92,17 +93,17 @@ await run(async ({ signUp, signIn }) => {
   await steps.nth(2).click();
   await wait(task(desk, 'Three'), { state: 'detached' });
   await wait(task(desk, 'Two'), { state: 'detached' });
-  await wait(task(desk, 'One'));
+  await wait(task(desk, 'Zebrafish'));
   step('history goes back to an earlier step');
 
   // Search, with finished tasks when asked, and where one is filed.
-  await desk.getByRole('checkbox', { name: 'Complete One' }).click();
+  await desk.getByRole('checkbox', { name: 'Complete Zebrafish' }).click();
   await wait(desk.locator('.celebration'), { state: 'attached' });
   await desk.goto(new URL('/search', desk.url()).href);
-  await desk.getByLabel('Search tasks and notes').fill('One');
+  await desk.getByLabel('Search tasks and notes').fill('Zebrafish');
   await wait(desk.getByText('Nothing matches.'));
   await desk.getByRole('switch', { name: 'Include finished tasks' }).click();
-  await wait(task(desk, 'One'));
+  await wait(task(desk, 'Zebrafish'));
   await desk.getByLabel('Search tasks and notes').fill('pegs');
   await wait(task(desk, 'Pack the tent').getByText('spare pegs'));
   await shot(desk, 'desktop-search');
