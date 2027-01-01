@@ -61,6 +61,8 @@ export function useStatus(): { status: Status; outdated: boolean } {
 export interface View<T> {
   data: T | null;
   error: Refusal | null;
+  /** Answered, so nothing in `data` means there is nothing. */
+  loaded: boolean;
 }
 
 /** A read of the workspace, asked again whenever it changes. The last answer
@@ -72,6 +74,7 @@ export function useView<T>(method: string, args: unknown = null, tick = 0): View
     key,
     data: null,
     error: null,
+    loaded: false,
   });
   const asked = useRef(0);
   const ready = status.ready;
@@ -81,11 +84,11 @@ export function useView<T>(method: string, args: unknown = null, tick = 0): View
     asked.current += 1;
     const mine = asked.current;
     call<T>(method, args).then(
-      (data) => mine === asked.current && setAnswer({ key, data, error: null }),
-      (error: Refusal) => mine === asked.current && setAnswer({ key, data: null, error }),
+      (data) => mine === asked.current && setAnswer({ key, data, error: null, loaded: true }),
+      (error: Refusal) => mine === asked.current && setAnswer({ key, data: null, error, loaded: true }),
     );
   }, [key, ready, at, tick]);
-  return answer.key === key ? answer : { data: null, error: null };
+  return answer.key === key ? answer : { data: null, error: null, loaded: false };
 }
 
 export function start(): void {

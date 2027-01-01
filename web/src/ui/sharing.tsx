@@ -49,7 +49,7 @@ export function askToStop(list: Shared): void {
 
 function SharingPane(props: { list: Shared; onClose: () => void }) {
   const { list } = props;
-  const { data } = useView<Sharing | null>('view.sharing', { id: list.id });
+  const { data, loaded } = useView<Sharing | null>('view.sharing', { id: list.id });
   const [invite, setInvite] = useState<{ link: string; code: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,6 +68,7 @@ function SharingPane(props: { list: Shared; onClose: () => void }) {
       setProblem('The browser didn’t allow copying. Select the link instead.');
     }
   };
+  if (!loaded) return null;
   const owner = data?.owner ?? true;
   return (
     <Pane

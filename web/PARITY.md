@@ -63,31 +63,31 @@ differ, the source won.
 | --- | --- | --- | --- |
 | Inbox, lists, folders, nested lists, Everything, filter lists | all | Done | |
 | New list or folder; rename, archive a list | all | Done | |
-| Rename, move, delete a folder; new one inside another | all | Missing | |
-| Delete, complete, reopen a list | all | Missing | |
-| Archived lists: see and restore | all | Missing | |
-| Move a list between folders; order lists and folders; drag | all | Missing | |
-| Colour and icon | Mac, iPhone | Missing | |
-| Prioritise lists and order them | all | Missing | |
-| Pin a nested list; archive one | all | Missing | |
-| Convert a list to a task, a task to a list, take a branch out as a list | all | Missing | |
-| Make a filter list, edit its rules | Mac | Missing | |
-| List settings: root task, what it needs | Mac | Missing | |
-| Share a list: invite, join, people, remove, leave, stop | all | Missing | |
-| Choose where new tasks go | Mac | Missing | |
+| Rename, move, delete a folder; new one inside another | all | Done | |
+| Delete, complete, reopen a list | all | Done | |
+| Archived lists: see and restore | all | Done | |
+| Move a list between folders; order lists and folders; drag | all | Done | |
+| Colour and icon | Mac, iPhone | Done | The colour syncs; the icon is this browser’s own, as the Mac’s is the Mac’s |
+| Prioritise lists and order them | all | Done | |
+| Pin a nested list; archive one | all | Done | |
+| Convert a list to a task, a task to a list, take a branch out as a list | all | Done | |
+| Make a filter list, edit its rules | Mac | Done | |
+| List settings: root task, what it needs | Mac | Done | |
+| Share a list: invite, join, people, remove, leave, stop | all | Done | |
+| Choose where new tasks go | Mac | Done | |
 
 ## Outline
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
 | Nesting, folding, hide finished, add, tick | all | Done | |
-| Drag to reorder and to nest, by mouse and by touch | all | Missing | Mouse only, and only among siblings |
-| Fold all, unfold all | all | Missing | |
-| Add above, below, or inside a task | all | Missing | |
-| Rename in place | Mac, iPhone | Missing | |
-| Blocked and later tasks under their own headings | all | Missing | |
-| Hide tasks that start later | Mac | Missing | |
-| Cancel and reinstate a task | all | Missing | |
+| Drag to reorder and to nest, by mouse and by touch | all | Done | |
+| Fold all, unfold all | all | Done | |
+| Add above, below, or inside a task | all | Done | |
+| Rename in place | Mac, iPhone | Done | |
+| Blocked and later tasks under their own headings | all | Done | |
+| Hide tasks that start later | Mac | Done | |
+| Cancel and reinstate a task | all | Done | |
 | Act on several tasks at once | none | – | No app has it |
 
 ## Board
@@ -95,16 +95,16 @@ differ, the source won.
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
 | Columns, cards, move a card, add a card | all | Done | |
-| Drag cards by touch | phones | Missing | |
-| Add, rename, move, remove a column | all | Missing | |
-| Column rules; default columns | Mac | Missing | |
-| Subtasks on a card, with ticks | all | Missing | |
+| Drag cards by touch | phones | Done | |
+| Add, rename, move, remove a column | all | Done | |
+| Column rules; default columns | Mac | Done | |
+| Subtasks on a card, with ticks | all | Done | |
 
 ## Matrix
 
 | Feature | In | Web | Notes |
 | --- | --- | --- | --- |
-| Urgent and important grid, what isn't placed, drag to place | all | Missing | |
+| Urgent and important grid, what isn't placed, drag to place | all | Done | |
 
 ## A task
 

@@ -51,6 +51,7 @@ await run(async ({ signUp, signIn, someone }) => {
   await pane(desk).getByRole('button', { name: 'Emerald' }).click();
   await pane(desk).getByRole('button', { name: 'Work', exact: true }).click();
   await wait(pane(desk).locator('.swatch[aria-label="Emerald"][aria-pressed="true"]'));
+  await wait(pane(desk).locator('.pane-body'));
   await shot(desk, 'desktop-list-settings');
   await pane(desk).getByRole('button', { name: 'Close' }).click();
   const colour = await side(desk, 'Launch').locator('svg').first().evaluate((svg) => svg.style.color);
@@ -58,6 +59,7 @@ await run(async ({ signUp, signIn, someone }) => {
   await menu(desk, 'Garden', 'Archive');
   await until(() => sideNames(desk), ['Office', 'Launch', 'House'], 'with one archived');
   await desk.getByRole('button', { name: 'Lists put away' }).click();
+  await wait(pane(desk).locator('.pane-body'));
   await shot(desk, 'desktop-archived');
   await pane(desk).getByRole('button', { name: 'Restore' }).click();
   await wait(pane(desk).getByText('Nothing here.'));
@@ -155,6 +157,7 @@ await run(async ({ signUp, signIn, someone }) => {
   await wait(card.getByText('1 of 1 done'));
   await shot(desk, 'desktop-board-columns');
   await menu(desk, 'Checking', 'What goes in it');
+  await wait(pane(desk).locator('.pane-body'));
   await shot(desk, 'desktop-column-rules');
   await pane(desk).getByRole('button', { name: 'Cancel' }).click();
   await menu(desk, 'Checking', 'Delete');
@@ -201,6 +204,7 @@ await run(async ({ signUp, signIn, someone }) => {
   await wait(side(phone, 'Office'));
   await shot(phone, 'phone-lists-folders');
   await menu(phone, 'House', 'List settings');
+  await wait(pane(phone).locator('.pane-body'));
   await shot(phone, 'phone-list-settings');
   await pane(phone).getByRole('button', { name: 'Close' }).click();
   await side(phone, 'Launch').locator('.side-item').click();
@@ -233,6 +237,7 @@ await run(async ({ signUp, signIn, someone }) => {
   await side(desk, 'House').locator('.side-item').click();
   await wait(desk.getByText('Everything here is done.'));
   await menu(desk, 'House', 'People');
+  await wait(pane(desk).getByRole('button', { name: /^Remove/ }));
   await shot(desk, 'desktop-people');
   await pane(desk).getByRole('button', { name: /^Remove/ }).click();
   await wait(pane(desk).getByRole('button', { name: /^Remove/ }), { state: 'detached' });

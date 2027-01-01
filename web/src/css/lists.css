@@ -52,6 +52,13 @@
   min-width: 0;
 }
 
+/* On a phone the views are under the title, which then has room. */
+.views {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
 /* The board and the matrix */
 
 .column.over,
