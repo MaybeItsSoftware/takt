@@ -178,7 +178,8 @@ export function Popover(props: {
         {props.children}
       </div>
     </div>,
-    document.body,
+    // Anything outside an open dialog is beneath it and can't be pressed.
+    props.anchor.closest('dialog') ?? document.body,
   );
 }
 
@@ -211,7 +212,8 @@ export interface MenuItem {
   danger?: boolean;
   /** Draws a line above, starting a new group. */
   apart?: boolean;
-  onPick: () => void;
+  /** Given what opened the menu, for a panel that opens in its place. */
+  onPick: (anchor: HTMLElement) => void;
 }
 
 export function Menu(props: {
@@ -233,7 +235,7 @@ export function Menu(props: {
             class={`choice ${item.danger ? 'danger' : ''} ${item.apart ? 'apart' : ''}`}
             onClick={() => {
               props.onClose();
-              item.onPick();
+              item.onPick(props.anchor);
             }}
           >
             {Drawn ? <Drawn size={16} aria-hidden="true" /> : null}

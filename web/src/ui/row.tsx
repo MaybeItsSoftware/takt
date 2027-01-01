@@ -3,7 +3,10 @@
 import {
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   CalendarDays,
+  CircleX,
+  ClipboardPen,
   EllipsisVertical,
   FileText,
   FolderInput,
@@ -11,7 +14,9 @@ import {
   IndentIncrease,
   Play,
   Repeat,
+  RotateCcw,
   Sun,
+  Timer,
   Trash2,
 } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
@@ -19,8 +24,9 @@ import { useState } from 'preact/hooks';
 import { useView } from '../client';
 import { due, dayName, length, time, toDay } from '../format';
 import type { Row, Sidebar } from '../types';
-import { edit, moveToList, remove, say, toggle, useLingering } from './actions';
+import { change, edit, moveToList, remove, say, setStatus, toggle, useLingering } from './actions';
 import { Dot, IconButton, Menu, Options, Tick, type MenuItem, type Option } from './parts';
+import { LogTimePanel, PutOffPanel, StartPanel } from './panels';
 import { openTask } from './router';
 
 /** Whether a row is drawn ticked: a daily is, for the day. */
@@ -118,6 +124,12 @@ export function TaskMenu(props: {
   const { row } = props;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [moving, setMoving] = useState<HTMLElement | null>(null);
+  const [panel, setPanel] = useState<{
+    kind: 'start' | 'log' | 'putOff';
+    anchor: HTMLElement;
+  } | null>(null);
+  const opens = (kind: 'start' | 'log' | 'putOff') => (from: HTMLElement) =>
+    setPanel({ kind, anchor: from });
   const lists = useListOptions();
   const plan = async (on: boolean) => {
     if ((await edit('task.plan', { id: row.id, on })) === undefined) return;
@@ -126,14 +138,21 @@ export function TaskMenu(props: {
   const dueIn = (days: number) => {
     const day = new Date();
     day.setDate(day.getDate() + days);
-    void edit('task.edit', { id: row.id, patch: { dueDay: toDay(day) } });
+    void change(row, { dueDay: toDay(day) });
   };
   const items: MenuItem[] = [
     ...(props.more ?? []),
     props.planned
       ? { label: 'Take off today', icon: Sun, onPick: () => void plan(false) }
       : { label: 'Plan for today', icon: Sun, onPick: () => void plan(true) },
-    { label: 'Due today', icon: CalendarDays, onPick: () => dueIn(0) },
+    ...(row.status === 'open' && !row.isList
+      ? [
+          { label: 'Put off', icon: CalendarClock, onPick: opens('putOff') },
+          { label: 'Focus for', icon: Timer, apart: true, onPick: opens('start') },
+          { label: 'Log time worked', icon: ClipboardPen, onPick: opens('log') },
+        ]
+      : []),
+    { label: 'Due today', icon: CalendarDays, apart: true, onPick: () => dueIn(0) },
     { label: 'Due tomorrow', icon: CalendarDays, onPick: () => dueIn(1) },
     ...(props.order
       ? [
@@ -168,8 +187,11 @@ export function TaskMenu(props: {
       label: 'Move to a list',
       icon: FolderInput,
       apart: true,
-      onPick: () => setMoving(anchor),
+      onPick: setMoving,
     },
+    row.status === 'cancelled'
+      ? { label: 'Reinstate', icon: RotateCcw, onPick: () => void setStatus(row, 'open') }
+      : { label: 'Cancel', icon: CircleX, onPick: () => void setStatus(row, 'cancelled') },
     { label: 'Delete', icon: Trash2, danger: true, onPick: () => void remove(row) },
   ];
   return (
@@ -202,6 +224,20 @@ export function TaskMenu(props: {
           onClose={() => setMoving(null)}
         />
       ) : null}
+      {panel?.kind === 'start' ? (
+        <StartPanel
+          anchor={panel.anchor}
+          row={row}
+          suggested={row.estimateSeconds}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {panel?.kind === 'log' ? (
+        <LogTimePanel anchor={panel.anchor} row={row} onClose={() => setPanel(null)} />
+      ) : null}
+      {panel?.kind === 'putOff' ? (
+        <PutOffPanel anchor={panel.anchor} row={row} onClose={() => setPanel(null)} />
+      ) : null}
     </>
   );
 }
@@ -219,8 +255,11 @@ export function TaskRow(props: {
   after?: ComponentChildren;
   logged?: number;
   /** Draws a start button, for a focus timer on the task. */
-  onStart?: () => void;
-  depth?: number;
+  onStart?: (anchor: HTMLElement) => void;
+  /** More for the row's menu, before the rest. */
+  more?: MenuItem[];
+  /** In place of the title, while it is being renamed. */
+  title?: ComponentChildren;
 }) {
   const { row } = props;
   const lingering = useLingering();
@@ -229,7 +268,6 @@ export function TaskRow(props: {
     <div
       class={`row ${props.selected ? 'selected' : ''} ${done ? 'done' : ''}`}
       data-task={row.id}
-      style={props.depth ? { paddingLeft: `calc(${props.depth} * var(--indent))` } : undefined}
       onClick={() => openTask(row.id)}
     >
       {props.before}
@@ -239,20 +277,22 @@ export function TaskRow(props: {
         label={done ? `Reopen ${row.title}` : `Complete ${row.title}`}
         onToggle={() => void toggle(row)}
       />
-      <button
-        type="button"
-        class="row-open"
-        aria-current={props.selected ? 'true' : undefined}
-        onClick={(event) => {
-          event.stopPropagation();
-          openTask(row.id);
-        }}
-      >
-        <span class="row-title">{row.title}</span>
-        <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
-      </button>
+      {props.title ?? (
+        <button
+          type="button"
+          class="row-open"
+          aria-current={props.selected ? 'true' : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            openTask(row.id);
+          }}
+        >
+          <span class="row-title">{row.title}</span>
+          <Facts row={row} list={props.list} lead={props.lead} logged={props.logged} />
+        </button>
+      )}
       {props.after}
-      <TaskMenu row={row} planned={props.planned} order={props.order} />
+      <TaskMenu row={row} planned={props.planned} order={props.order} more={props.more} />
       {props.onStart && !done ? (
         <IconButton
           icon={Play}
@@ -260,7 +300,7 @@ export function TaskRow(props: {
           class="start"
           onClick={(event) => {
             event.stopPropagation();
-            props.onStart?.();
+            props.onStart?.(event.currentTarget as HTMLElement);
           }}
         />
       ) : null}

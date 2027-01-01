@@ -1,49 +1,60 @@
 // One task, in full: a pane beside the list, or a page on a phone.
 
-import { ArrowLeft, CalendarDays, Trash2, X } from 'lucide-preact';
+import { ArrowLeft, Maximize2, Plus, Trash2, X } from 'lucide-preact';
 import { useState } from 'preact/hooks';
 import { useView } from '../client';
-import {
-  dayName,
-  fromDay,
-  length,
-  needsText,
-  priorityName,
-  readLength,
-  readTime,
-  time,
-  toDay,
-} from '../format';
+import { fromDay, length, priorityName, readLength, toDay } from '../format';
 import type { TaskDetail } from '../types';
-import { edit, moveToList, remove, say, toggle } from './actions';
+import { change, edit, moveToList, remove, say, toggle } from './actions';
 import { AddTask } from './add';
+import { at, DayButton, readCount, TimeField } from './days';
+import { Commitments, Daily, Repeats } from './habit';
 import {
-  Calendar,
+  AgentContext,
+  AssignedTo,
+  BlockedBy,
+  Blocks,
+  BoardColumn,
+  Links,
+  MatrixPlace,
+  Past,
+  PlacesOf,
+  useArrival,
+  WaitingOn,
+} from './more';
+import { groupText, Needs } from './needs';
+import { NotesDialog } from './notes';
+import {
   Dropdown,
   GrowingText,
   IconButton,
-  Popover,
+  Menu,
   Segments,
   Switch,
   TextField,
   Tick,
   usePhone,
+  type MenuItem,
 } from './parts';
 import { closeTask, openTask } from './router';
 import { isDone, TaskRow, useListOptions } from './row';
-import { Week } from './today';
-
-const WEEKDAYS = [
-  [2, 'Mon'],
-  [3, 'Tue'],
-  [4, 'Wed'],
-  [5, 'Thu'],
-  [6, 'Fri'],
-  [7, 'Sat'],
-  [1, 'Sun'],
-] as const;
 
 const PRIORITIES = [null, 1, 2, 3, 4, -4, -3, -2, -1];
+
+/** The fields drawn only when set, or when asked for. */
+type Extra =
+  | 'needs'
+  | 'blocked'
+  | 'waiting'
+  | 'links'
+  | 'sitting'
+  | 'times'
+  | 'goal'
+  | 'commit'
+  | 'column'
+  | 'matrix'
+  | 'places'
+  | 'context';
 
 export function Details(props: { id: string }) {
   const { data: task, error } = useView<TaskDetail>('view.task', { id: props.id });
@@ -70,13 +81,89 @@ export function Details(props: { id: string }) {
   );
 }
 
+function isSet(task: TaskDetail): Record<Extra, boolean> {
+  const { habit } = task;
+  return {
+    needs: task.groups.length > 0,
+    blocked: task.waitsFor.length > 0,
+    waiting: task.waitingOn !== null,
+    links: task.links.length > 0,
+    sitting: task.minimumBlockSeconds !== null || task.singleSitting,
+    times: task.timesTarget !== null && task.timesTarget > 1,
+    goal: !!habit && [habit.unit, habit.daily, habit.weekly, habit.total].some((one) => one !== null),
+    commit: task.commitments.length > 0,
+    column: task.board.column !== null,
+    matrix: task.quadrant !== null,
+    places: task.places.length > 0,
+    context: task.agentContext !== '',
+  };
+}
+
+const MENU: { field: Extra; label: string; apart?: boolean }[] = [
+  { field: 'blocked', label: 'Blocked by' },
+  { field: 'waiting', label: 'Waiting on' },
+  { field: 'needs', label: 'What it needs' },
+  { field: 'places', label: 'Place' },
+  { field: 'links', label: 'Link' },
+  { field: 'sitting', label: 'Shortest sitting', apart: true },
+  { field: 'times', label: 'Times to do it' },
+  { field: 'goal', label: 'Goal in pages or words' },
+  { field: 'commit', label: 'Regular work on it' },
+  { field: 'column', label: 'Board column', apart: true },
+  { field: 'matrix', label: 'Matrix place' },
+  { field: 'context', label: 'Agent context' },
+];
+
 function Editor(props: { task: TaskDetail }) {
   const { task } = props;
   const lists = useListOptions();
-  const save = (patch: Record<string, unknown>) => void edit('task.edit', { id: task.id, patch });
+  const [asked, setAsked] = useState<Extra[]>([]);
+  const [adding, setAdding] = useState<HTMLElement | null>(null);
+  const [notes, setNotes] = useState(false);
+  const pane = useArrival(asked[asked.length - 1] ?? null);
+  const save = (patch: Record<string, unknown>) => void change(task, patch);
   const done = isDone(task);
+  const set = isSet(task);
+  const shows = (field: Extra) => set[field] || asked.includes(field);
+  const needed = task.groups.length > 0 || set.sitting;
+  const items: MenuItem[] = MENU.filter(
+    ({ field }) =>
+      !shows(field) &&
+      (field !== 'goal' || task.habit) &&
+      // A daily is regular already, and a commitment can't have its own.
+      (field !== 'commit' || !task.habit),
+  ).map(({ field, label, apart }) => ({
+    label,
+    apart,
+    onPick: () => setAsked((now) => [...now.filter((one) => one !== field), field]),
+  }));
+  if (needed && task.descendants > 0) {
+    items.push({
+      label: 'Copy what it needs to subtasks',
+      apart: true,
+      onPick: async () => {
+        if ((await edit('needs.copyDown', { id: task.id })) === undefined) return;
+        say({ text: 'Copied to the subtasks' });
+      },
+    });
+  }
+  const lengthField = (label: string, seconds: number | null, field: string) => (
+    <TextField
+      label={label}
+      mono
+      placeholder="45m"
+      value={seconds ? length(seconds) : ''}
+      onSave={(text) => {
+        const read = readLength(text);
+        if (text.trim() && read === null) {
+          return say({ text: 'Write a length like 45m or 1h 30m.', problem: true });
+        }
+        save({ [field]: read });
+      }}
+    />
+  );
   return (
-    <div class="editor">
+    <div class="editor" ref={pane}>
       <div class="editor-title">
         <Tick
           done={done}
@@ -112,6 +199,7 @@ function Editor(props: { task: TaskDetail }) {
           }}
         />
       </div>
+      <AssignedTo task={task} />
 
       <section>
         <h2>When</h2>
@@ -122,26 +210,19 @@ function Editor(props: { task: TaskDetail }) {
         />
         <Due task={task} save={save} />
         <Start task={task} save={save} />
-        <TextField
-          label="Takes"
-          mono
-          placeholder="45m"
-          value={task.estimateSeconds ? length(task.estimateSeconds) : ''}
-          onSave={(text) => {
-            const seconds = readLength(text);
-            if (text.trim() && seconds === null) {
-              return say({ text: 'Write a length like 45m or 1h 30m.', problem: true });
-            }
-            save({ estimateSeconds: seconds });
-          }}
-        />
-        <TextField
-          label="Repeats"
-          placeholder="every Monday"
-          value={task.repeat ?? ''}
-          onSave={(text) => save({ repeat: text.trim() || null })}
-        />
-        <Daily task={task} />
+        {lengthField('Takes', task.estimateSeconds, 'estimateSeconds')}
+        {shows('sitting') ? (
+          <div data-field="sitting">
+            {lengthField('At least', task.minimumBlockSeconds, 'minimumBlockSeconds')}
+            <Switch
+              label="Finish in one sitting"
+              on={task.singleSitting}
+              onChange={(singleSitting) => save({ singleSitting })}
+            />
+          </div>
+        ) : null}
+        <Repeats task={task} save={(repeat) => save({ repeat })} />
+        <Daily task={task} goal={shows('goal')} />
       </section>
 
       <section>
@@ -171,27 +252,101 @@ function Editor(props: { task: TaskDetail }) {
             })
           }
         />
-        {task.needs.length > 0 ? <p class="said">{needsText(task.needs)}</p> : null}
-        {task.waitingOn ? <p class="said">Waiting on {task.waitingOn}</p> : null}
-        {task.waitsFor.length > 0 ? (
-          <div class="stack">
-            <h3>Waits for</h3>
-            {task.waitsFor.map((other) => (
-              <button
-                key={other.id}
-                type="button"
-                class="button"
-                onClick={() => openTask(other.id)}
-              >
-                {other.title}
-              </button>
-            ))}
+        {shows('blocked') ? (
+          <div data-field="blocked">
+            <BlockedBy task={task} />
           </div>
+        ) : null}
+        {task.blocks.length > 0 ? <Blocks task={task} /> : null}
+        {shows('waiting') ? (
+          <div data-field="waiting">
+            <WaitingOn task={task} />
+          </div>
+        ) : null}
+        {shows('needs') ? (
+          <div data-field="needs">
+            <Needs task={task} />
+          </div>
+        ) : null}
+        {task.inherited.map((from) => (
+          <div key={from.listName} class="line">
+            <span>List needs</span>
+            <span>
+              {from.groups.map(groupText).join(', ')}, from {from.listName}
+            </span>
+          </div>
+        ))}
+        {shows('places') ? (
+          <div data-field="places">
+            <PlacesOf task={task} />
+          </div>
+        ) : null}
+        {shows('links') ? (
+          <div data-field="links">
+            <Links task={task} />
+          </div>
+        ) : null}
+        {shows('times') ? (
+          <div data-field="times">
+            <TextField
+              label="Times"
+              mono
+              placeholder="3"
+              value={set.times ? String(task.timesTarget) : ''}
+              onSave={(text) => {
+                const times = readCount(text, 99);
+                if (text.trim() && !times) {
+                  return say({ text: 'Write a number of times, up to 99.', problem: true });
+                }
+                void edit('times.set', { id: task.id, times });
+              }}
+            />
+          </div>
+        ) : null}
+        {shows('commit') ? (
+          <div data-field="commit">
+            <Commitments task={task} />
+          </div>
+        ) : null}
+        {shows('column') ? (
+          <div data-field="column">
+            <BoardColumn task={task} />
+          </div>
+        ) : null}
+        {shows('matrix') ? (
+          <div data-field="matrix">
+            <MatrixPlace task={task} />
+          </div>
+        ) : null}
+        {items.length > 0 ? (
+          <div class="add-detail">
+            <button
+              type="button"
+              class="button"
+              aria-haspopup="menu"
+              aria-expanded={adding !== null}
+              onClick={(event) => setAdding(event.currentTarget)}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Add a detail
+            </button>
+          </div>
+        ) : null}
+        {adding ? (
+          <Menu
+            anchor={adding}
+            label="Add a detail"
+            items={items}
+            onClose={() => setAdding(null)}
+          />
         ) : null}
       </section>
 
       <section>
-        <h2>Notes</h2>
+        <div class="heading">
+          <h2>Notes</h2>
+          <IconButton icon={Maximize2} label="Notes at full size" onClick={() => setNotes(true)} />
+        </div>
         <GrowingText
           class="field notes"
           label="Notes"
@@ -199,22 +354,21 @@ function Editor(props: { task: TaskDetail }) {
           value={task.notes}
           onSave={(notes) => save({ notes })}
         />
-        {task.links.length > 0 ? (
-          <ul class="links">
-            {task.links.map((link) => (
-              <li key={link.url}>
-                {/^https?:/i.test(link.url) ? (
-                  <a href={link.url} target="_blank" rel="noopener noreferrer">
-                    {link.title}
-                  </a>
-                ) : (
-                  link.title
-                )}
-              </li>
-            ))}
-          </ul>
+        {notes ? (
+          <NotesDialog
+            title={task.title}
+            value={task.notes}
+            onSave={(notes) => save({ notes })}
+            onClose={() => setNotes(false)}
+          />
         ) : null}
       </section>
+
+      {shows('context') ? (
+        <div data-field="context">
+          <AgentContext task={task} />
+        </div>
+      ) : null}
 
       <section>
         <h2>Subtasks</h2>
@@ -229,63 +383,12 @@ function Editor(props: { task: TaskDetail }) {
           placeholder="Add a subtask"
         />
       </section>
+      <Past task={task} />
     </div>
   );
 }
 
 type Save = (patch: Record<string, unknown>) => void;
-
-/** A day, chosen from a calendar. */
-function DayButton(props: { label: string; day: Date | null; onPick: (day: Date) => void }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  return (
-    <>
-      <button
-        type="button"
-        class="field dropdown"
-        aria-haspopup="dialog"
-        aria-expanded={anchor !== null}
-        aria-label={`${props.label}: ${props.day ? dayName(props.day) : 'no day'}`}
-        onClick={(event) => setAnchor(event.currentTarget)}
-      >
-        <span>{props.day ? dayName(props.day) : 'Choose a day'}</span>
-        <CalendarDays size={16} aria-hidden="true" />
-      </button>
-      {anchor ? (
-        <Popover anchor={anchor} label={props.label} onClose={() => setAnchor(null)}>
-          <Calendar
-            value={props.day}
-            onPick={(day) => {
-              setAnchor(null);
-              anchor.focus();
-              props.onPick(day);
-            }}
-          />
-        </Popover>
-      ) : null}
-    </>
-  );
-}
-
-function at(day: Date, hours: number, minutes: number): number {
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes).getTime();
-}
-
-/** The time of day a moment is set to, typed. */
-function TimeField(props: { value: Date; onSave: (ms: number) => void }) {
-  return (
-    <TextField
-      label="At"
-      mono
-      value={time(props.value)}
-      onSave={(text) => {
-        const read = readTime(text);
-        if (!read) return say({ text: 'Write a time like 9:30 or 2pm.', problem: true });
-        props.onSave(at(props.value, read.hours, read.minutes));
-      }}
-    />
-  );
-}
 
 function Due(props: { task: TaskDetail; save: Save }) {
   const { task, save } = props;
@@ -362,75 +465,3 @@ function Start(props: { task: TaskDetail; save: Save }) {
     </>
   );
 }
-
-function Daily(props: { task: TaskDetail }) {
-  const { task } = props;
-  const plan = task.dailyPlan;
-  const save = (weekdays: number[], targetSeconds: number | null) =>
-    void edit('daily.save', { taskId: task.id, weekdays, targetSeconds });
-  return (
-    <>
-      <Switch
-        label="Daily"
-        on={plan !== null}
-        onChange={(on) => {
-          if (on) save([1, 2, 3, 4, 5, 6, 7], null);
-          else void edit('daily.stop', { id: task.id });
-        }}
-      />
-      {plan ? (
-        <>
-          {plan.intervalDays ? (
-            <p class="said">Every {plan.intervalDays} days</p>
-          ) : (
-            <div class="weekdays" role="group" aria-label="Days">
-              {WEEKDAYS.map(([day, name]) => {
-                const on = plan.weekdays.includes(day);
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => {
-                      const days = on
-                        ? plan.weekdays.filter((other) => other !== day)
-                        : [...plan.weekdays, day];
-                      if (days.length === 0) {
-                        return say({ text: 'A daily needs at least one day.', problem: true });
-                      }
-                      save(days, plan.targetSeconds);
-                    }}
-                  >
-                    {name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {plan.intervalDays ? null : (
-            <TextField
-              label="A day’s worth"
-              mono
-              placeholder="30m"
-              value={plan.targetSeconds ? length(plan.targetSeconds) : ''}
-              onSave={(text) => {
-                const seconds = readLength(text);
-                if (text.trim() && seconds === null) {
-                  return say({ text: 'Write a length like 45m or 1h 30m.', problem: true });
-                }
-                save(plan.weekdays, seconds);
-              }}
-            />
-          )}
-          {plan.recent ? (
-            <div class="line">
-              <span>Last 7 days</span>
-              <Week recent={plan.recent} />
-            </div>
-          ) : null}
-        </>
-      ) : null}
-    </>
-  );
-}
-

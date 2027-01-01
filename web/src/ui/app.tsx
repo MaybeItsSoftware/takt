@@ -9,11 +9,14 @@ import type { Row, Scope, Sidebar as Lists } from '../types';
 import { toggle, undo, useNotice, say } from './actions';
 import { BoardView } from './board';
 import { Details } from './details';
-import { FocusView } from './focus';
+import { ScopeMenu } from './listmenus';
+import { FocusView, FocusWatch } from './focus';
 import { MatrixView } from './matrix';
 import { OutlineView } from './outline';
+import { Panes } from './panes';
 import { IconButton, Segments, usePhone } from './parts';
 import { usePreference } from './preferences';
+import { Questions } from './questions';
 import { ReviewView } from './review';
 import { closeTask, go, openTask, useRoute, type Place } from './router';
 import { TaskRow } from './row';
@@ -144,14 +147,23 @@ function Workspace() {
   const { data: lists } = useView<Lists>('view.sidebar');
   const title = useTitle(place);
   useKeys(task);
-  useEffect(() => {
-    document.title = title ? `${title} - Takt` : 'Takt';
-  }, [title]);
-
   const scope: Scope | null = place.at === 'scope' ? place.scope : null;
   const side = (
     <Sidebar place={place} status={status} onGo={() => setDrawer(false)} />
   );
+  const views =
+    place.at === 'scope' && place.scope.kind !== 'filter' ? (
+      <Segments
+        label="View"
+        value={place.view}
+        options={[
+          { value: 'outline', label: 'Outline' },
+          { value: 'board', label: 'Board' },
+          { value: 'matrix', label: 'Matrix' },
+        ]}
+        onChange={(view) => go({ ...place, view })}
+      />
+    ) : null;
   return (
     <div class={`frame ${!phone && sidebar ? 'with-sidebar' : ''} ${task ? 'with-details' : ''}`}>
       {phone ? <Drawer open={drawer} onClose={() => setDrawer(false)}>{side}</Drawer> : sidebar ? side : null}
@@ -168,18 +180,8 @@ function Workspace() {
             <span class="bar-date">{longDay(new Date())}</span>
           ) : null}
           <span class="bar-space" />
-          {place.at === 'scope' && place.scope.kind !== 'filter' ? (
-            <Segments
-              label="View"
-              value={place.view}
-              options={[
-                { value: 'outline', label: 'Outline' },
-                { value: 'board', label: 'Board' },
-                { value: 'matrix', label: 'Matrix' },
-              ]}
-              onChange={(view) => go({ ...place, view })}
-            />
-          ) : null}
+          {phone ? null : views}
+          <ScopeMenu place={place} />
           <IconButton
             icon={Undo2}
             label={lists?.undo ? `Undo ${lists.undo}` : 'Undo'}
@@ -195,6 +197,7 @@ function Workspace() {
             />
           )}
         </header>
+        {phone && views ? <div class="views">{views}</div> : null}
         <div class="content" key={JSON.stringify(place)}>
           {place.at === 'today' ? <TodayView selected={task} /> : null}
           {place.at === 'focus' ? <FocusView selected={task} /> : null}
@@ -226,6 +229,9 @@ function Workspace() {
         <Said />
       </main>
       {task ? <Details id={task} /> : null}
+      <Questions />
+      <Panes />
+      <FocusWatch title={title} />
     </div>
   );
 }

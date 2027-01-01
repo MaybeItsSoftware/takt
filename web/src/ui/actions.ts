@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { call } from '../client';
 import type { Refusal } from '../shared';
 import type { Row } from '../types';
+import { deleting, editing } from './turns';
 
 export interface Notice {
   text: string;
@@ -47,12 +48,17 @@ export function useLingering(): ReadonlySet<string> {
   return lingering;
 }
 
-/** Runs an edit, saying why when it is refused. Nothing when it was. */
-export async function edit<T>(method: string, args: unknown = null): Promise<T | undefined> {
+/** Runs an edit, saying why when it is refused. Nothing when it was. A dialog
+ * covers the usual place for saying so, and passes its own. */
+export async function edit<T>(
+  method: string,
+  args: unknown = null,
+  refused = (text: string) => say({ text, problem: true }),
+): Promise<T | undefined> {
   try {
     return await call<T>(method, args);
   } catch (error) {
-    say({ text: (error as Refusal).message, problem: true });
+    refused((error as Refusal).message);
     return undefined;
   }
 }
@@ -93,7 +99,43 @@ export async function toggle(task: Pick<Row, 'id' | 'title'>): Promise<void> {
   });
 }
 
-export async function remove(task: Pick<Row, 'id' | 'title'>): Promise<boolean> {
+/** Cancelled is finished without being done; it stays where it was. */
+export async function setStatus(
+  task: Pick<Row, 'id' | 'title'>,
+  status: 'open' | 'cancelled',
+): Promise<void> {
+  if ((await edit('task.status', { id: task.id, status })) === undefined) return;
+  say({
+    text: `${status === 'open' ? 'Reinstated' : 'Cancelled'} “${task.title}”`,
+    undo: () => void undo(),
+  });
+}
+
+/** Changes a task's fields, asking first where one turn of a repeat and the
+ * rest of them could be meant. */
+export async function change(
+  task: Pick<Row, 'id' | 'title' | 'repeats'>,
+  patch: Record<string, unknown>,
+): Promise<boolean> {
+  const turn = task.repeats ? await editing(task, patch) : {};
+  if (!turn) return false;
+  const method = task.repeats ? 'turn.edit' : 'task.edit';
+  return (await edit(method, { id: task.id, patch, ...turn })) !== undefined;
+}
+
+export async function remove(
+  task: Pick<Row, 'id' | 'title'> & Partial<Pick<Row, 'repeats' | 'daily'>>,
+): Promise<boolean> {
+  if (task.repeats || task.daily) {
+    const choice = await deleting(task);
+    if (choice === null) return false;
+    if (choice !== 'delete') {
+      if ((await edit(`turn.${choice}`, { id: task.id })) === undefined) return false;
+      const what = choice === 'skip' ? 'Skipped' : 'Stopped repeating';
+      say({ text: `${what} “${task.title}”`, undo: () => void undo() });
+      return choice === 'skip' && !task.daily;
+    }
+  }
   if ((await edit('task.delete', { id: task.id })) === undefined) return false;
   say({ text: `Deleted “${task.title}”`, undo: () => void undo() });
   return true;

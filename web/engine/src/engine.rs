@@ -9,6 +9,7 @@ use std::sync::Arc;
 use takt_core::CoreError;
 use takt_core::capture;
 use takt_core::dailies::DailyEdit;
+use takt_core::editor::EditorSnapshot;
 use takt_core::focus::FocusContext;
 use takt_core::planning::Planning;
 use takt_core::rows::SessionRow;
@@ -146,6 +147,8 @@ struct FinishPush {
 struct AddTask {
     text: String,
     list_id: Option<String>,
+    /// Where this browser puts tasks typed in no list, while it is there.
+    usual_list_id: Option<String>,
     parent_id: Option<String>,
     after_id: Option<String>,
     #[serde(default)]
@@ -161,7 +164,7 @@ struct AddTask {
 /// here keeps whatever another device has given it since it was drawn.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
-struct TaskPatch {
+pub(crate) struct TaskPatch {
     title: Option<String>,
     notes: Option<String>,
     #[serde(deserialize_with = "given")]
@@ -178,11 +181,15 @@ struct TaskPatch {
     due_at_ms: Option<Option<i64>>,
     #[serde(deserialize_with = "given")]
     start_at_ms: Option<Option<i64>>,
+    /// The least worth sitting down to it for.
+    #[serde(deserialize_with = "given")]
+    minimum_block_seconds: Option<Option<i64>>,
+    single_sitting: Option<bool>,
 }
 
 #[derive(Deserialize)]
-struct EditTask {
-    id: String,
+pub(crate) struct EditTask {
+    pub id: String,
     patch: TaskPatch,
 }
 
@@ -228,6 +235,13 @@ struct ToColumn {
 pub(crate) struct Timer {
     session_id: String,
     block_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Start {
+    id: String,
+    break_seconds: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -558,8 +572,8 @@ impl Open {
                 Ok(Value::Null)
             }
             "focus.start" => {
-                let task: Id = args(value)?;
-                self.start_focus(&task.id)
+                let start: Start = args(value)?;
+                self.start_focus(&start.id, start.break_seconds.unwrap_or(BREAK_SECONDS))
             }
             "focus.pause" => {
                 let timer: Timer = args(value)?;
@@ -660,7 +674,11 @@ impl Open {
         if parts.title.trim().is_empty() {
             return Err(Fail::new("refused", "A task needs a title."));
         }
-        let list_id = match add.list_id {
+        let usual = match add.usual_list_id {
+            Some(id) => self.core.list(id)?.filter(crate::views::live),
+            None => None,
+        };
+        let list_id = match add.list_id.or(usual.map(|list| list.id)) {
             Some(id) => id,
             None => {
                 self.core
@@ -711,7 +729,17 @@ impl Open {
 
     /// Reads the task as it stands, changes what was edited and saves, in
     /// one call: nothing another device wrote meanwhile is put back.
-    fn edit_task(&self, edit: EditTask) -> Answer {
+    pub(crate) fn edit_task(&self, edit: EditTask) -> Answer {
+        let (baseline, next) = self.edited(edit)?;
+        if next != baseline {
+            self.core
+                .save_editor(next, baseline, now_ms(), self.zone.clone())?;
+        }
+        Ok(Value::Null)
+    }
+
+    /// The task as it stands, and as an edit would leave it.
+    pub(crate) fn edited(&self, edit: EditTask) -> Result<(EditorSnapshot, EditorSnapshot), Fail> {
         let baseline = self.core.editor_snapshot(edit.id)?;
         let mut next = baseline.clone();
         let patch = edit.patch;
@@ -761,12 +789,14 @@ impl Open {
         if let Some(start) = patch.start_at_ms {
             planning.start_at_ms = start;
         }
-        next.planning = planning.normalized();
-        if next != baseline {
-            self.core
-                .save_editor(next, baseline, now_ms(), self.zone.clone())?;
+        if let Some(least) = patch.minimum_block_seconds {
+            planning.minimum_block_seconds = least;
         }
-        Ok(Value::Null)
+        if let Some(single) = patch.single_sitting {
+            planning.requires_single_sitting = Some(single);
+        }
+        next.planning = planning.normalized();
+        Ok((baseline, next))
     }
 
     /// A tick: a daily due today is ticked (or unticked) for the day and its
@@ -818,20 +848,6 @@ impl Open {
         Ok(json!({ "done": status == "completed", "daily": false }))
     }
 
-    /// What was last said about where you are, while it still holds.
-    pub(crate) fn held(&self) -> Result<FocusContext, Fail> {
-        Ok(self
-            .core
-            .focus_context(self.workspace()?)?
-            .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now_ms()))
-            .map(|held| FocusContext {
-                condition_ids: held.condition_ids,
-                ends_at_ms: held.available_until_ms,
-                mode: held.mode,
-            })
-            .unwrap_or_default())
-    }
-
     pub(crate) fn timer(&self, drawn: &Timer) -> Result<SessionRow, Fail> {
         self.core
             .active_focus_session()?
@@ -869,7 +885,7 @@ impl Open {
 
     /// Play on a task, as Android's Today does it: with a session already
     /// going, the task joins its queue.
-    fn start_focus(&self, id: &str) -> Answer {
+    fn start_focus(&self, id: &str, rest: i64) -> Answer {
         let now = now_ms();
         if let Some(session) = self
             .core
@@ -901,7 +917,7 @@ impl Open {
             id.to_string(),
             Some(planned),
             WORK_SECONDS,
-            BREAK_SECONDS,
+            rest.max(60),
             None,
             true,
             now,

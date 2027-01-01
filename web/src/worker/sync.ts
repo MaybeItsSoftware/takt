@@ -8,6 +8,7 @@ import { Refusal, OPENING, type News, type Status } from '../shared';
 import { Unreachable, type Auth, type Session } from './auth';
 import type { EngineOptions } from './engine';
 import type { Files } from './files';
+import { share } from './sharing';
 import type { Saved, Store } from './store';
 
 /** What of the engine this uses, so a test can hand it one of its own. */
@@ -207,9 +208,10 @@ export class Keeper {
 
   /** A read or a write from a page. */
   async ask(method: string, args: unknown): Promise<unknown> {
-    if (method === 'open' || method.startsWith('sync.')) {
+    if (method === 'open' || method.startsWith('sync.') || method.startsWith('space.')) {
       throw new Refusal('badCall', `${method} isn’t a page’s to call.`);
     }
+    if (method.startsWith('share.')) return this.share(method, args);
     // A timer is one row that every device writes: start or change it only
     // from what the account says now, or two could end up running.
     if (method.startsWith('focus.')) {
@@ -235,6 +237,37 @@ export class Keeper {
       this.soon(QUIET);
     }
     return answer;
+  }
+
+  /** Sharing is between the server and everyone in the list, so it is done
+   * there first, with what is here sent before and read again after. */
+  private async share(method: string, args: unknown): Promise<unknown> {
+    await this.sync();
+    if (this.status.phase !== 'idle') {
+      throw new Refusal(
+        'offline',
+        this.status.phase === 'needsSubscription'
+          ? NEEDS_SUBSCRIPTION
+          : 'Sharing needs a connection, so nothing was changed.',
+      );
+    }
+    try {
+      return await share(
+        {
+          server: this.hosts.syncUrl,
+          engine: (name, given) => this.held().call(name, given),
+          request: (verb, path, body) => this.request(verb, path, body),
+        },
+        method,
+        args as Record<string, string>,
+      );
+    } catch (error) {
+      if (error instanceof Unsubscribed) throw new Refusal('refused', NEEDS_SUBSCRIPTION);
+      throw error;
+    } finally {
+      await this.sync();
+      this.hosts.tell({ news: 'changed' });
+    }
   }
 
   /** Runs a call on the engine, and starts it afresh if the call crashed it:

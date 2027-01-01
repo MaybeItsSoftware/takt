@@ -523,7 +523,7 @@ svg {
 .content section > .rows {
   padding-top: 0;
 }
-.content .rows > * {
+.content .rows > :not(h2) {
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }

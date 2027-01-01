@@ -156,19 +156,20 @@ pub(crate) fn live(list: &ListRow) -> bool {
 fn sidebar(open: &Open) -> Answer {
     let core = &open.core;
     let workspace = open.workspace()?;
-    let lists: Vec<ListRow> = core
-        .lists(workspace.clone(), false)?
+    let (lists, away): (Vec<ListRow>, Vec<ListRow>) = core
+        .lists(workspace.clone(), true)?
         .into_iter()
-        .filter(live)
-        .collect();
+        .partition(live);
     let index =
         core.sidebar_index_with_open_counts(lists.iter().map(|list| list.id.clone()).collect())?;
+    // How much is archived or completed, and so drawn elsewhere.
+    let shelved = away.len() + index.archived_nested_lists.len();
     let nested = index.nested_lists;
     let counts = tally(index.open_counts);
-    let shared: HashSet<String> = core
+    let shared: HashMap<String, bool> = core
         .shared_lists()?
         .into_iter()
-        .map(|shared| shared.list_id)
+        .map(|shared| (shared.list_id.clone(), shared.is_owner()))
         .collect();
     Ok(json!({
         "folders": core.folders(workspace.clone())?.iter().map(|folder| json!({
@@ -181,14 +182,20 @@ fn sidebar(open: &Open) -> Answer {
             "folderId": list.folder_id,
             "inbox": list.system_role.as_deref() == Some("inbox"),
             "open": counts.get(&list.id).copied().unwrap_or(0),
-            "shared": shared.contains(&list.id),
+            "shared": shared.contains_key(&list.id),
+            "owned": shared.get(&list.id).copied().unwrap_or(true),
         })).collect::<Vec<_>>(),
+        "priorities": core.prioritised_lists(workspace.clone())?.iter().map(|list| &list.id)
+            .collect::<Vec<_>>(),
+        "shelved": shelved,
         "nested": nested.iter().map(|item| json!({
             "id": item.task.id,
             "name": item.task.title,
             "listId": item.task.list_id,
             "depth": item.depth,
             "open": counts.get(&item.task.id).copied().unwrap_or(0),
+            "pinned": item.task.is_promoted == Some(true) && item.task.status == "open",
+            "done": item.task.status != "open",
         })).collect::<Vec<_>>(),
         "filters": core.filter_lists(workspace)?.iter().map(|filter| json!({
             "id": filter.id, "name": filter.name, "color": filter.color_hex,
@@ -245,21 +252,8 @@ fn today(open: &Open) -> Answer {
     let core = &open.core;
     let workspace = open.workspace()?;
     let now = now_ms();
-    let held = core
-        .focus_context(workspace.clone())?
-        .map(|stored| takt_core::focus_context::focus_context_in_force(stored, now))
-        .unwrap_or_default();
-    let next = core.next_up(
-        now,
-        open.zone.clone(),
-        FocusContext {
-            condition_ids: held.condition_ids.clone(),
-            ends_at_ms: held.available_until_ms,
-            mode: held.mode,
-        },
-        None,
-        Some(LADDER),
-    )?;
+    let said = open.said()?;
+    let next = core.next_up(now, open.zone.clone(), open.held()?, None, Some(LADDER))?;
     let owed = core.dailies_on(now, open.zone.clone())?;
     let names: HashMap<String, String> = core
         .conditions(workspace)?
@@ -438,31 +432,7 @@ fn today(open: &Open) -> Answer {
         .collect();
 
     let timer = match &session {
-        Some(session) => {
-            let task = match &session.active_task_id {
-                Some(id) => core.task(id.clone())?,
-                None => None,
-            };
-            let queued = core
-                .focus_queue(session.id.clone())?
-                .into_iter()
-                .filter(|entry| entry.item.state == "queued")
-                .filter(|entry| Some(&entry.item.task_id) != session.active_task_id.as_ref())
-                .count();
-            Some(json!({
-                "sessionId": session.id,
-                "blockId": session.active_block_id,
-                "taskId": session.active_task_id,
-                "title": task.map(|task| task.title),
-                "onBreak": session.phase == "onBreak",
-                "paused": session.paused_at_ms.is_some(),
-                "elapsedSeconds": elapsed_seconds(session, now),
-                "workSeconds": session.work_duration_seconds,
-                "openEnded": session.open_ended,
-                "queued": queued,
-                "asOfMs": now,
-            }))
-        }
+        Some(session) => Some(crate::focus::timer(open, session, now)?),
         None => None,
     };
 
@@ -485,7 +455,7 @@ fn today(open: &Open) -> Answer {
         "ladder": ladder,
         "ruledOut": ruled_out,
         "done": done,
-        "holding": held.condition_ids.iter().filter_map(|id| names.get(id)).collect::<Vec<_>>(),
+        "holding": said.condition_ids.iter().filter_map(|id| names.get(id)).collect::<Vec<_>>(),
     }))
 }
 
@@ -500,6 +470,26 @@ pub(crate) struct Rows {
     pub tasks: Vec<(TaskRow, i64)>,
     /// The ids drawn as cards.
     pub cards: Vec<String>,
+    /// What is beneath each card, where `tasks` is flat.
+    pub trees: HashMap<String, Vec<(TaskRow, i64)>>,
+}
+
+impl Rows {
+    /// The tasks beneath one, its own children at depth 0.
+    fn beneath(&self, id: &str) -> Vec<(&TaskRow, i64)> {
+        if let Some(tree) = self.trees.get(id) {
+            return tree.iter().map(|(task, depth)| (task, *depth)).collect();
+        }
+        let Some(at) = self.tasks.iter().position(|(task, _)| task.id == id) else {
+            return Vec::new();
+        };
+        let top = self.tasks[at].1;
+        self.tasks[at + 1..]
+            .iter()
+            .take_while(|(_, depth)| *depth > top)
+            .map(|(task, depth)| (task, depth - top - 1))
+            .collect()
+    }
 }
 
 pub(crate) fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
@@ -538,6 +528,7 @@ pub(crate) fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
             let top = tasks.iter().map(|(_, depth)| *depth).min().unwrap_or(0);
             Ok(Rows {
                 title,
+                trees: HashMap::new(),
                 key: format!("{list_id}/{}", entered.as_deref().unwrap_or("root")),
                 list_ids: vec![list_id.clone()],
                 root,
@@ -566,8 +557,30 @@ pub(crate) fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
                     })
                     .collect()
             };
+            let numbers = |packed: &[u8]| -> Vec<usize> {
+                packed
+                    .chunks_exact(4)
+                    .map(|four| u32::from_le_bytes([four[0], four[1], four[2], four[3]]) as usize)
+                    .collect()
+            };
+            // Each key is followed by where its rows end.
+            let (nodes, depths) = (numbers(&read.tree_rows), numbers(&read.tree_depths));
+            let mut trees = HashMap::new();
+            let mut from = 0;
+            for key in numbers(&read.tree_keys).chunks_exact(2) {
+                if let Some(task) = rows.get(key[0]) {
+                    let tree: Vec<(TaskRow, i64)> = (from..key[1])
+                        .filter_map(|at| {
+                            Some((rows.get(*nodes.get(at)?)?.clone(), *depths.get(at)? as i64))
+                        })
+                        .collect();
+                    trees.insert(task.id.clone(), tree);
+                }
+                from = key[1];
+            }
             Ok(Rows {
                 title: "Everything".into(),
+                trees,
                 key: "everything/root".into(),
                 list_ids,
                 root: None,
@@ -593,6 +606,7 @@ pub(crate) fn rows_of(open: &Open, scope: &Scope) -> Result<Rows, Fail> {
             )?;
             Ok(Rows {
                 title: filter.name,
+                trees: HashMap::new(),
                 key: "everything/root".into(),
                 list_ids: every_list()?,
                 root: None,
@@ -622,6 +636,10 @@ fn scope(open: &Open, scope: Scope) -> Answer {
     let buried: HashSet<String> = open.core.buried_task_ids(now_ms())?.into_iter().collect();
     let facts = Facts::read(open, ids)?;
     let counts = subtasks(&rows.tasks);
+    let headings = match scope {
+        Scope::List { .. } => headings(&rows, &facts, &buried),
+        _ => HashMap::new(),
+    };
     Ok(json!({
         "title": rows.title,
         "root": rows.root,
@@ -629,6 +647,7 @@ fn scope(open: &Open, scope: Scope) -> Answer {
             let mut row = facts.row(task);
             let below = rows.tasks.get(at + 1).is_some_and(|(_, next)| next > depth);
             let (done, total) = counts.get(task.id.as_str()).copied().unwrap_or_default();
+            row.insert("heading".into(), json!(headings.get(&at)));
             row.insert("depth".into(), json!(depth));
             row.insert("hasChildren".into(), json!(below));
             row.insert("childrenDone".into(), json!(done));
@@ -637,6 +656,46 @@ fn scope(open: &Open, scope: Scope) -> Answer {
             Value::Object(row)
         }).collect::<Vec<_>>(),
     }))
+}
+
+/// The rows that start their siblings' blocked ones, and the ones that start
+/// later, which the core orders after the rest. Finished rows aren't counted:
+/// hidden or not, they don't change which is which.
+fn headings(
+    rows: &Rows,
+    facts: &Facts,
+    buried: &HashSet<String>,
+) -> HashMap<usize, &'static str> {
+    let open: Vec<usize> = (0..rows.tasks.len())
+        .filter(|&at| rows.tasks[at].0.status == "open")
+        .collect();
+    let mut groups: HashMap<Option<&str>, u32> = HashMap::new();
+    let group = open
+        .iter()
+        .map(|&at| {
+            let next = groups.len() as u32;
+            *groups
+                .entry(rows.tasks[at].0.parent_task_id.as_deref())
+                .or_insert(next)
+        })
+        .collect();
+    let flagged = |set: &HashSet<String>| -> Vec<bool> {
+        open.iter()
+            .map(|&at| set.contains(&rows.tasks[at].0.id))
+            .collect()
+    };
+    let labels = takt_core::shaping::sibling_section_labels(
+        group,
+        flagged(&facts.blocked),
+        flagged(buried),
+    );
+    let named = |index: u32, name| (open[index as usize], name);
+    labels
+        .blocked
+        .into_iter()
+        .map(|index| named(index, "blocked"))
+        .chain(labels.buried.into_iter().map(|index| named(index, "later")))
+        .collect()
 }
 
 /// The board: the columns the core resolves, each card in its own.
@@ -653,7 +712,13 @@ fn board(open: &Open, scope: Scope) -> Answer {
     let drawn: Vec<BoardColumn> = columns.columns;
     let facts = Facts::read(
         open,
-        rows.tasks.iter().map(|(task, _)| task.id.clone()).collect(),
+        rows.tasks
+            .iter()
+            .chain(rows.trees.values().flatten())
+            .map(|(task, _)| task.id.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect(),
     )?;
     let placed: HashMap<&str, &str> = columns
         .placements
@@ -689,6 +754,17 @@ fn board(open: &Open, scope: Scope) -> Answer {
         let (done, total) = counts.get(task.id.as_str()).copied().unwrap_or_default();
         row.insert("childrenDone".into(), json!(done));
         row.insert("children".into(), json!(total));
+        row.insert(
+            "beneath".into(),
+            rows.beneath(&task.id)
+                .into_iter()
+                .map(|(task, depth)| {
+                    let mut row = facts.row(task);
+                    row.insert("depth".into(), json!(depth));
+                    Value::Object(row)
+                })
+                .collect(),
+        );
         if let Some(column) = by_column.get_mut(column_of(&task.id).unwrap_or(0)) {
             column.push(Value::Object(row));
         }
@@ -697,6 +773,7 @@ fn board(open: &Open, scope: Scope) -> Answer {
         "title": rows.title,
         "key": rows.key,
         "root": rows.root,
+        "ownColumns": columns.source == "own",
         "columns": drawn.iter().zip(by_column).map(|(column, cards)| json!({
             "id": column.id,
             "title": column.title,
@@ -750,7 +827,7 @@ fn cross_column<'a>(
 }
 
 /// Everything the details pane shows of one task.
-fn task(open: &Open, id: &str) -> Answer {
+pub(crate) fn task(open: &Open, id: &str) -> Answer {
     let core = &open.core;
     let now = now_ms();
     let task = core

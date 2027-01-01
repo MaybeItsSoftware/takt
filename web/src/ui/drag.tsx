@@ -34,12 +34,19 @@ interface Held {
   on: boolean;
 }
 
+const scrolls = (flow: string) => flow === 'auto' || flow === 'scroll';
 const scroller = (from: Element | null): Element | null => {
   for (let at = from; at; at = at.parentElement) {
-    const flow = getComputedStyle(at).overflowY;
-    if ((flow === 'auto' || flow === 'scroll') && at.scrollHeight > at.clientHeight) return at;
+    if (scrolls(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return at;
   }
   return document.scrollingElement;
+};
+/** What scrolls sideways there: a board's columns, when they don't all fit. */
+const sideways = (from: Element | null): Element | null => {
+  for (let at = from; at; at = at.parentElement) {
+    if (scrolls(getComputedStyle(at).overflowX) && at.scrollWidth > at.clientWidth) return at;
+  }
+  return null;
 };
 
 /** Where a pointer is among the zones and items on the page. */
@@ -123,6 +130,14 @@ export function useDrag(
             if (box.scrollTop !== was) draw();
           }
         }
+        const across = sideways(document.elementFromPoint(now.at.x, now.at.y));
+        if (across) {
+          const edge = across.getBoundingClientRect();
+          const by = now.at.x < edge.left + EDGE ? -8 : now.at.x > edge.right - EDGE ? 8 : 0;
+          const was = across.scrollLeft;
+          if (by) across.scrollLeft += by;
+          if (across.scrollLeft !== was) draw();
+        }
         frame = requestAnimationFrame(roll);
       };
       frame = requestAnimationFrame(roll);
@@ -205,7 +220,7 @@ export function useDrag(
         >
           {drawn.held.label}
         </div>,
-        document.body,
+        document.querySelector('dialog[open]') ?? document.body,
       )
     ) : null,
   };

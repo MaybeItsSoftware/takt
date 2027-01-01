@@ -6,7 +6,7 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import { call, useView } from '../client';
 import { dayName, priorityName, readLength, readTime, toDay } from '../format';
 import type { Sidebar } from '../types';
-import { edit, say, undo } from './actions';
+import { say, undo } from './actions';
 import { Calendar, Dropdown, IconButton, Popover, Switch, usePhone } from './parts';
 
 interface Condition {
