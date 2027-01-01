@@ -1019,6 +1019,27 @@ public protocol CoreWorkspaceProtocol: AnyObject, Sendable {
     func setBoardColumns(key: String, columns: [BoardColumn], movingTaskIds: [String], toColumn: String?, label: String, nowMs: Int64) throws 
     
     /**
+     * Puts a template on a list's board, as one "Apply Template" step.
+     * Returns how many cards moved to the first column.
+     */
+    func applyBoardTemplate(key: String, templateId: String, nowMs: Int64) throws  -> UInt32
+    
+    /**
+     * The built-in templates, then the saved ones.
+     */
+    func boardTemplates() throws  -> [BoardTemplate]
+    
+    /**
+     * Deletes a saved template.
+     */
+    func deleteBoardTemplate(id: String, nowMs: Int64) throws 
+    
+    /**
+     * Saves a board's columns as a template. Returns its id.
+     */
+    func saveBoardTemplate(key: String, name: String, nowMs: Int64) throws  -> String
+    
+    /**
      * Brings in an hour kept before the account had one; whether it did.
      */
     func adoptDayStartHour(hour: Int32, nowMs: Int64) throws  -> Bool
@@ -2602,6 +2623,62 @@ open func setBoardColumns(key: String, columns: [BoardColumn], movingTaskIds: [S
         FfiConverterInt64.lower(nowMs),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Puts a template on a list's board, as one "Apply Template" step.
+     * Returns how many cards moved to the first column.
+     */
+open func applyBoardTemplate(key: String, templateId: String, nowMs: Int64)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_apply_board_template(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(templateId),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The built-in templates, then the saved ones.
+     */
+open func boardTemplates()throws  -> [BoardTemplate]  {
+    return try  FfiConverterSequenceTypeBoardTemplate.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_board_templates(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Deletes a saved template.
+     */
+open func deleteBoardTemplate(id: String, nowMs: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_delete_board_template(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Saves a board's columns as a template. Returns its id.
+     */
+open func saveBoardTemplate(key: String, name: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_takt_core_fn_method_coreworkspace_save_board_template(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(name),
+        FfiConverterInt64.lower(nowMs),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -7351,6 +7428,77 @@ public func FfiConverterTypeBoardRead_lift(_ buf: RustBuffer) throws -> BoardRea
 #endif
 public func FfiConverterTypeBoardRead_lower(_ value: BoardRead) -> RustBuffer {
     return FfiConverterTypeBoardRead.lower(value)
+}
+
+
+/**
+ * A named set of columns.
+ */
+public struct BoardTemplate: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var columns: [BoardColumn]
+    /**
+     * Comes with Takt, so it cannot be deleted or saved over.
+     */
+    public var builtIn: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, columns: [BoardColumn], 
+        /**
+         * Comes with Takt, so it cannot be deleted or saved over.
+         */builtIn: Bool) {
+        self.id = id
+        self.name = name
+        self.columns = columns
+        self.builtIn = builtIn
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BoardTemplate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBoardTemplate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BoardTemplate {
+        return
+            try BoardTemplate(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                columns: FfiConverterSequenceTypeBoardColumn.read(from: &buf), 
+                builtIn: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BoardTemplate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterSequenceTypeBoardColumn.write(value.columns, into: &buf)
+        FfiConverterBool.write(value.builtIn, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBoardTemplate_lift(_ buf: RustBuffer) throws -> BoardTemplate {
+    return try FfiConverterTypeBoardTemplate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBoardTemplate_lower(_ value: BoardTemplate) -> RustBuffer {
+    return FfiConverterTypeBoardTemplate.lower(value)
 }
 
 
@@ -28860,6 +29008,31 @@ fileprivate struct FfiConverterSequenceTypeBoardPlacement: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeBoardTemplate: FfiConverterRustBuffer {
+    typealias SwiftType = [BoardTemplate]
+
+    public static func write(_ value: [BoardTemplate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBoardTemplate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BoardTemplate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BoardTemplate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBoardTemplate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCandidate: FfiConverterRustBuffer {
     typealias SwiftType = [Candidate]
 
@@ -35228,6 +35401,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_set_board_columns() != 22012) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_takt_core_checksum_method_coreworkspace_apply_board_template() != 53106) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_board_templates() != 33005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_delete_board_template() != 11755) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_takt_core_checksum_method_coreworkspace_save_board_template() != 27683) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_takt_core_checksum_method_coreworkspace_adopt_day_start_hour() != 54795) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -35285,7 +35470,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_google_calendar_settings() != 31668) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() != 34748) {
+    if (uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() != 37373) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() != 57859) {
@@ -35294,7 +35479,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_sync_token() != 27648) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() != 62421) {
+    if (uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() != 37088) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_takt_core_checksum_method_coreworkspace_redo_step() != 44009) {

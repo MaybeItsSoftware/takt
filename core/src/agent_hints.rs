@@ -279,6 +279,13 @@ fn build(tool: &str, input: &Map<String, Value>, hint: &mut Hint) -> Option<()> 
             hint.key("focusSetAvailable")
                 .words("then set the device on the condition");
         }
+        "workspace_board_template_apply" => {
+            hint.key("planBoardTemplates").words("then the template");
+        }
+        "workspace_board_template_save" => {
+            hint.key("planBoardTemplates")
+                .words("then Save columns as template");
+        }
         "workspace_condition_provides_set" => {
             hint.key("conditionsProvides")
                 .words("on the condition, then tick what it provides");
