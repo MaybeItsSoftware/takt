@@ -330,7 +330,9 @@ jobs:
           done
           runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | startswith("27")))] | last | .identifier // empty')"
           [ -n "$runtime" ] || { echo "::error::No iOS 27 simulator runtime"; exit 1; }
-          type="$(xcrun simctl list runtimes available -j | jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPhone")] | last | .identifier')"
+          # A plain Pro model: a two-screen one leaves `simctl io screenshot` unable to choose.
+          type="$(xcrun simctl list runtimes available -j | jq -r --arg r "$runtime" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPhone" and (.name | test("^iPhone [0-9]+ Pro$")))] | last | .identifier // empty')"
+          [ -n "$type" ] || { echo "::error::No iPhone Pro simulator for iOS 27"; exit 1; }
           udid="$(xcrun simctl create takt-ci "$type" "$runtime")"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
