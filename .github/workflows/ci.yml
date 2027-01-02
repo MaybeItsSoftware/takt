@@ -359,7 +359,13 @@ jobs:
           pid="$(xcrun simctl launch "$UDID" uk.co.maybeitssoftware.takt | awk '{print $2}')"
           sleep 30
           mkdir -p "$RUNNER_TEMP/shots"
-          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/launch.png"
+          # Slow runners can time out with "waiting for screen surfaces". The
+          # screenshot is evidence only; the crash check below is what gates.
+          for attempt in 1 2 3; do
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/launch.png" && break
+            echo "::warning::Screenshot attempt $attempt failed"
+            sleep 30
+          done
           kill -0 "$pid" || { echo "::error::Takt exited after launch"; exit 1; }
 
       - name: Upload the screenshot
