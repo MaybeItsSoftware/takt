@@ -12,7 +12,8 @@
 #   - an Apple ID signed in under Xcode → Settings → Accounts, or
 #   - an App Store Connect API key (Users and Access → Integrations → Keys,
 #     role App Manager), named by ASC_KEY_PATH (the .p8), ASC_KEY_ID and
-#     ASC_ISSUER_ID — or, failing those, the key in ~/.config/takt/asc.env
+#     ASC_ISSUER_ID (ASC_KEY_CONTENT, the .p8 as text or base64, also works
+#     in place of ASC_KEY_PATH) — or the key in ~/.config/takt/asc.env
 #     that scripts/upload_app_store_listing.sh reads.
 #
 # Uploading uses the same. The app has to exist in App Store Connect first,
@@ -47,22 +48,24 @@ if [[ -z "${REVENUECAT_IOS_KEY:-}" ]]; then
   echo "warning: no REVENUECAT_IOS_KEY, so this build can't sell Takt Sync." >&2
 fi
 
-# With no key named, the one upload_app_store_listing.sh uses: written out
-# of ~/.config/takt/asc.env to a private temporary .p8 for xcodebuild.
-if [[ -z "${ASC_KEY_PATH:-}" && -f "$HOME/.config/takt/asc.env" ]]; then
+# With no key file named, take the key's content (CI passes it as
+# ASC_KEY_CONTENT), else the one upload_app_store_listing.sh uses from
+# ~/.config/takt/asc.env, and write it to a private temporary .p8 for xcodebuild.
+if [[ -z "${ASC_KEY_PATH:-}" && -z "${ASC_KEY_CONTENT:-}" && -f "$HOME/.config/takt/asc.env" ]]; then
   set -a; source "$HOME/.config/takt/asc.env"; set +a
   ASC_KEY_ID="${ASC_KEY_ID:-${APP_STORE_CONNECT_API_KEY_ID:-}}"
   ASC_ISSUER_ID="${ASC_ISSUER_ID:-${APP_STORE_CONNECT_API_KEY_ISSUER_ID:-}}"
-  content="${ASC_KEY_CONTENT:-${APP_STORE_CONNECT_API_KEY_CONTENT:-}}"
-  if [[ -n "$content" ]]; then
-    key_dir="$(mktemp -d)"; chmod 700 "$key_dir"
-    trap 'rm -rf "$key_dir"' EXIT
-    ASC_KEY_PATH="$key_dir/AuthKey_$ASC_KEY_ID.p8"
-    if [[ "$content" == *"BEGIN PRIVATE KEY"* ]]; then
-      printf '%b\n' "$content" > "$ASC_KEY_PATH"
-    else
-      printf '%s' "$content" | base64 -D > "$ASC_KEY_PATH"
-    fi
+  ASC_KEY_CONTENT="${ASC_KEY_CONTENT:-${APP_STORE_CONNECT_API_KEY_CONTENT:-}}"
+fi
+if [[ -z "${ASC_KEY_PATH:-}" && -n "${ASC_KEY_CONTENT:-}" ]]; then
+  : "${ASC_KEY_ID:?set ASC_KEY_ID with ASC_KEY_CONTENT}"
+  key_dir="$(mktemp -d)"; chmod 700 "$key_dir"
+  trap 'rm -rf "$key_dir"' EXIT
+  ASC_KEY_PATH="$key_dir/AuthKey_$ASC_KEY_ID.p8"
+  if [[ "$ASC_KEY_CONTENT" == *"BEGIN PRIVATE KEY"* ]]; then
+    printf '%b\n' "$ASC_KEY_CONTENT" > "$ASC_KEY_PATH"
+  else
+    printf '%s' "$ASC_KEY_CONTENT" | base64 -D > "$ASC_KEY_PATH"
   fi
 fi
 
