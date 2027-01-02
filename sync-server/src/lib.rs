@@ -27,6 +27,7 @@ pub mod spaces;
 pub mod tokens;
 
 use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router, middleware};
 use serde_json::{Value, json};
@@ -34,6 +35,7 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use tokio::sync::watch;
 use tower_http::compression::CompressionLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 /// A first sync pushes every row a device has in batches of 500; this leaves
@@ -68,6 +70,23 @@ pub struct AppState {
     pub billing: Arc<billing::Billing>,
     /// How often each agent token has called lately. See `tokens.rs`.
     pub agent_budget: Arc<tokens::Budget>,
+    /// Where the web app is served from (`WEB_APP_ORIGINS`).
+    pub web_origins: Vec<HeaderValue>,
+}
+
+/// Lets the web app, and no other site, call the sync and account routes
+/// from a browser. Tokens travel in a header and never in a cookie, so
+/// credentials stay off.
+fn web_cors(origins: &[HeaderValue]) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins.iter().cloned()))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            HeaderName::from_static(auth::DEVICE_HEADER),
+        ])
+        .max_age(std::time::Duration::from_secs(600))
 }
 
 pub fn router(state: AppState) -> Router {
@@ -92,7 +111,8 @@ pub fn router(state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_user,
-        ));
+        ))
+        .layer(web_cors(&state.web_origins));
     // Signing in, the account and leaving: never charged, so a lapsed
     // device can say why and its owner can go.
     let account_routes = Router::new()
@@ -103,7 +123,8 @@ pub fn router(state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_user,
-        ));
+        ))
+        .layer(web_cors(&state.web_origins));
     // Agent tokens (`tokens.rs`): made, listed and revoked by a signed-in
     // user, also from the site's token page, hence CORS for that one origin.
     let token_routes = Router::new()

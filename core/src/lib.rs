@@ -21,6 +21,9 @@ pub mod board_templates;
 pub mod buried;
 pub mod capture;
 pub mod checkvist;
+// Edits MCP clients' configuration files on the machine, with Unix file modes:
+// nothing a browser has (`web/engine` builds the core for WASI).
+#[cfg(unix)]
 pub mod client_config;
 pub mod command;
 pub mod commitments;

@@ -1,4 +1,5 @@
 pub use crate::apple::AppleConfig;
+use axum::http::HeaderValue;
 use std::env;
 
 /// Credentials for deleting accounts (`POST /v1/account/delete`).
@@ -28,6 +29,28 @@ pub struct Config {
     /// Credentials for revoking Sign in with Apple grants on account deletion,
     /// or `None` when Apple revocation is not configured.
     pub apple: Option<AppleConfig>,
+    /// The origins the web app (`web/`) is served from, which a browser may
+    /// call the sync and account routes from. From `WEB_APP_ORIGINS`
+    /// (comma-separated); none, and no browser may, when unset.
+    pub web_origins: Vec<HeaderValue>,
+}
+
+/// `https://app.example.com` and nothing looser: a path, a wildcard or
+/// `null` is a mistake in the settings, which should stop the server rather
+/// than leave the web app refused, or anyone let in.
+fn parse_origins(raw: &str) -> Result<Vec<HeaderValue>, ConfigError> {
+    raw.split(',')
+        .map(|entry| entry.trim().trim_end_matches('/'))
+        .filter(|entry| !entry.is_empty())
+        .map(|origin| {
+            let host = origin
+                .strip_prefix("https://")
+                .or_else(|| origin.strip_prefix("http://"));
+            host.filter(|host| !host.is_empty() && !host.contains(['/', '*', '@', '?', '#']))
+                .and_then(|_| HeaderValue::from_str(origin).ok())
+                .ok_or_else(|| ConfigError::BadOrigin(origin.to_owned()))
+        })
+        .collect()
 }
 
 fn normalise_base_url(raw: &str) -> &str {
@@ -55,6 +78,8 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("PORT is not a port number: {0}")]
     BadPort(String),
+    #[error("WEB_APP_ORIGINS has something that isn't an origin: {0}")]
+    BadOrigin(String),
 }
 
 impl Config {
@@ -146,6 +171,7 @@ impl Config {
                 .or_else(|| non_empty("SUPABASE_JWT_SECRET")),
             admin,
             apple,
+            web_origins: parse_origins(&non_empty("WEB_APP_ORIGINS").unwrap_or_default())?,
         })
     }
 }
@@ -158,6 +184,31 @@ mod tests {
     fn from_pairs(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let map: HashMap<&str, String> = pairs.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
         Config::from_lookup(|name| map.get(name).cloned())
+    }
+
+    #[test]
+    fn web_origins_are_whole_origins_or_an_error() {
+        let with = |origins: &str| {
+            from_pairs(&[
+                ("DATABASE_URL", "postgres://localhost/takt"),
+                ("AUTH_URLS", "https://auth.example.com"),
+                ("WEB_APP_ORIGINS", origins),
+            ])
+            .map(|config| config.web_origins)
+        };
+        assert!(with("").expect("none").is_empty());
+        assert_eq!(
+            with("https://app.example.com/, http://localhost:5173").expect("two"),
+            ["https://app.example.com", "http://localhost:5173"]
+        );
+        for bad in [
+            "*",
+            "app.example.com",
+            "https://*.example.com",
+            "https://a.com/app",
+        ] {
+            assert!(matches!(with(bad), Err(ConfigError::BadOrigin(_))), "{bad}");
+        }
     }
 
     #[test]

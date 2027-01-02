@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 const ISSUER: &str = "https://test.supabase.co/auth/v1";
 const SECRET: &str = "test-jwt-secret";
+const WEB_ORIGIN: &str = "https://app.example.com";
 
 /// Stands in for Supabase's admin API, recording whom it deleted.
 #[derive(Default)]
@@ -134,6 +135,7 @@ async fn server_with_options(
         realtime,
         billing: Arc::new(billing),
         agent_budget: Arc::default(),
+        web_origins: vec![WEB_ORIGIN.parse().expect("origin")],
     };
     Server {
         app: router(state),
@@ -1561,6 +1563,52 @@ async fn the_token_page_may_ask_across_origins(pool: PgPool) {
         response.headers()["access-control-allow-origin"],
         takt_sync_server::tokens::SITE_ORIGIN
     );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn only_the_web_app_may_sync_from_a_browser(pool: PgPool) {
+    let server = server(pool).await;
+    let ask = |method: &'static str, path: &'static str, origin: &'static str| {
+        let app = server.app.clone();
+        async move {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("origin", origin)
+                .header("access-control-request-method", "POST")
+                .header(
+                    "access-control-request-headers",
+                    "authorization,content-type,x-priority-device",
+                )
+                .body(Body::empty())
+                .expect("request");
+            app.oneshot(request).await.expect("response")
+        }
+    };
+    for path in ["/v1/push", "/v1/changes", "/v1/devices", "/v1/account"] {
+        let preflight = ask("OPTIONS", path, WEB_ORIGIN).await;
+        assert_eq!(preflight.status(), StatusCode::OK, "{path}");
+        let headers = preflight.headers();
+        assert_eq!(headers["access-control-allow-origin"], WEB_ORIGIN);
+        let allowed = headers["access-control-allow-headers"]
+            .to_str()
+            .expect("text");
+        assert!(allowed.contains("x-priority-device"), "{allowed}");
+        assert!(!headers.contains_key("access-control-allow-credentials"));
+
+        let stranger = ask("OPTIONS", path, "https://evil.example").await;
+        assert!(
+            !stranger
+                .headers()
+                .contains_key("access-control-allow-origin"),
+            "{path}"
+        );
+    }
+    // A refusal says who may read it too, or the browser hides the 401 that
+    // tells the app to refresh its token.
+    let refused = ask("GET", "/v1/changes", WEB_ORIGIN).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.headers()["access-control-allow-origin"], WEB_ORIGIN);
 }
 
 /// An access token as the auth server's OAuth 2.1 server issues it to a

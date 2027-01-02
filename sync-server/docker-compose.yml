@@ -96,6 +96,8 @@ services:
       # Set AUTH_URLS (comma-separated base URLs) or legacy SUPABASE_URL.
       AUTH_URLS: ${AUTH_URLS:-}
       SUPABASE_URL: ${SUPABASE_URL:-}
+      # Optional: where the web app (web/) is served from, so browsers may sync.
+      WEB_APP_ORIGINS: ${WEB_APP_ORIGINS:-}
       # Optional: shared HS256 secret when an auth issuer signs with HS256.
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
