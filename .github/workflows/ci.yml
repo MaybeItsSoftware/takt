@@ -283,6 +283,128 @@ jobs:
       - name: Check the --mcp-server handover
         run: python3 scripts/mcp_smoke_check.py
 
+  # The iPhone app and its watch companion against the iOS 27 SDK, which only
+  # the xcode-27 runner has. Launches the app in a simulator, because a build
+  # that compiles can still die at launch on a new SDK, and keeps a screenshot.
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Apple requires the iOS 27 SDK for uploads from April 2027 (ITMS-90725).
+      - name: Require the iOS 27 SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "$(xcodebuild -version | head -1), iOS SDK $sdk"
+          if [ "${sdk%%.*}" -lt 27 ]; then
+            echo "::error::iOS SDK $sdk is older than 27. Use runs-on: xcode-27."
+            exit 1
+          fi
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: core-xcode27-${{ hashFiles('core/Cargo.lock', 'sync-server/Cargo.lock') }}
+
+      - name: Build the Rust core
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          scripts/build_core_apple.sh
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Boot an iOS 27 simulator
+        run: |
+          # The image has shipped a second copy of the 27 runtime that cannot be
+          # mounted, which made installs fail part way through the job.
+          xcrun simctl runtime list
+          for id in $(xcrun simctl runtime list -j | jq -r '.[] | select(.state == "Unusable") | .identifier'); do
+            xcrun simctl runtime delete "$id" || echo "::warning::Could not delete runtime $id"
+          done
+          # Newest iOS 27 runtime that has a plain Pro iPhone. Some (27.1) only have
+          # the two-screen model, where `simctl io screenshot` cannot choose a display.
+          xcrun simctl list runtimes available
+          read -r runtime type <<<"$(xcrun simctl list runtimes available -j | jq -r '
+            [.runtimes[] | select(.platform == "iOS" and (.version | startswith("27")))
+             | {runtime: .identifier, version: (.version | split(".") | map(tonumber)),
+                type: ([.supportedDeviceTypes[] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .identifier)}
+             | select(.type)]
+            | sort_by(.version) | last // empty | "\(.runtime) \(.type)"')"
+          [ -n "$type" ] || { echo "::error::No iOS 27 simulator runtime with an iPhone Pro"; exit 1; }
+          udid="$(xcrun simctl create takt-ci "$type" "$runtime")"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      # Release, as TestFlight gets it, signed ad hoc so the app group works.
+      - name: Build the app
+        # A step limit, unlike the job limit, keeps the log of a stalled build.
+        timeout-minutes: 50
+        working-directory: mobile/ios
+        run: |
+          xcodegen --quiet
+          xcodebuild -project TaktMobile.xcodeproj -scheme TaktMobile -configuration Release \
+            -destination "id=$UDID" -derivedDataPath build/ci -quiet build
+
+      - name: Launch it and check it stays running
+        run: |
+          xcrun simctl install "$UDID" mobile/ios/build/ci/Build/Products/Release-iphonesimulator/Takt.app
+          pid="$(xcrun simctl launch "$UDID" uk.co.maybeitssoftware.takt | awk '{print $2}')"
+          sleep 30
+          mkdir -p "$RUNNER_TEMP/shots"
+          # Slow runners can time out with "waiting for screen surfaces". The
+          # screenshot is evidence only; the crash check below is what gates.
+          for attempt in 1 2 3; do
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/launch.png" && break
+            echo "::warning::Screenshot attempt $attempt failed"
+            sleep 30
+          done
+          kill -0 "$pid" || { echo "::error::Takt exited after launch"; exit 1; }
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios27-launch
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+      - name: Unit and widget tests
+        working-directory: mobile/ios
+        run: |
+          run_tests() {
+            xcodebuild -project TaktMobile.xcodeproj -scheme TaktMobile \
+              -destination "id=$UDID" -derivedDataPath build/ci -quiet \
+              -only-testing:TaktMobileTests -only-testing:TaktWidgetsTests test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          }
+          set -o pipefail
+          run_tests && exit 0
+          # Retry only the runner's fault, never a failing test.
+          grep -q "simulator runtime is not available" "$RUNNER_TEMP/test.log" || exit 1
+          echo "::warning::The simulator runtime went away; rebooting and retrying once"
+          xcrun simctl shutdown all
+          sleep 60
+          xcrun simctl runtime list
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          run_tests
+
+      # The watch app is opt-in (watch.yml) and in no upload yet; this only
+      # keeps it compiling against the watchOS 27 SDK.
+      - name: Build the watch app
+        working-directory: mobile/ios
+        run: |
+          TAKT_WATCH=YES xcodegen --quiet
+          xcodebuild -project TaktMobile.xcodeproj -scheme TaktWatch \
+            -destination 'generic/platform=watchOS Simulator' -derivedDataPath build/watch -quiet build
+
   # docs/app-review-notes.txt is pasted into App Store Connect's review notes.
   # App Review asked for six things (guideline 2.1, November 2026); this keeps
   # the notes answering all six and quoting only labels the iPhone app shows.

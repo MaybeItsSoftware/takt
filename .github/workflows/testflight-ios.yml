@@ -1,0 +1,58 @@
+name: TestFlight · iOS
+
+# Archives the iPhone app with the iOS 27 SDK and uploads it to TestFlight
+# (internal testing only; nothing is submitted for review), signing in the cloud
+# with the App Store Connect API key. Run by hand. The build number is the
+# commit count, as scripts/build_app_store.sh has it everywhere.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-ios
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Apple requires the iOS 27 SDK for uploads from April 2027 (ITMS-90725).
+      - name: Require the iOS 27 SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "$(xcodebuild -version | head -1), iOS SDK $sdk"
+          if [ "${sdk%%.*}" -lt 27 ]; then
+            echo "::error::iOS SDK $sdk is older than 27. Use runs-on: xcode-27."
+            exit 1
+          fi
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: testflight-ios-xcode27-${{ hashFiles('core/Cargo.lock', 'sync-server/Cargo.lock') }}
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+      - name: Archive and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+        run: scripts/build_app_store.sh --upload
