@@ -735,6 +735,19 @@ pub enum WsCommand {
         #[arg(long, value_name = "COLUMN_ID")]
         to: Option<String>,
     },
+    /// Board templates: the built-in ones and the saved ones.
+    Templates,
+    /// Give a list's board a template's columns.
+    TemplateApply {
+        list_id: String,
+        template_id: String,
+    },
+    /// Save a board's columns as a template.
+    TemplateSave {
+        /// A list id, everything or default.
+        board: String,
+        name: String,
+    },
     /// The agent's standing instructions: every scope's, or one's.
     Instructions {
         #[command(flatten)]
@@ -1560,6 +1573,20 @@ fn resolve_workspace(
             arguments.insert("column_id".into(), json!(column_id));
             insert_if_some(arguments, "move_to", to.as_deref());
             "workspace_board_column_delete"
+        }
+        WsCommand::Templates => "workspace_board_templates",
+        WsCommand::TemplateApply {
+            list_id,
+            template_id,
+        } => {
+            arguments.insert("list_id".into(), json!(list_id));
+            arguments.insert("template_id".into(), json!(template_id));
+            "workspace_board_template_apply"
+        }
+        WsCommand::TemplateSave { board, name } => {
+            arguments.insert("board".into(), json!(board));
+            arguments.insert("name".into(), json!(name));
+            "workspace_board_template_save"
         }
         WsCommand::Instructions { scope } => {
             scope.insert(arguments);

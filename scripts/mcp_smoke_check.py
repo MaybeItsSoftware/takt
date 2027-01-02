@@ -32,7 +32,7 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED_TOOL_COUNT = 63
+EXPECTED_TOOL_COUNT = 66
 PROTOCOL_VERSION = "2024-11-05"
 
 

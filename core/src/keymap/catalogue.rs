@@ -404,6 +404,9 @@ fn plan() -> Vec<Spec> {
             &[],
         )
         .on(Board),
+        c("planBoardTemplates", "Board templates…", "Plan", &[])
+            .on(Board)
+            .note("Set up a board's columns in one step, or save them"),
         c(
             "planMatrixPlace",
             "Place the task in a quadrant",

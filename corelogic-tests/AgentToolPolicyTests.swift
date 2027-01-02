@@ -4,13 +4,13 @@ import XCTest
 
 final class AgentToolPolicyTests: XCTestCase {
 
-  /// The two lists together are the CLI's whole tool table (63 tools, per
+  /// The two lists together are the CLI's whole tool table (66 tools, per
   /// `docs/mcp-server.md`), with nothing in both.
   func testReadAndWriteToolsPartitionTheServer() {
     let read = Set(AgentToolPolicy.readOnlyTools)
     let write = Set(AgentToolPolicy.writeTools)
     XCTAssertTrue(read.isDisjoint(with: write))
-    XCTAssertEqual(read.count + write.count, 63)
+    XCTAssertEqual(read.count + write.count, 66)
     XCTAssertTrue(read.contains("agent_instructions_get"))
     XCTAssertTrue(write.contains("agent_instructions_set"), "saving instructions is a change")
   }

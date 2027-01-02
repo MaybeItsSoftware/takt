@@ -303,6 +303,17 @@ class ListViewModel(
         undo.perform { it.setKanbanBoardColumns(updated, boardKey, label = "Add Board Column") }
     }
 
+    /** A template goes on one list's board, not Everything's. */
+    val takesTemplates: Boolean get() = boardKey != BoardShaping.EVERYTHING_KEY
+
+    suspend fun boardTemplates() = container.repository().boardTemplates()
+
+    fun applyTemplate(templateId: String) = undo.perform { it.applyBoardTemplate(boardKey, templateId) }
+
+    fun saveTemplate(name: String) = undo.perform(announce = false) { it.saveBoardTemplate(boardKey, name) }
+
+    fun deleteTemplate(templateId: String) = undo.perform(announce = false) { it.deleteBoardTemplate(templateId) }
+
     fun renameColumn(columnId: String, title: String) {
         val shape = board.value
         if (!shape.isLoaded) return

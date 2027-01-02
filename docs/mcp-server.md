@@ -17,7 +17,7 @@ Takt ships an MCP stdio server so an AI assistant can work directly with your Ch
 
 ## What It Can Do
 
-The server exposes 63 MCP tools, in three groups.
+The server exposes 66 MCP tools, in three groups.
 
 **Checkvist tools** — these reach the Checkvist API directly, so they work
 whether or not the app is running:
@@ -100,6 +100,9 @@ workspace's uppercase UUIDs, not Checkvist's integers:
 | `workspace_board_columns` | A board's columns (`board`: a list id, `everything` or `default`), with `source` (own, default or builtin) and each rule column's rules | read |
 | `workspace_board_column_set` | Add a column (`title`, optional `position`), or rename one or set its `rules` (`column_id`); an empty `rules` makes it ordinary | write |
 | `workspace_board_column_delete` | Delete a column; its filed tasks move to `move_to` (default the first ordinary column) in the same step | write |
+| `workspace_board_templates` | Board templates (named column sets): the built-in "Build queue", then saved ones | read |
+| `workspace_board_template_apply` | Give a list's board (`list_id`) the columns of `template_id`; cards in columns it lacks move to its first column (Today and Waiting on cards stay planned and waiting), as one undo step | write |
+| `workspace_board_template_save` | Save a board's columns as a template called `name` | write |
 | `agent_instructions_get` | The agent panel's standing instructions: every scope that has any, or one (`scope`: `account`, `folder` or `list`, with the folder's or list's `id`), each with its `scope`, `id`, `name`, `text` and `updated_at`. `scope: task` with a task's `id` is that task's agent context, kept apart from its notes | read |
 | `agent_instructions_set` | Replace a scope's instructions (or, with `scope: task`, a task's agent context), or add a paragraph with `mode: append`; blank text clears it. Returns `previous`, the new `text` and whether it `changed`; an unchanged save writes nothing | write |
 
@@ -277,7 +280,7 @@ python3 scripts/mcp_smoke_check.py   # needs a Debug app build
 ```
 
 It drives both spellings above and checks they answer `initialize` and expose
-the same 63 tools — in particular that an old-style invocation, with
+the same 66 tools — in particular that an old-style invocation, with
 credentials in `env`, still reaches a working server. It reads no real data and
 needs no Checkvist credentials.
 

@@ -545,6 +545,8 @@ fn sample(tool: &str) -> Value {
         "workspace_list_move" | "workspace_list_delete" => json!({"list_id": OTHER}),
         "workspace_list_priority_set" => json!({"list_id": OTHER, "position": 1}),
         "workspace_board_column_set" => json!({"title": "C"}),
+        "workspace_board_template_apply" => json!({"list_id": OTHER, "template_id": "t"}),
+        "workspace_board_template_save" => json!({"board": OTHER, "name": "N"}),
         "workspace_board_column_delete" => json!({"column_id": OTHER}),
         "agent_instructions_set" => json!({"scope": "list", "id": OTHER, "text": "x"}),
         "workspace_task_conditions_set" => json!({"task_id": TASK, "requires": ["Home"]}),

@@ -1175,6 +1175,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_set_board_columns(
     ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_apply_board_template(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_board_templates(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_delete_board_template(
+    ): Int
+    external fun uniffi_takt_core_checksum_method_coreworkspace_save_board_template(
+    ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_adopt_day_start_hour(
     ): Int
     external fun uniffi_takt_core_checksum_method_coreworkspace_apply_day_start(
@@ -1757,6 +1765,14 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_takt_core_fn_method_coreworkspace_set_board_columns(`ptr`: Long,`key`: RustBuffer.ByValue,`columns`: RustBuffer.ByValue,`movingTaskIds`: RustBuffer.ByValue,`toColumn`: RustBuffer.ByValue,`label`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_takt_core_fn_method_coreworkspace_apply_board_template(`ptr`: Long,`key`: RustBuffer.ByValue,`templateId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_takt_core_fn_method_coreworkspace_board_templates(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_takt_core_fn_method_coreworkspace_delete_board_template(`ptr`: Long,`id`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_takt_core_fn_method_coreworkspace_save_board_template(`ptr`: Long,`key`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_takt_core_fn_method_coreworkspace_adopt_day_start_hour(`ptr`: Long,`hour`: Int,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_takt_core_fn_method_coreworkspace_apply_day_start(`ptr`: Long,`workspaceId`: RustBuffer.ByValue,`nowMs`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3568,6 +3584,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_board_columns() and 0xFFFF) != 22012) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_apply_board_template() and 0xFFFF) != 53106) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_board_templates() and 0xFFFF) != 33005) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_delete_board_template() and 0xFFFF) != 11755) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_save_board_template() and 0xFFFF) != 27683) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_adopt_day_start_hour() and 0xFFFF) != 54795) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3625,7 +3653,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_google_calendar_settings() and 0xFFFF) != 31668) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() and 0xFFFF) != 34748) {
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_google_calendar_task_events() and 0xFFFF) != 37373) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_settings() and 0xFFFF) != 57859) {
@@ -3634,7 +3662,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_sync_token() and 0xFFFF) != 27648) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() and 0xFFFF) != 62421) {
+    if ((lib.uniffi_takt_core_checksum_method_coreworkspace_set_google_calendar_task_events() and 0xFFFF) != 37088) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_takt_core_checksum_method_coreworkspace_redo_step() and 0xFFFF) != 44009) {
@@ -5367,6 +5395,27 @@ public interface CoreWorkspaceInterface {
     fun `setBoardColumns`(`key`: kotlin.String, `columns`: List<BoardColumn>, `movingTaskIds`: List<kotlin.String>, `toColumn`: kotlin.String?, `label`: kotlin.String, `nowMs`: kotlin.Long)
     
     /**
+     * Puts a template on a list's board, as one "Apply Template" step.
+     * Returns how many cards moved to the first column.
+     */
+    fun `applyBoardTemplate`(`key`: kotlin.String, `templateId`: kotlin.String, `nowMs`: kotlin.Long): kotlin.UInt
+    
+    /**
+     * The built-in templates, then the saved ones.
+     */
+    fun `boardTemplates`(): List<BoardTemplate>
+    
+    /**
+     * Deletes a saved template.
+     */
+    fun `deleteBoardTemplate`(`id`: kotlin.String, `nowMs`: kotlin.Long)
+    
+    /**
+     * Saves a board's columns as a template. Returns its id.
+     */
+    fun `saveBoardTemplate`(`key`: kotlin.String, `name`: kotlin.String, `nowMs`: kotlin.Long): kotlin.String
+    
+    /**
      * Brings in an hour kept before the account had one; whether it did.
      */
     fun `adoptDayStartHour`(`hour`: kotlin.Int, `nowMs`: kotlin.Long): kotlin.Boolean
@@ -7042,6 +7091,82 @@ open class CoreWorkspace: Disposable, AutoCloseable, CoreWorkspaceInterface
 }
     }
     
+    
+
+    
+    /**
+     * Puts a template on a list's board, as one "Apply Template" step.
+     * Returns how many cards moved to the first column.
+     */
+    @Throws(CoreException::class)override fun `applyBoardTemplate`(`key`: kotlin.String, `templateId`: kotlin.String, `nowMs`: kotlin.Long): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_apply_board_template(
+        it,
+        
+        FfiConverterString.lower(`key`),
+        FfiConverterString.lower(`templateId`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The built-in templates, then the saved ones.
+     */
+    @Throws(CoreException::class)override fun `boardTemplates`(): List<BoardTemplate> {
+            return FfiConverterSequenceTypeBoardTemplate.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_board_templates(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Deletes a saved template.
+     */
+    @Throws(CoreException::class)override fun `deleteBoardTemplate`(`id`: kotlin.String, `nowMs`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_delete_board_template(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Saves a board's columns as a template. Returns its id.
+     */
+    @Throws(CoreException::class)override fun `saveBoardTemplate`(`key`: kotlin.String, `name`: kotlin.String, `nowMs`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_takt_core_fn_method_coreworkspace_save_board_template(
+        it,
+        
+        FfiConverterString.lower(`key`),
+        FfiConverterString.lower(`name`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -12911,6 +13036,60 @@ public object FfiConverterTypeBoardRead: FfiConverterRustBuffer<BoardRead> {
             FfiConverterByteArray.write(value.`treeKeys`, buf)
             FfiConverterByteArray.write(value.`treeRows`, buf)
             FfiConverterByteArray.write(value.`treeDepths`, buf)
+    }
+}
+
+
+
+/**
+ * A named set of columns.
+ */
+data class BoardTemplate (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `columns`: List<BoardColumn>
+    , 
+    /**
+     * Comes with Takt, so it cannot be deleted or saved over.
+     */
+    var `builtIn`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBoardTemplate: FfiConverterRustBuffer<BoardTemplate> {
+    override fun read(buf: ByteBuffer): BoardTemplate {
+        return BoardTemplate(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeBoardColumn.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BoardTemplate) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceTypeBoardColumn.allocationSize(value.`columns`) +
+            FfiConverterBoolean.allocationSize(value.`builtIn`)
+    )
+
+    override fun write(value: BoardTemplate, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceTypeBoardColumn.write(value.`columns`, buf)
+            FfiConverterBoolean.write(value.`builtIn`, buf)
     }
 }
 
@@ -32124,6 +32303,34 @@ public object FfiConverterSequenceTypeBoardPlacement: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeBoardPlacement.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBoardTemplate: FfiConverterRustBuffer<List<BoardTemplate>> {
+    override fun read(buf: ByteBuffer): List<BoardTemplate> {
+        val len = buf.getInt()
+        return List<BoardTemplate>(len) {
+            FfiConverterTypeBoardTemplate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BoardTemplate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBoardTemplate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BoardTemplate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBoardTemplate.write(it, buf)
         }
     }
 }

@@ -61,6 +61,7 @@ import uk.co.maybeitsadam.takt.ui.components.Hairline
 import uk.co.maybeitsadam.takt.ui.components.IconAction
 import uk.co.maybeitsadam.takt.ui.components.MonoText
 import uk.co.maybeitsadam.takt.ui.components.Tag
+import uk.co.maybeitsadam.takt.ui.theme.PIcons
 import uk.co.maybeitsadam.takt.ui.navigation.LocalShell
 import uk.co.maybeitsadam.takt.ui.theme.TaktTheme
 import uk.co.maybeitsadam.takt.ui.theme.Metrics
@@ -150,6 +151,7 @@ internal fun BoardPane(vm: ListViewModel, actions: TaskActions, show: (ListDialo
                     }
                 },
                 onRemove = { current?.let { show(ListDialog.RemoveColumn(it.id, it.title)) } },
+                onTemplates = if (vm.takesTemplates) ({ show(ListDialog.Templates) }) else null,
             )
         }
         Hairline()
@@ -178,6 +180,7 @@ private fun ColumnMenu(
     onRename: () -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
+    onTemplates: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -195,6 +198,12 @@ private fun ColumnMenu(
                 open = false
                 onMove(1)
             })
+            if (onTemplates != null) {
+                PMenuItem("Board templates…", PIcons.Board, onClick = {
+                    open = false
+                    onTemplates()
+                })
+            }
             PMenuDivider()
             PMenuItem("Remove this column", Icons.Filled.Delete, destructive = true, enabled = canRemove, onClick = {
                 open = false

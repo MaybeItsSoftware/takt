@@ -1,5 +1,7 @@
 package uk.co.maybeitsadam.takt.ui.lists
 
+import uk.co.maybeitsadam.takt.data.workspace.BoardTemplateSummary
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -165,7 +167,7 @@ internal fun ListContent(route: ListRoute, showBack: Boolean, onClose: () -> Uni
         }
     }
 
-    ListDialogHost(dialog, vm, actions, title, onClose) { dialog = null }
+    ListDialogHost(dialog, vm, actions, title, onClose, show = { dialog = it }) { dialog = null }
 }
 
 /**
@@ -280,6 +282,7 @@ private fun ListDialogHost(
     actions: TaskActions,
     listName: String,
     onClose: () -> Unit,
+    show: (ListDialog) -> Unit,
     dismiss: () -> Unit,
 ) {
     when (dialog) {
@@ -319,10 +322,35 @@ private fun ListDialogHost(
             vm.deleteList()
             onClose()
         }
+        ListDialog.Templates -> BoardTemplatesSheet(vm, dismiss, onSave = { show(ListDialog.SaveTemplate) })
+        ListDialog.SaveTemplate -> NamePromptDialog("Save columns as template", placeholder = "Template name", onDismiss = dismiss) { vm.saveTemplate(it) }
         ListDialog.AddColumn -> NamePromptDialog("New board column", confirm = "Add", onDismiss = dismiss) { vm.addColumn(it) }
         is ListDialog.RenameColumn -> NamePromptDialog("Rename column", dialog.title, onDismiss = dismiss) { vm.renameColumn(dialog.id, it) }
         is ListDialog.RemoveColumn -> ConfirmDialog(
             "Remove ${dialog.title}?", "Its cards move to the first remaining column, in one undo step.", confirm = "Remove", onDismiss = dismiss,
         ) { vm.removeColumn(dialog.id) }
+    }
+}
+
+/** Put a template on this board, save the board as one, or delete a saved one. */
+@Composable
+private fun BoardTemplatesSheet(vm: ListViewModel, onDismiss: () -> Unit, onSave: () -> Unit) {
+    val templates by produceState(emptyList<BoardTemplateSummary>()) { value = vm.boardTemplates() }
+    val choices = remember(templates) {
+        (
+            templates.map { Choice("use:${it.id}", "Use ${it.name}", icon = PIcons.Board) } +
+                Choice("save", "Save columns as template…", icon = PIcons.Board) +
+                templates.filterNot { it.builtIn }.map { Choice("delete:${it.id}", "Delete ${it.name}", icon = PIcons.Board) }
+            ).toImmutableList()
+    }
+    // The sheet dismisses itself after a choice, so the name prompt follows that.
+    var saving by remember { mutableStateOf(false) }
+    ChoiceSheet("Board templates", choices, onDismiss = { if (saving) onSave() else onDismiss() }) { choice ->
+        val id = choice.id.orEmpty()
+        when {
+            id == "save" -> saving = true
+            id.startsWith("use:") -> vm.applyTemplate(id.removePrefix("use:"))
+            id.startsWith("delete:") -> vm.deleteTemplate(id.removePrefix("delete:"))
+        }
     }
 }

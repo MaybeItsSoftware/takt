@@ -493,6 +493,9 @@ fn tool_title(name: &str) -> Option<&'static str> {
         "workspace_board_columns" => "Read board columns",
         "workspace_board_column_set" => "Add or change a board column",
         "workspace_board_column_delete" => "Delete a board column",
+        "workspace_board_templates" => "Read board templates",
+        "workspace_board_template_apply" => "Apply a board template",
+        "workspace_board_template_save" => "Save a board template",
         "agent_instructions_get" => "Read standing instructions",
         "workspace_conditions" => "Read conditions",
         "workspace_task_conditions_set" => "Set a task's conditions",
@@ -1358,6 +1361,41 @@ fn workspace_tool_definitions() -> Vec<Value> {
                     "move_to": id("A remaining column's id."),
                 },
                 "required": ["column_id"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "workspace_board_templates",
+            "description": "Board templates: named sets of columns, built-in ones first, each with its id and columns.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "workspace_board_template_apply",
+            "description": "Give a list's board a template's columns. Cards filed in a column the template lacks move to its first column, except Today and Waiting on cards, which stay planned and waiting; nothing is deleted. One undo step.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "list_id": id("From workspace_tree."),
+                    "template_id": id("From workspace_board_templates."),
+                },
+                "required": ["list_id", "template_id"],
+                "additionalProperties": false,
+            },
+        }),
+        json!({
+            "name": "workspace_board_template_save",
+            "description": "Save a board's columns as a template, replacing the saved one of that name.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "board": id(board_help),
+                    "name": { "type": "string", "minLength": 1 },
+                },
+                "required": ["board", "name"],
                 "additionalProperties": false,
             },
         }),
